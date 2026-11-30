@@ -27,6 +27,8 @@ Ground truth đã qua một vòng review độc lập nhưng vẫn giữ `review
 
 ## Chạy baseline
 
+Nghiệm thu #34 cho dashboard window có bộ chạy riêng và số đo lab, so sánh 7B/9B, canary local/cloud. [Nghiệm thu context](window-context-20261130.md)
+
 Model baseline đã có trong lab:
 
 ```powershell

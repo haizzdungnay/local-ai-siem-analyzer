@@ -14,6 +14,7 @@ from analysis_service import (
 )
 from dashboard_time import format_utc, parse_utc
 from gmail_notifier import GMAIL_CHANNEL, GmailConfigurationError, GmailDeliveryError, GmailNotifier
+from llm import evaluation_only_window_model
 from reader import fetch_active_source_ips, fetch_alerts_window
 from telegram_notifier import TELEGRAM_CHANNEL, TelegramConfigurationError, TelegramDeliveryError, TelegramNotifier
 
@@ -23,6 +24,8 @@ fetch_alerts_range = fetch_alerts_window
 
 
 PRESET_SECONDS = {300, 900, 1800, 3600, 7200, 21600, 43200, 86400, 259200, 604800, 2592000}
+RAG_LOOKUP_BUDGET_MS = 3000
+WARM_7B_JOB_BUDGET_MS = 60_000
 LOGGER = logging.getLogger(__name__)
 
 _GENERIC_BASIS_PHRASES = {
@@ -297,11 +300,35 @@ class DashboardRuntime:
             )
 
     def _run_job(self, job):
+        run_started = time.perf_counter()
+        stages = dict.fromkeys(("indexer", "aggregate", "analysis", "rag", "rag_embedding", "rag_chroma", "prompt", "model"))
+        stage = None
+        stage_started = run_started
+
+        def finish_timings():
+            queue_ms = None
+            if not job.get("retry_count") and not job.get("error"):
+                try:
+                    queued_for = parse_utc(job.get("started_at")) - parse_utc(job.get("created_at"))
+                    if queued_for >= timedelta(0):
+                        queue_ms = round(queued_for.total_seconds() * 1000, 3)
+                except ValueError:
+                    pass
+            run_ms = round((time.perf_counter() - run_started) * 1000, 3)
+            return {**stages, "job_run": run_ms, "queue_wait": queue_ms,
+                    "end_to_end": round(run_ms + queue_ms, 3) if queue_ms is not None else None}
+
+        def terminal_metrics():
+            return {"timings_ms": finish_timings(), "context_budget": None}
+
         try:
             if self.store.get_job(job["id"])["cancel_requested"]:
-                self.store.complete_job(job["id"], "cancelled")
+                self.store.complete_job(job["id"], "cancelled", window_analysis=terminal_metrics())
                 return
+            if evaluation_only_window_model(job["model"]):
+                raise ValueError("Selected model is available for evaluation only")
             dashboard_cfg = self.cfg.get("dashboard", {})
+            stage, stage_started = "indexer", time.perf_counter()
             fetched = fetch_alerts_range(
                 self.cfg, job["window_start"], job["window_end"],
                 max_alerts=dashboard_cfg.get("max_alerts_per_job", 2000),
@@ -313,8 +340,11 @@ class DashboardRuntime:
                     "expected_rule_ids": job["correlation"]["expected_rule_ids"],
                 } if job.get("correlation") else {}),
             )
+            stages[stage] = round((time.perf_counter() - stage_started) * 1000, 3)
+            stage = None
             self.store.update_progress(job["id"], 0, fetched["total"])
             self.store.update_phase(job["id"], "preparing_analysis")
+            stage, stage_started = "aggregate", time.perf_counter()
             if fetched.get("analysis_mode", "full") == "aggregate":
                 aggregate = aggregate_rule_buckets(fetched)
             else:
@@ -330,16 +360,19 @@ class DashboardRuntime:
                     "window_end": job["window_end"],
                 })
                 aggregate = _sanitize_security_aggregate(aggregate)
+            stages[stage] = round((time.perf_counter() - stage_started) * 1000, 3)
+            stage = None
             self.store.replace_job_data(job["id"], aggregate)
             if self.store.get_job(job["id"])["cancel_requested"]:
-                self.store.complete_job(job["id"], "cancelled")
+                self.store.complete_job(job["id"], "cancelled", window_analysis=terminal_metrics())
                 return
             if not aggregate["total_alerts"]:
-                self.store.complete_job(job["id"], "succeeded", progress_current=0, progress_total=0)
+                self.store.complete_job(job["id"], "succeeded", progress_current=0, progress_total=0,
+                                        window_analysis=terminal_metrics())
                 self._advance_schedule_for_job(job)
                 return
             self.store.update_phase(job["id"], "calling_ollama")
-            started = time.perf_counter()
+            stage, stage_started = "analysis", time.perf_counter()
             analysis_kwargs = {}
             if job.get("llm_parameters"):
                 analysis_kwargs["llm_parameters"] = job["llm_parameters"]
@@ -349,11 +382,14 @@ class DashboardRuntime:
             result = self.analysis_service.analyze_aggregate(
                 aggregate, job["model"], job.get("language", "vi"), **analysis_kwargs,
             )
-            latency = time.perf_counter() - started
+            latency = time.perf_counter() - stage_started
+            stages[stage] = round(latency * 1000, 3)
+            stages.update((result.get("provenance") or {}).get("timings_ms", {}))
+            stage = None
             # An in-flight Ollama request cannot be forcibly stopped, but a cancel
             # received while it ran must not create a successful saved result.
             if self.store.get_job(job["id"])["cancel_requested"]:
-                self.store.complete_job(job["id"], "cancelled")
+                self.store.complete_job(job["id"], "cancelled", window_analysis=terminal_metrics())
                 return
             self.store.update_phase(job["id"], "saving_result")
             coverage = result["coverage"]
@@ -373,8 +409,18 @@ class DashboardRuntime:
             quality_failures = _security_analysis_quality(aggregate, result["analysis"])
             warnings.extend(quality_failures)
             provenance = dict(result.get("provenance") or {})
-            if provenance.get("rag", {}).get("status") == "initializing":
+            budget = provenance.get("context_budget", {})
+            budget_status = budget.get("status")
+            if budget_status not in (None, "within_estimate"):
+                warnings.append(f"ollama_context_{budget_status}")
+            if budget.get("prompt_count_below_estimate"):
+                warnings.append("ollama_context_suspected_input_truncation")
+            rag = provenance.get("rag", {})
+            rag_status = rag.get("retrieval_status", rag.get("status"))
+            if rag_status == "initializing":
                 warnings.append("RAG đang khởi tạo. Kết quả này dựa trên alert Wazuh.")
+            if rag_status in {"partial", "error"} or rag.get("context_truncated"):
+                warnings.append("rag_context_incomplete")
             if provenance.get("redacted_exact_sample_log_echoes", 0):
                 warnings.append("Đã loại trích đoạn sample log bị model lặp lại khỏi kết quả lưu")
             if provenance.get("overclaim_check", {}).get("status") == "flagged":
@@ -403,23 +449,33 @@ class DashboardRuntime:
             status = "partial" if (
                 result["partial"] or language_compliance != "full" or quality_failures
             ) else "succeeded"
-            chain = self._attack_chain_result(job)
+            chain = self._attack_chain_result(job) if budget_status != "blocked" else None
+            extra_results = []
             if chain:
                 warnings.extend(chain["warnings"])
                 if chain["status"] == "partial":
                     status = "partial"
+                if chain["row"] is not None:
+                    extra_results.append(chain["row"])
+            timings = finish_timings()
+            provenance["timings_ms"] = timings
+            if (timings["rag_embedding"] or 0) + (timings["rag_chroma"] or 0) >= RAG_LOOKUP_BUDGET_MS:
+                warnings.append("rag_latency_budget_exceeded")
+            if (job["model"] == "qwen2.5:7b" and provenance.get("model_resident_before_call") is True
+                    and timings["job_run"] >= WARM_7B_JOB_BUDGET_MS):
+                warnings.append("warm_7b_latency_budget_exceeded")
             saved = self.store.save_result_and_complete_if_not_cancelled(
                 job["id"], "window", "window", result["analysis"],
                 coverage=result["coverage"], warnings=warnings,
                 provenance=provenance, latency_s=latency, status=status,
                 progress_current=aggregate["total_alerts"],
                 progress_total=aggregate["total_alerts"],
-                extra_results=[chain["row"]] if chain else None,
+                extra_results=extra_results,
             )
             if not saved:
                 current = self.store.get_job(job["id"])
                 if current and current["cancel_requested"]:
-                    self.store.complete_job(job["id"], "cancelled")
+                    self.store.complete_job(job["id"], "cancelled", window_analysis=terminal_metrics())
                     return
                 raise RuntimeError("Job không thể hoàn tất vì trạng thái đã thay đổi")
             delivery_channel = job.get("delivery_channel", "none")
@@ -433,16 +489,18 @@ class DashboardRuntime:
                     LOGGER.error("Could not enqueue report delivery for job %s", job["id"])
             self._advance_schedule_for_job(job)
         except Exception as exc:
+            if stage is not None:
+                stages[stage] = round((time.perf_counter() - stage_started) * 1000, 3)
             current = self.store.get_job(job["id"])
             if current and current["cancel_requested"]:
-                self.store.complete_job(job["id"], "cancelled")
+                self.store.complete_job(job["id"], "cancelled", window_analysis=terminal_metrics())
                 return
             # ponytail: retry thủ công ở MVP; thêm transient classifier/backoff khi live test có lỗi cụ thể.
             error = (
                 f"Security analysis failed: {type(exc).__name__}"
                 if job.get("correlation") else f"{type(exc).__name__}: {exc}"
             )
-            self.store.complete_job(job["id"], "failed", error=error)
+            self.store.complete_job(job["id"], "failed", error=error, window_analysis=terminal_metrics())
             if job["job_type"] == "scheduled_window":
                 self.store.block_schedule(error)
 

@@ -667,7 +667,13 @@ def test_worker_empty_window_skips_llm(monkeypatch, tmp_path):
     runtime._run_job(job)
 
     assert store.get_job(job_id)["status"] == "succeeded"
-    assert store.get_job_detail(job_id)["results"] == []
+    detail = store.get_job_detail(job_id)
+    assert detail["results"] == []
+    report = dashboard_reports._job_report(detail)
+    timings = report["metrics"]["window_analysis"]["timings_ms"]
+    assert timings["indexer"] >= 0 and timings["aggregate"] >= 0
+    assert timings["analysis"] is timings["model"] is None
+    assert report["audit"]["model"]["evidence_status"] == "not_called_empty_window"
 
 
 @pytest.mark.parametrize("stage", ["aggregate", "detail"])

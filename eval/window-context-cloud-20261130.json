@@ -1,0 +1,142 @@
+{
+  "soc_canary": {
+    "model": "ag/gemini-4-argon-low",
+    "provider_route": "configured_cloud_relay",
+    "synthetic_only": true,
+    "positions": {
+      "first": false,
+      "middle": false,
+      "last": false,
+      "reference": false
+    },
+    "provider": "openai_compatible",
+    "context_budget": {
+      "estimator": "utf8_bytes_div3_v1",
+      "context_limit": 8192,
+      "requested_output": 1024,
+      "output_limit": 1024,
+      "prompt_chars": 2448,
+      "schema_chars": 1672,
+      "estimated_message_count": 816,
+      "estimated_prompt_count": 1438,
+      "input_count": 3320,
+      "output_count": 41,
+      "status": "unverified",
+      "context_truncated": false,
+      "prompt_count_below_estimate": false
+    },
+    "timings_ms": {
+      "prompt": 0.087,
+      "model": 8621.094,
+      "ttfb": 8171.847
+    },
+    "output_origin": "local_fallback",
+    "pass": false
+  },
+  "structured_canary": {
+    "protocol": "structured-canary-v2",
+    "model": "ag/gemini-4-argon-low",
+    "provider_route": "configured_cloud_relay",
+    "synthetic_only": true,
+    "positions": {
+      "first": false,
+      "middle": false,
+      "last": false,
+      "reference": false
+    },
+    "provider": "openai_compatible",
+    "context_budget": {
+      "estimator": "utf8_bytes_div3_v1",
+      "context_limit": 8192,
+      "requested_output": 1024,
+      "output_limit": 1024,
+      "prompt_chars": 2456,
+      "schema_chars": 218,
+      "estimated_message_count": 819,
+      "estimated_prompt_count": 956,
+      "input_count": 3322,
+      "output_count": 65,
+      "status": "unverified",
+      "context_truncated": false,
+      "prompt_count_below_estimate": false
+    },
+    "timings_ms": {
+      "prompt": 0.041,
+      "model": 4009.093,
+      "ttfb": 3663.759
+    },
+    "output_origin": "local_fallback",
+    "pass": false
+  },
+  "structured_canary_with_fence_handling": {
+    "protocol": "structured-canary-v2",
+    "response_parser": "json-with-optional-code-fence",
+    "model": "ag/gemini-4-argon-low",
+    "provider_route": "configured_cloud_relay",
+    "synthetic_only": true,
+    "positions": {
+      "first": true,
+      "middle": true,
+      "last": true,
+      "reference": true
+    },
+    "provider": "openai_compatible",
+    "context_budget": {
+      "estimator": "utf8_bytes_div3_v1",
+      "context_limit": 8192,
+      "requested_output": 1024,
+      "output_limit": 1024,
+      "prompt_chars": 2456,
+      "schema_chars": 218,
+      "estimated_message_count": 819,
+      "estimated_prompt_count": 956,
+      "input_count": 3322,
+      "output_count": 65,
+      "status": "within_estimate",
+      "context_truncated": false,
+      "prompt_count_below_estimate": false
+    },
+    "timings_ms": {
+      "prompt": 0.037,
+      "model": 6724.986,
+      "ttfb": 6273.244
+    },
+    "output_origin": "cloud_model",
+    "pass": true
+  },
+  "cli_replay": {
+    "protocol": "structured-canary-v2",
+    "synthetic_only": true,
+    "model": "ag/gemini-4-argon-low",
+    "positions": {
+      "first": true,
+      "middle": true,
+      "last": true,
+      "reference": true
+    },
+    "pass": true,
+    "provider": "openai_compatible",
+    "context_budget": {
+      "estimator": "utf8_bytes_div3_v1",
+      "context_limit": 8192,
+      "requested_output": 1024,
+      "output_limit": 1024,
+      "prompt_chars": 2456,
+      "schema_chars": 218,
+      "estimated_message_count": 819,
+      "estimated_prompt_count": 956,
+      "input_count": 3322,
+      "output_count": 65,
+      "status": "within_estimate",
+      "context_truncated": false,
+      "prompt_count_below_estimate": false
+    },
+    "timings_ms": {
+      "prompt": 0.03,
+      "model": 6364.786,
+      "ttfb": 5740.047
+    },
+    "output_origin": "cloud_model",
+    "partial": false
+  }
+}

@@ -93,12 +93,16 @@ Migration strategy: backup -> expand schema -> seed current Ollama models/aliase
 ## 6. Runtime separation: local versus cloud
 
 ### Local
+
+- The Ollama window pipeline records `metrics.window_analysis`, clamps the request to the configured hardware and model limits, and reserves output space before inference. It trims lower-priority groups and whole RAG chunks when needed. Ollama 0.13+ receives `truncate: false` and `shift: false`. The provider reports observed counts and completion reasons. Tokenizer-backed estimation remains a later improvement.
 - Detect NVIDIA via bounded nvidia-smi call when available; psutil must be declared or handled gracefully; no hard failure of /api/status if hardware detection unavailable.
 - Prefer observed available VRAM and model residency, not only total VRAM. Account for GPU sharing and KV cache/context usage; fall back to bounded CPU settings if no GPU.
 - Build allowlisted Ollama options (num_ctx, num_batch, num_gpu and num_thread only if actually supported); validate physical/SDK limits, record effective options, never inject unknown keys into generic LLM parameters.
 - Test RTX 3050 4 GB, RTX 5070 Ti 16 GB, CPU-only, multiple-GPU and nvidia-smi missing/error. Do not assume 16k context or batch=256 is always optimal; benchmark throughput, p95 latency and peak memory.
 
 ### Cloud
+
+- The #34 OpenAI-compatible contract takes an explicit transport and sanitized input. It handles structured output, context caps, streamed first-event latency, completed usage and partial outcomes. No dashboard route or automatic egress is registered.
 - Do NOT call hardware detection to determine cloud request options, and do NOT apply local VRAM/num_batch/num_gpu/num_thread or Ollama-specific ctx settings.
 - Determine model context window, maximum output tokens, provider-specific structured-output support and request limits from verified capability profiles; use an adapter that maps generic budgets to the correct provider API. Cloud does not mean unlimited context or unlimited cost.
 - Compute input budget in **tokens**, not character count: min(provider/model context - reserved output - safety margin, policy cap). Use the appropriate tokenizer or measured conservative estimate; record confidence/uncertainty of estimate.

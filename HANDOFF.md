@@ -1,6 +1,30 @@
 # Handoff — local-ai-siem-analyzer
 
-Ngày cập nhật 2026-11-28
+Ngày cập nhật 2026-11-30
+
+## #34 — Nghiệm thu context và latency (2026-11-30)
+
+- `context_budget.py`, `llm.py` và `analysis_service.py` dùng ngân sách riêng từng provider. Ollama dùng trần model/HW và `truncate=false`, `shift=false`. Pre-flight bỏ nhóm ưu tiên thấp rồi giảm chunk RAG nguyên khối, lưu số nhóm/chunk đã gửi và phần bị bỏ. Worker xuất số đo cả job rỗng/lỗi và cảnh báo vượt ngưỡng từng chặng. Cloud contract opt-in dùng transport tường minh và schema đã kiểm, không có route cloud tự động trong dashboard.
+- Đo Indexer thật trên 16/235/554 alert, RAG bật/tắt, nguội/nóng, 12 lượt. 7B chạy nóng cửa sổ 235 alert với RAG trong 40,71 giây, embedding + Chroma 1,86 giây. Lượt kiểm sau cùng 67,27 giây và có cảnh báo vượt ngưỡng. Dùng corpus con 82 chunk, RTX 3050 Laptop GPU 4 GB và SQLite tạm. [Báo cáo](eval/window-context-20261130.md)
+- So sánh 24 lượt trên cùng sáu ca tham chiếu. Schema 7B 12/12, 9B 4/12. 9B giữ cho đánh giá riêng. Canary schema độc lập đạt 4/4 dấu mốc với 7B, 9B và relay cloud cấu hình, đầu vào tổng hợp. Artifact lưu phép thử schema riêng và kết quả thử prompt SOC trước đó.
+- 816 test pass, 2 skip khi chạy offline. Trong lúc triển khai, mock cloud ban đầu dùng context quá nhỏ so với schema nên test bị chặn ở pre-flight. Đã sửa fixture và chạy lại suite. `git diff --check` và secret scan đạt. CI PR xác nhận lại trên hai OS và hai bản Python trước khi chốt GitHub.
+- Bộ sáu ca dùng nhãn development của repo. Nghiệm thu held-out độc lập #27 và Indexer/browser/SOC #32 vẫn theo phạm vi riêng. Bằng chứng, lệnh chạy lại và số đo chênh lệch nằm trong `eval/window-context-20261130.md`.
+
+## #34 — Sửa finding review độc lập (2026-11-30)
+
+- Worktree `local-ai-siem-analyzer-issue-34`, nhánh `codex/issue-34-ollama-context`, baseline `f09dc23`. Khi pre-flight trả `blocked`, worker bỏ qua `attack_chain`. Nếu nhánh phụ chạy nhưng trả `row=None`, worker lưu kết quả chính và warning. JSON v1/v2 dùng cùng dòng cửa sổ chính cho analysis, coverage, warnings, audit và metrics. Cảnh báo `rag_context_incomplete` dùng `retrieval_status` nếu pre-flight đã đổi trạng thái RAG thành `not_submitted`.
+- `llm.py` dùng chung phép kiểm số nguyên dương trong phạm vi int64 cho phân loại và provenance. `length` vẫn ưu tiên. Số đếm đầu ra vượt `num_predict` tạo `output_over_budget` và job `partial`. Số đếm đầu vào thấp hơn nửa ước lượng UTF-8 của các message chỉ tạo warning `ollama_context_suspected_input_truncation`. `context_truncated` dựa vào `length`. `num_ctx` ghi giá trị gửi tới Ollama.
+- Hồi quy qua worker, SQLite và cả hai export tái hiện 9 ca fail trước sửa. Cả 13 ca hiện đạt trong lượt 322 test liên quan. Toàn bộ suite đạt 808 pass, 2 skip. Hai skip là Ollama ở cổng mặc định và benchmark live chưa opt-in. Hai dòng manual mới đã sửa CRLF sau khi `git diff --check` báo lỗi. Diff và secret scan đạt.
+- Smoke Ollama cô lập với `qwen2.5:3b` và dữ liệu tổng hợp xác nhận lượt thường `stop`, lượt giới hạn 64 token `length`, và prompt có 12.000 dấu cách trả `stop` với 1.320 token đầu vào cùng warning heuristic. Ca hai dòng `attack_chain` và phản hồi số đếm sai được kiểm bằng mock.
+- Code sẵn sàng cho vòng review tiếp trên worktree. #34 còn các mốc ở phần dưới về tokenizer/canary, dữ liệu lab, đối chứng 7B/9B và cloud. [#34](https://github.com/haizzdungnay/local-ai-siem-analyzer/issues/34)
+
+## #34 — Đo thời gian và kiểm ngân sách cửa sổ Ollama (2026-11-30)
+
+- Worktree `local-ai-siem-analyzer-issue-34`, nhánh `codex/issue-34-ollama-context` từ `f09dc23`. `dashboard_worker.py`, `analysis_service.py`, `rag.py` và `llm.py` ghi thời gian Indexer, aggregate, embedding, Chroma, dựng prompt, gọi model và thời gian job. `dashboard_reports.py` đưa số đo, ngữ cảnh và số chunk đã gửi vào `metrics.window_analysis` cho JSON v1/v2.
+- Pre-flight ước lượng từ UTF-8, schema và phần dự trữ template rồi giới hạn `num_predict` theo `num_ctx` gửi tới Ollama. Các quy tắc post-flight hiện hành nằm ở mục sửa review phía trên. Config mẫu bỏ 9B khỏi danh sách chọn trong lúc chờ đối chứng.
+- `python -B -m pytest tests -q -p no:cacheprovider --tb=short -rs` đạt 802 pass, 2 skip (Ollama ở cổng mặc định và benchmark live chưa opt-in). `test_ollama_window_context.py` kiểm 7 ca qua worker, SQLite và cả hai schema JSON. Lượt đầu phát hiện lỗi trạng thái job khi RAG đang khởi tạo. Đã khôi phục luồng hoàn thành có cảnh báo `initializing`, chạy lại suite đạt. Lỗi whitespace CRLF của hai dòng mới trong `docs/manual-test.md` đã sửa và `git diff --check` sạch.
+- Smoke trên Ollama cô lập với một alert tổng hợp, RAG tắt, model demo `qwen2.5:3b`. `num_ctx=4096` và `num_predict=768` trả `stop`, 1.462 token đầu vào, `within_estimate`, `partial=false`. Lượt `num_predict=64` trả `length`, `output_truncated`, `partial=true`. Cả hai tiến trình tạm đã dừng sau kiểm tra.
+- Issue tiếp tục mở. Bước kế tiếp là canary đầu/giữa/cuối và ma trận lab với `qwen2.5:7b` trên cửa sổ nhỏ/vừa/lớn, RAG bật/tắt, nguội/nóng. Chốt held-out trước khi so 9B. Còn cần xác nhận giới hạn context theo model, hiệu chỉnh phép ước lượng, giảm nhóm/chunk có chủ đích và kiểm hợp đồng adapter cloud bằng mock. [#34](https://github.com/haizzdungnay/local-ai-siem-analyzer/issues/34)
 
 
 

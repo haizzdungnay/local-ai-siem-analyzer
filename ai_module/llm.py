@@ -10,9 +10,12 @@ import re
 import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
+from time import perf_counter
 
 import ollama as ollama_sdk
+import requests
 
+from context_budget import check_usage, plan_context, positive_count, prompt_count_below_estimate
 from extractor import normalize_mitre_ids
 from playbooks import (
     PLAYBOOK_POLICY_VERSION, SEVERITY_RANK, SIGNAL_ANSWERS, UNKNOWN_BRANCH, block_version,
@@ -44,7 +47,11 @@ DEFAULT_LLM_PARAMETERS = {
     "max_tokens": 4096,
     "system_prompt": "",
 }
+MIN_WINDOW_OUTPUT_COUNT = 512
 MAX_CUSTOM_SYSTEM_PROMPT_CHARS = 4000
+EVALUATION_ONLY_WINDOW_MODELS = frozenset({
+    "qwen35-9b-pentest-v5", "qwen35-pentest", "qwen35-pentest-gpu", "hf.co/hrb25/qwen35-9b-pentest-v5",
+})
 _CUSTOM_PROMPT_SECRET_RE = re.compile(
     r"(?i)\b(?:api[_ -]?key|authorization|bearer|password|passwd|secret|token|cookie|session(?:[_ -]?id)?)\b\s*[:=]\s*\S+"
 )
@@ -169,6 +176,11 @@ IP_PROFILE_OUTPUT_SCHEMA = {
 }
 IP_PROFILE_OUTPUT_KEYS = set(IP_PROFILE_OUTPUT_SCHEMA["required"])
 IP_PROFILE_OUTPUT_OPTIONAL_KEYS = OUTPUT_OPTIONAL_KEYS
+
+
+def evaluation_only_window_model(model: str) -> bool:
+    family = model.lower().removeprefix("registry.ollama.ai/").removeprefix("library/").split(":", 1)[0]
+    return family in EVALUATION_ONLY_WINDOW_MODELS
 
 
 def _language_label(language: str) -> str:
@@ -564,6 +576,10 @@ def _response_field(response, field):
     return response.get(field) if isinstance(response, dict) else getattr(response, field, None)
 
 
+def _response_token_count(response, field: str) -> int | None:
+    return positive_count(_response_field(response, field))
+
+
 def _prompt_sha256(prompt: str) -> str:
     return hashlib.sha256(prompt.encode("utf-8")).hexdigest()
 
@@ -668,13 +684,17 @@ def _provenance(response, content, *, requested_model, output_origin, prompt,
             hashlib.sha256(content.encode("utf-8")).hexdigest() if isinstance(content, str) else ""
         ),
     }
-    for field in ("total_duration", "load_duration", "prompt_eval_count", "prompt_eval_duration",
-                  "eval_count", "eval_duration"):
+    for field in ("total_duration", "load_duration", "prompt_eval_duration", "eval_duration"):
         value = _response_field(response, field)
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if type(value) in (int, float) and 0 <= value < 2**63:
             metadata[field] = value
+    for field in ("prompt_eval_count", "eval_count"):
+        count = _response_token_count(response, field)
+        if count is not None:
+            metadata[field] = count
     prompt_eval = metadata.get("prompt_eval_count")
-    metadata["context_near_limit"] = bool(isinstance(prompt_eval, (int, float)) and prompt_eval > 7000)
+    num_ctx = metadata["ollama_options"].get("num_ctx", OLLAMA_OPTIONS["num_ctx"])
+    metadata["context_near_limit"] = prompt_eval is not None and prompt_eval >= num_ctx * 0.85
     metadata["cjk_detected"] = detect_cjk(result or {})
     extracted_mitre = extract_mitre_ids((result or {}).get("mitre"))
     metadata["mitre_unverified"] = verify_mitre_ids(extracted_mitre)
@@ -1026,59 +1046,171 @@ def analyze_alert(alert_text: str, rag_context: str = "", model: str = "qwen2.5:
     return (legacy_result, provenance) if include_provenance else legacy_result
 
 
+def _window_context_budget(system_message: str, user_message: str, options: dict) -> dict:
+    budget = plan_context(
+        [{"content": system_message}, {"content": user_message}], WINDOW_OUTPUT_SCHEMA,
+        options["num_ctx"], options.get("num_predict", DEFAULT_LLM_PARAMETERS["max_tokens"]),
+    )
+    return dict(budget, num_ctx=budget["context_limit"], num_predict=budget["output_limit"],
+                requested_num_predict=budget["requested_output"])
+
+
+def _window_context_status(response, budget: dict) -> str:
+    return check_usage(budget, _response_field(response, "done_reason"),
+                       _response_token_count(response, "prompt_eval_count"),
+                       _response_token_count(response, "eval_count"))
+
+
+def _ollama_model_context(client, model: str) -> int | None:
+    try:
+        info = _response_field(client.show(model), "modelinfo") or {}
+        return positive_count(info.get(f"{info.get('general.architecture')}.context_length"))
+    except Exception:
+        return None
+
+
+def _ollama_resident(client, model: str) -> bool | None:
+    try:
+        models = _response_field(client.ps(), "models")
+        return any(model in (_response_field(item, "model"), _response_field(item, "name")) for item in models)
+    except Exception:
+        return None
+
+
+def _ollama_truncation_guard(base_url: str, timeout: float) -> bool:
+    try:
+        response = requests.get(f"{base_url.rstrip('/')}/api/version", timeout=timeout, allow_redirects=False)
+        version = response.json().get("version", "") if response.status_code == 200 else ""
+        match = re.match(r"^(\d{1,4})\.(\d{1,4})\.(\d{1,4})(?:$|[-+])", version)
+        return bool(match and tuple(map(int, match.groups())) >= (0, 13, 0))
+    except (requests.RequestException, ValueError, AttributeError, TypeError):
+        return False
+
+
+def _ollama_window_chat(base_url: str, timeout: float, **request) -> dict:
+    try:
+        response = requests.post(
+            f"{base_url.rstrip('/')}/api/chat", timeout=timeout, allow_redirects=False,
+            json={**request, "stream": False, "think": False, "truncate": False, "shift": False},
+        )
+        body = response.json() if response.status_code in (200, 400) else None
+        if isinstance(body, dict) and response.status_code == 200:
+            return body
+        if isinstance(body, dict) and response.status_code == 400:
+            error = body.get("error", {})
+            if isinstance(error, str) and error.startswith("{"):
+                error = json.loads(error).get("error", {})
+            if isinstance(error, dict) and error.get("type") == "exceed_context_size_error":
+                return {"done_reason": "context_length"}
+    except (requests.RequestException, ValueError, AttributeError) as exc:
+        raise RuntimeError(f"Ollama window request failed ({type(exc).__name__})") from None
+    raise RuntimeError(f"Ollama window request failed (HTTP {response.status_code})")
+
+
 def analyze_window(window_text: str, model: str = "qwen2.5:3b",
                     base_url: str = "http://localhost:11434", timeout: float = 120,
                     language: str = "vi", include_provenance: bool = False,
                     allow_remote: bool = False, llm_parameters=None,
-                    trusted_evidence=None, keep_alive: str | None = None):
+                    trusted_evidence=None, keep_alive: str | None = None, fit_prompt=None):
     """Analyze a bounded aggregate; the input remains untrusted evidence."""
     _assert_language(language)
     validate_ollama_base_url(base_url, allow_remote=allow_remote)
+    prompt_started = perf_counter()
     parameters = normalize_llm_parameters(llm_parameters) if llm_parameters is not None else None
     prompt = build_effective_system_prompt(
-        "window", language, "" if parameters is None else parameters["system_prompt"]
+        "window", language, "" if parameters is None else parameters["system_prompt"],
     )
     options = ollama_options(parameters)
+    metadata_started = perf_counter()
+    metadata_timeout = min(timeout, 5)
+    client = ollama_sdk.Client(host=base_url, timeout=metadata_timeout)
+    model_context = _ollama_model_context(client, model)
+    guarded = _ollama_truncation_guard(base_url, metadata_timeout)
+    resident = _ollama_resident(client, model)
+    metadata_elapsed = perf_counter() - metadata_started
+    requested_ctx = options["num_ctx"]
+    if model_context is not None:
+        options["num_ctx"] = min(requested_ctx, model_context)
+    trusted_reminder, normalized_evidence = _trusted_wazuh_evidence_reminder(trusted_evidence, language)
+    language_reminder = _trusted_language_reminder(language)
+
+    def user_message(text):
+        return "\n\n".join(filter(None, (_untrusted_message("WINDOW_DATA", text), trusted_reminder, language_reminder)))
+
+    user_msg = user_message(window_text)
+    context_budget = _window_context_budget(prompt, user_msg, options)
+    minimum_output = min(MIN_WINDOW_OUTPUT_COUNT, context_budget["requested_num_predict"])
+    if context_budget["num_predict"] < minimum_output and fit_prompt is not None:
+        fitted = fit_prompt(lambda text: _window_context_budget(prompt, user_message(text), options)["num_predict"]
+                            >= minimum_output)
+        if fitted is not None:
+            window_text = fitted
+            user_msg = user_message(window_text)
+            context_budget = _window_context_budget(prompt, user_msg, options)
+    context_budget.update(requested_num_ctx=requested_ctx, model_context_limit=model_context,
+                          server_truncation_guard=guarded)
     request_data = _untrusted_message("WINDOW_DATA", window_text)
-    trusted_reminder, normalized_evidence = _trusted_wazuh_evidence_reminder(
-        trusted_evidence, language,
-    )
-    user_sections = [request_data]
-    if trusted_reminder:
-        user_sections.append(trusted_reminder)
-    user_sections.append(_trusted_language_reminder(language))
-    user_msg = "\n\n".join(user_sections)
-    client = ollama_sdk.Client(host=base_url, timeout=timeout)
-    response = _safe_chat(client,
-        model=model,
-        messages=[{"role": "system", "content": prompt},
-                  {"role": "user", "content": user_msg}],
-        format=WINDOW_OUTPUT_SCHEMA,
-        options=options,
-        **({"keep_alive": keep_alive} if keep_alive is not None else {}),
-    )
-    content = _response_content(response)
-    if not isinstance(content, str):
-        result, origin = _window_fallback("missing_content", language=language), "local_fallback"
+    timings = {"prompt": round((perf_counter() - prompt_started - metadata_elapsed) * 1000, 3),
+               "model_metadata": round(metadata_elapsed * 1000, 3), "model": None}
+    digest = digest_source = digest_observed_at = ""
+    response = content = None
+    # Leave space for the structured response, including its public assessment basis.
+    if context_budget["num_predict"] < minimum_output:
+        context_budget["status"] = "blocked"
+        result, origin = _window_fallback("context_budget_exceeded", language=language), "local_fallback"
     else:
-        result, origin = _parse_window_payload(content, language=language)
-    digest, digest_source, digest_observed_at = (
-        _model_digest_metadata(client, model, _response_field(response, "model"))
-        if include_provenance else ("", "", "")
-    )
+        options["num_predict"] = context_budget["num_predict"]
+        started = perf_counter()
+        response = _ollama_window_chat(base_url, timeout,
+            model=model,
+            messages=[{"role": "system", "content": prompt},
+                      {"role": "user", "content": user_msg}],
+            format=WINDOW_OUTPUT_SCHEMA,
+            options=options,
+            **({"keep_alive": keep_alive} if keep_alive is not None else {}),
+        )
+        timings["model"] = round((perf_counter() - started) * 1000, 3)
+        context_budget["status"] = _window_context_status(response, context_budget)
+        if not guarded and context_budget["status"] == "within_estimate":
+            context_budget["status"] = "unverified"
+        content = _response_content(response)
+        if not isinstance(content, str):
+            reason = "context_budget_exceeded" if _response_field(response, "done_reason") == "context_length" else "missing_content"
+            result, origin = _window_fallback(reason, language=language), "local_fallback"
+        else:
+            result, origin = _parse_window_payload(content, language=language)
+        if include_provenance:
+            digest, digest_source, digest_observed_at = _model_digest_metadata(
+                client, model, _response_field(response, "model"),
+            )
+    if not include_provenance:
+        if origin != "local_fallback" and context_budget["status"] != "within_estimate":
+            return _window_fallback("context_budget_unverified", language=language)
+        return result
     provenance = _provenance(
         response, content, requested_model=model, output_origin=origin, prompt=prompt,
         request_data=request_data, output_schema=WINDOW_OUTPUT_SCHEMA, language=language,
         model_digest=digest, model_digest_source=digest_source,
         model_digest_observed_at=digest_observed_at, result=result, options=options,
     )
+    observed = provenance.get("prompt_eval_count")
+    context_budget["prompt_eval_count"] = observed
+    context_budget["eval_count"] = provenance.get("eval_count")
+    context_budget["context_truncated"] = context_budget["status"] == "output_truncated"
+    context_budget["prompt_count_below_estimate"] = prompt_count_below_estimate(context_budget, observed)
+    for key in ("load_duration", "prompt_eval_duration", "eval_duration"):
+        if key in provenance:
+            timings[f"ollama_{key.removesuffix('_duration')}"] = round(provenance[key] / 1_000_000, 3)
+    provenance.update(context_budget=context_budget, timings_ms=timings)
+    provenance["transport"] = "ollama /api/chat"
+    provenance["model_resident_before_call"] = resident
     if normalized_evidence is not None:
         canonical_evidence = json.dumps(
             normalized_evidence, ensure_ascii=True, sort_keys=True, separators=(",", ":"),
         )
         provenance["trusted_evidence_contract_version"] = TRUSTED_WAZUH_EVIDENCE_VERSION
         provenance["trusted_evidence_sha256"] = _prompt_sha256(canonical_evidence)
-    return (result, provenance) if include_provenance else result
+    return result, provenance
 
 
 def _localized_reason(code: str, language: str) -> str:
@@ -1089,6 +1221,10 @@ def _localized_reason(code: str, language: str) -> str:
         "invalid_schema": ("[LLM returned an invalid output schema]", "[LLM trả về schema không hợp lệ]"),
         "invalid_field": ("[LLM returned an invalid field value]", "[LLM trả về giá trị field không hợp lệ]"),
         "echoed_schema": ("[LLM echoed the schema instead of an assessment]", "[LLM lặp lại schema thay vì phân tích]"),
+        "context_budget_exceeded": ("Prompt exceeds the context budget. Select a smaller window.",
+                                    "Prompt vượt ngân sách ngữ cảnh. Hãy chọn cửa sổ nhỏ hơn."),
+        "context_budget_unverified": ("Ollama reported incomplete or unverified context.",
+                                      "Ngữ cảnh Ollama bị cắt hoặc chưa xác minh được."),
     }
     english, vietnamese = messages[code]
     return vietnamese if language == "vi" else english
@@ -1403,4 +1539,3 @@ def _parse_ip_profile_payload(raw: str, language: str = "vi") -> tuple[dict, str
     if enriched is None:
         return _ip_profile_fallback("invalid_field", raw, language), "local_fallback"
     return enriched, "model"
-
