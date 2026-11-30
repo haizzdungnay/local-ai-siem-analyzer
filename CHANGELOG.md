@@ -5,6 +5,7 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- `contradiction_check` (2026-11-30): sửa dương giả job #285. Khi mệnh đề trích cả rule thành công và thất bại, `find_contradictions` chỉ cắm cờ nếu nhóm rule id gần nhất (theo ký tự; cùng ngoặc hoặc dãy id liền nhau; hòa lấy nhóm sau) của từ "thành công" không bị phủ định chứa rule thất bại; mệnh đề không trích rule thành công nào giữ hành vi cũ, 40112 và id lạ không tính là thành công. Test mới `tests/test_contradiction_nearest.py` (11).
 - #34 (2026-11-30): Thêm số đo theo chặng và kiểm ngân sách prompt cho job phân tích cửa sổ Ollama. JSON v1/v2 có `metrics.window_analysis`. Config mẫu chỉ cho chọn 3B và 7B trong khi chờ đối chứng 9B.
 - #34 sau review độc lập: Pre-flight chặn cả lượt chat chính và `attack_chain`. Export v1/v2 lấy analysis, cảnh báo, audit, coverage và metrics từ cửa sổ chính. `length` và số đếm thiếu, sai kiểu hoặc vượt giới hạn tạo `partial`. Chênh lệch UTF-8 chỉ cảnh báo. Giữ cảnh báo lỗi RAG khi pre-flight chặn và giữ kết quả chính khi nhánh phụ rỗng.
 - #34 nghiệm thu: Giảm nhóm và chunk theo ngân sách trước khi gửi, dùng trần model/HW và guard Ollama để chặn tự cắt context. Bổ sung số đo cho job rỗng/lỗi, cảnh báo latency và hợp đồng cloud opt-in. Lưu 12 lượt lab, 24 lượt đối chứng, canary local/cloud tại `eval/window-context-20261130.md`. 9B Pentest dành cho đánh giá riêng sau khi fallback 8/12, so với 0/12 của 7B.
