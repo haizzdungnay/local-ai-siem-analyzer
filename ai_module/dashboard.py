@@ -22,7 +22,7 @@ from dashboard_store import DashboardStore
 from dashboard_time import format_utc, utc_now
 from dashboard_worker import DashboardRuntime, PRESET_SECONDS
 from gmail_notifier import GMAIL_CHANNEL, GmailConfigurationError, GmailDeliveryError
-from llm import normalize_llm_parameters
+from llm import evaluation_only_window_model, normalize_llm_parameters
 from reader import (
     MODULE_DIR,
     fetch_active_source_ips,
@@ -376,7 +376,7 @@ def _allowed_models(cfg):
     values = _dashboard_cfg(cfg).get("allowed_models", [])
     if not isinstance(values, list) or not values or not all(isinstance(v, str) and v for v in values):
         raise ValueError("dashboard.allowed_models phải là list không rỗng")
-    return set(values)
+    return {model for model in values if not evaluation_only_window_model(model)}
 
 
 def _resolve_window(body, now=None):

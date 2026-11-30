@@ -227,17 +227,17 @@ def _alert_detail_dto(row_id, document):
     }
 
 
-def _job_report_v1(job):
+def _job_report_v1(job, window_result):
     """Build the original reusable report contract for explicit v1 exports."""
-    window_results = [row for row in job["results"] if row["scope"] == "window"]
-    window_result = window_results[-1] if window_results else None
     analysis = dict(window_result["result"] or {}) if window_result else None
     provenance = dict(window_result.get("provenance") or {}) if window_result else {}
     # A legacy local fallback may have persisted a raw preview before the
     # privacy fix. Do not expose that text through either export schema.
     if analysis and provenance.get("output_origin") == "local_fallback":
         analysis["summary"] = ""
-    if provenance:
+    if provenance.get("context_budget", {}).get("status") == "blocked":
+        provenance_status = "not_called_context_budget"
+    elif provenance:
         provenance_status = "recorded"
     elif window_result:
         provenance_status = "unknown_legacy"
@@ -265,7 +265,6 @@ def _job_report_v1(job):
     ):
         if field in provenance:
             model_call[field] = provenance[field]
-
     job_fields = (
         "id", "job_type", "status", "phase", "window_start", "window_end",
         "model", "analysis_version", "language", "analysis_mode",
@@ -276,6 +275,14 @@ def _job_report_v1(job):
         "index_name", "document_id", "timestamp", "rule_id", "rule_level",
         "description", "agent", "source_ip", "group_key",
     )
+    metrics = dict(job["metrics"])
+    if "timings_ms" in provenance:
+        rag = provenance.get("rag") or {}
+        metrics["window_analysis"] = {
+            "timings_ms": provenance["timings_ms"],
+            "context_budget": provenance.get("context_budget"),
+            "rag": {key: rag.get(key) for key in ("status", "query_count", "context_chars", "submitted_chunks")},
+        }
     return _safe_export_value({
         "schema_version": "local-ai-siem-report/v1",
         "exported_at": utc_now(),
@@ -295,7 +302,7 @@ def _job_report_v1(job):
         "analysis_sha256": _analysis_sha256(analysis),
         "coverage": window_result["coverage"] if window_result else {},
         "warnings": window_result["warnings"] if window_result else [],
-        "metrics": job["metrics"],
+        "metrics": metrics,
         "timeline": job["timeline"],
         "groups": [
             {key: value for key, value in group.items() if key != "sample_log"}
@@ -308,11 +315,9 @@ def _job_report_v1(job):
     })
 
 
-def _job_report_v2(job):
+def _job_report_v2(job, window_result):
     """Build the SOC report contract with bounded evidence and language audit data."""
-    v1 = _job_report_v1(job)
-    window_results = [row for row in job["results"] if row["scope"] == "window"]
-    window_result = window_results[-1] if window_results else None
+    v1 = _job_report_v1(job, window_result)
     # Reuse v1's sanitized analysis so v2 cannot reintroduce a legacy raw
     # fallback preview while adding the new audit contract.
     analysis = dict(v1.get("analysis") or {})
@@ -391,11 +396,11 @@ def _job_report_v2(job):
 
 
 def _job_report(job, schema="v2", export_cfg=None):
-    export_cfg = export_cfg or _DEFAULT_EXPORT_POLICY
-    if schema == "v1":
-        report = _job_report_v1(job)
-    elif schema == "v2":
-        report = _job_report_v2(job)
-    else:
+    if schema not in ("v1", "v2"):
         raise ValueError("schema phai la v1 hoac v2")
-    return _apply_export_policy(report, export_cfg)
+    window_result = next((
+        row for row in reversed(job["results"])
+        if row["scope"] == "window" and row.get("scope_key") != "attack_chain"
+    ), None)
+    exporter = _job_report_v1 if schema == "v1" else _job_report_v2
+    return _apply_export_policy(exporter(job, window_result), export_cfg or _DEFAULT_EXPORT_POLICY)

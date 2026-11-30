@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Lock
+from time import perf_counter
 from uuid import uuid4
 
 import chromadb
@@ -41,6 +42,14 @@ VERIFIED_EMBEDDING_SOURCE = "ollama.Client.list.pre_post_index"
 
 class EmbeddingIdentityError(RuntimeError):
     """Ollama could not confirm the embedding model for this generation."""
+
+
+def _measure_ms(timings: dict, stage: str, call, *args, **kwargs):
+    started = perf_counter()
+    try:
+        return call(*args, **kwargs)
+    finally:
+        timings[stage] = round(timings.get(stage, 0) + (perf_counter() - started) * 1000, 3)
 
 
 def _canonical_sha256(value: object) -> str:
@@ -181,7 +190,7 @@ class RuleRAG:
         generation = self._generation
         if generation is None:
             raise RuntimeError("No compatible RAG index is available")
-        return self._semantic_query(text, top_k, generation)
+        return self._semantic_query(text, top_k, generation, {})
 
     @property
     def collection(self):
@@ -451,13 +460,13 @@ class RuleRAG:
             raise EmbeddingIdentityError("Embedding model digest differs or is unavailable")
         return observed_at
 
-    def _semantic_query(self, text: str, top_k: int, generation) -> dict:
+    def _semantic_query(self, text: str, top_k: int, generation, timings: dict) -> dict:
         manifest, collection = generation
         digest = manifest["embedding_model_digest"]
         self._require_embedding_identity(digest)
-        embedding = self._embed(text)
+        embedding = _measure_ms(timings, "embedding", self._embed, text)
         self._require_embedding_identity(digest)
-        return collection.query(query_embeddings=[embedding], n_results=top_k)
+        return _measure_ms(timings, "chroma", collection.query, query_embeddings=[embedding], n_results=top_k)
 
     def _index_corpus(self, corpus: dict, manifest: dict) -> int:
         ids = corpus["ids"]
@@ -498,7 +507,7 @@ class RuleRAG:
 
     def query(self, rule_id: str, description: str, top_k: int = 3,
               max_distance: float | None = None, *, mitre_ids=None,
-              include_provenance: bool = False, exact_lookup: bool = True):
+              include_provenance: bool = False, exact_lookup: bool = True, timings_ms=None):
         """Exact IDs first, then thresholded semantic evidence; top_k bounds all chunks."""
         if isinstance(top_k, bool) or not isinstance(top_k, int) or not 1 <= top_k <= MAX_TOP_K:
             raise ValueError(f"top_k phải là số nguyên trong khoảng 1..{MAX_TOP_K}")
@@ -519,6 +528,7 @@ class RuleRAG:
         if generation is None:
             raise RuntimeError("No compatible RAG index is available")
         manifest, collection = generation
+        timings = timings_ms if timings_ms is not None else {}
         provenance = {"status": "no_match", "exact_count": 0, "semantic_count": 0,
                       "filtered_count": 0, "top_k": top_k, "max_distance": threshold,
                       "policy_version": RETRIEVAL_POLICY_VERSION,
@@ -549,7 +559,8 @@ class RuleRAG:
                 result["mapped_mitre_ids"] = normalize_mitre_ids(json.loads(metadata["visible_mitre_ids"]))
             output.append(result)
 
-        def exact_rows(response):
+        def exact_rows(**query):
+            response = _measure_ms(timings, "chroma", collection.get, include=["documents", "metadatas"], **query)
             if not isinstance(response, dict):
                 raise ValueError("Invalid Chroma get response")
             docs, metas = response.get("documents"), response.get("metadatas")
@@ -561,7 +572,7 @@ class RuleRAG:
 
         root = f"rule-{rule_id}"
         rule_ids = [root] + [key for key in manifest.get("document_ids", []) if key.startswith(root + ":")]
-        rules = exact_rows(collection.get(ids=rule_ids, include=["documents", "metadatas"])) if rule_id and exact_lookup else []
+        rules = exact_rows(ids=rule_ids) if rule_id and exact_lookup else []
         rules.sort(key=lambda row: row[1].get("chunk", 0))
         techniques = list(dict.fromkeys(mitre_ids))
         for document, metadata in rules:
@@ -573,8 +584,7 @@ class RuleRAG:
             techniques.extend(mid for mid in normalize_mitre_ids(mapped) if mid not in techniques)
         techniques = techniques[:MAX_TOP_K]
         if techniques and exact_lookup:
-            rows = exact_rows(collection.get(where={"technique_id": {"$in": techniques}},
-                                                  include=["documents", "metadatas"]))
+            rows = exact_rows(where={"technique_id": {"$in": techniques}})
             section_order = {"overview": 0, "detection": 1, "mitigations": 2}
             rows.sort(key=lambda row: (row[1].get("chunk", 0) > 0,
                                       section_order.get(row[1].get("section"), 3),
@@ -588,7 +598,7 @@ class RuleRAG:
         provenance["exact_count"] = len(output)
         try:
             query_text = f"Rule {rule_id[:128]}: {description[:1000]}"
-            results = self._semantic_query(query_text, top_k, generation)
+            results = self._semantic_query(query_text, top_k, generation, timings)
             if not isinstance(results, dict):
                 raise ValueError("Chroma query response không hợp lệ")
             columns = []

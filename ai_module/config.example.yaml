@@ -29,8 +29,8 @@ ollama:
   analysis:
     temperature: 0
     top_p: 1
-    max_tokens: 4096                # sent to Ollama as num_predict
-    num_ctx: 16384                  # 16k context for lab GPU RTX 5070 Ti 16GB
+    max_tokens: 4096                # window jobs cap num_predict to the estimated available context
+    num_ctx: 16384                  # local window jobs clamp this to hardware and model limits
     # system_prompt: "Optional bounded analyst focus; do not put credentials here."
   base_url: "http://localhost:11434"
   allow_remote: false              # remote only when true with an HTTPS endpoint
@@ -79,7 +79,7 @@ dashboard:
   host: "127.0.0.1"
   port: 8765
   database_path: "dashboard_data/dashboard.db"
-  allowed_models: ["qwen2.5:3b", "qwen2.5:7b", "qwen35-9b-pentest-v5"]
+  allowed_models: ["qwen2.5:3b", "qwen2.5:7b"] # 9B Pentest remains evaluation-only after #34
   max_alerts_per_job: 2000              # detail cap; vượt cap tự chuyển aggregate-only
   max_aggregate_rule_buckets: 1000
   max_timeline_buckets: 96

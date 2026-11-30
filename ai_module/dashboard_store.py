@@ -1284,11 +1284,11 @@ class DashboardStore:
             ).rowcount
             return security_failed + generic_requeued
 
-    def complete_job(self, job_id, status, *, error="", progress_current=None, progress_total=None):
+    def complete_job(self, job_id, status, *, error="", progress_current=None, progress_total=None, window_analysis=None):
         if status not in {"succeeded", "partial", "failed", "cancelled"}:
             raise ValueError("terminal status không hợp lệ")
         with self.transaction() as connection:
-            job = connection.execute("SELECT status FROM jobs WHERE id=?", (job_id,)).fetchone()
+            job = connection.execute("SELECT status, metrics_json FROM jobs WHERE id=?", (job_id,)).fetchone()
             if not job:
                 raise KeyError(job_id)
             phase = {
@@ -1303,6 +1303,11 @@ class DashboardStore:
             if progress_total is not None:
                 updates.append("progress_total=?")
                 values.append(progress_total)
+            if window_analysis is not None:
+                metrics = json.loads(job["metrics_json"])
+                metrics["window_analysis"] = window_analysis
+                updates.append("metrics_json=?")
+                values.append(json.dumps(metrics, ensure_ascii=False))
             values.append(job_id)
             connection.execute(f"UPDATE jobs SET {','.join(updates)} WHERE id=?", values)
 

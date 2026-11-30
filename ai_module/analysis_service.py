@@ -4,12 +4,13 @@ import json
 import re
 from collections import Counter
 from threading import Lock, Thread
-from time import monotonic
+from time import monotonic, perf_counter
+from urllib.parse import urlsplit
 
 from extractor import _get_nested, extract_fields, format_for_llm, normalize_mitre_ids
 from playbooks import UNKNOWN_BRANCH, has_sensitive_values, playbook_for_config, window_playbook_findings
 from overclaim import FAILURE_RULE_IDS, SUCCESS_AFTER_FAILURES_RULE_IDS, SUCCESS_RULE_IDS, contradiction_check, overclaim_check
-from reader import resolve_config_paths
+from reader import _is_loopback_host, resolve_config_paths
 from llm import (
     adaptive_pacing_options,
     analyze_alert,
@@ -296,8 +297,8 @@ def format_window_for_llm(
     max_chars: int = 24000,
 ) -> tuple[str, dict]:
     """Build a bounded, auditable prompt and return explicit coverage metadata."""
-    if not 1 <= max_groups <= 100:
-        raise ValueError("max_groups phải nằm trong khoảng 1..100")
+    if not 0 <= max_groups <= 100:
+        raise ValueError("max_groups phải nằm trong khoảng 0..100")
     if max_chars < 1000:
         raise ValueError("max_chars phải từ 1000 trở lên")
     groups = aggregate["groups"]
@@ -654,7 +655,7 @@ class AnalysisService:
         """Return only a stable exception class, never an exception message."""
         return self._rag_error or None
 
-    def _window_rag_context(self, aggregate: dict) -> tuple[str, dict]:
+    def _window_rag_context(self, aggregate: dict, *, rendered_rows=None) -> tuple[str, dict]:
         """Retrieve bounded rule references without storing untrusted alert text."""
         if aggregate.get("security_test_correlation"):
             return "", {
@@ -669,6 +670,7 @@ class AnalysisService:
             "status": "disabled",
             "query_count": 0,
             "match_count": 0,
+            "context_chars": 0,
             "queries": [],
             "references": [],
         }
@@ -704,16 +706,19 @@ class AnalysisService:
                 "rule_id": rule_id, "mitre_ids": mitre_ids,
                 "description_sha256": hashlib.sha256(description.encode("utf-8")).hexdigest(),
                 "match_count": 0,
+                "timings_ms": {},
             }
             provenance["queries"].append(query_info)
             provenance["query_count"] += 1
+            query_started = perf_counter()
             try:
                 matches, retrieval = rag.query(rule_id, description, mitre_ids=mitre_ids,
-                                               include_provenance=True)
+                                                include_provenance=True, timings_ms=query_info["timings_ms"])
                 if not isinstance(matches, list):
                     raise ValueError("invalid_query_result")
                 query_info.update({key: retrieval[key] for key in (
-                    "status", "exact_count", "semantic_count", "filtered_count", "policy_version", "error_type", "index",
+                    "status", "exact_count", "semantic_count", "filtered_count", "policy_version", "error_type",
+                    "index",
                 ) if key in retrieval})
                 if retrieval.get("status") == "partial":
                     query_errors.append(retrieval.get("error_type", "retrieval_error"))
@@ -721,6 +726,8 @@ class AnalysisService:
                 query_errors.append(type(exc).__name__)
                 query_info.update(status="error", error_type=type(exc).__name__)
                 continue
+            finally:
+                query_info["duration_ms"] = round((perf_counter() - query_started) * 1000, 3)
 
             for match in matches:
                 key = (retrieval.get("index", {}).get("collection_name"), match.get("document_id") or
@@ -738,12 +745,15 @@ class AnalysisService:
                 provenance["references"].append(metadata)
                 context_chars += len(row) + bool(context_rows)
                 context_rows.append(row)
+                if rendered_rows is not None:
+                    rendered_rows.append((row, query_info))
 
         indexes = [query["index"] for query in provenance["queries"] if "index" in query]
         if indexes and all(index == indexes[0] for index in indexes):
             provenance["index"] = indexes[0]
-        if context_rows:
-            provenance["status"] = "partial" if query_errors or "rebuild_error" in provenance else "used"
+        if context_rows or provenance.get("context_truncated"):
+            incomplete = query_errors or "rebuild_error" in provenance or provenance.get("context_truncated")
+            provenance["status"] = "partial" if incomplete else "used"
         elif query_errors or "rebuild_error" in provenance:
             provenance.update(status="error", reason=query_errors[0] if query_errors else provenance["rebuild_error"])
         elif seen_queries:
@@ -817,9 +827,14 @@ class AnalysisService:
             "provenance": provenance,
         }
 
-    @staticmethod
-    def window_llm_parameters(model: str, llm_parameters=None) -> dict:
-        return {**adaptive_pacing_options(model_name=model), **(llm_parameters or {})}
+    def window_llm_parameters(self, model: str, llm_parameters=None) -> dict:
+        if not _is_loopback_host(urlsplit(self.cfg["ollama"]["base_url"]).hostname or ""):
+            return dict(llm_parameters or {})
+        pacing = adaptive_pacing_options(model_name=model)
+        parameters = {**pacing, **(llm_parameters or {})}
+        if "num_ctx" in pacing and type(parameters.get("num_ctx")) is int:
+            parameters["num_ctx"] = min(parameters["num_ctx"], pacing["num_ctx"])
+        return parameters
 
     def analyze_aggregate(self, aggregate: dict, model: str, language: str = "vi",
                           llm_parameters=None, timeout_seconds=None) -> dict:
@@ -834,26 +849,73 @@ class AnalysisService:
             raise ValueError("analysis timeout is invalid")
         timeout = min(self.timeout, requested_timeout)
         dashboard_cfg = self.cfg.get("dashboard", {})
+        parameters = self.window_llm_parameters(model, llm_parameters)
+        prompt_started = perf_counter()
+        max_chars = dashboard_cfg.get("max_window_prompt_chars", 24000)
         prompt, coverage = format_window_for_llm(
             aggregate,
             max_groups=dashboard_cfg.get("max_groups_in_prompt", 20),
-            max_chars=dashboard_cfg.get("max_window_prompt_chars", 24000),
+            max_chars=max_chars,
         )
-        rag_context, rag_provenance = self._window_rag_context(aggregate)
-        prompt = self._append_window_rag_context(prompt, rag_context, rag_provenance)
+        initial_groups = coverage["included_groups"]
+        rag_rows = []
+        rag_started = perf_counter()
+        rag_context, rag_provenance = self._window_rag_context(aggregate, rendered_rows=rag_rows)
+        rag_elapsed = perf_counter() - rag_started
         # Playbook code-only tính trước để đưa nhánh đã chọn vào prompt (giả thuyết chưa xác minh).
         findings = window_playbook_findings(
             aggregate, lambda rule_id: playbook_for_config(self.cfg, rule_id), language,
             max_items=int(dashboard_cfg.get("max_playbook_groups", 20)),
         )
-        playbook_block = format_playbook_branches_for_llm(
-            findings, aggregate, lambda rule_id: playbook_for_config(self.cfg, rule_id))
-        if playbook_block:
-            prompt = f"{prompt}\n\n{playbook_block}"
-        outcome_legend = format_outcome_legend_for_llm(aggregate)
-        if outcome_legend:
-            prompt = f"{prompt}\n\n{outcome_legend}"
+        def lookup(rule_id):
+            return playbook_for_config(self.cfg, rule_id)
+
+        playbook_block = outcome_legend = ""
+
+        def render_window(base_prompt, group_count, rag_text, rag_audit):
+            nonlocal playbook_block, outcome_legend
+            groups = aggregate["groups"][:group_count]
+            group_keys = {group.get("group_key", "") for group in groups}
+            selected = [item for item in findings if item.get("group_key", "") in group_keys]
+            prompt_aggregate = {**aggregate, "groups": groups}
+            playbook_block = format_playbook_branches_for_llm(selected, prompt_aggregate, lookup)
+            outcome_legend = format_outcome_legend_for_llm(prompt_aggregate)
+            with_rag = self._append_window_rag_context(base_prompt, rag_text, rag_audit)
+            return "\n\n".join(filter(None, (with_rag, playbook_block, outcome_legend)))
+
+        prompt = render_window(prompt, initial_groups, rag_context, rag_provenance)
+        dropped_chunks = 0
+
+        def fit_prompt(fits):
+            nonlocal coverage, dropped_chunks, playbook_block, outcome_legend
+            original_sections = playbook_block, outcome_legend
+            # Keep the highest-priority group, then drop complete RAG chunks from the end.
+            for group_count in range(initial_groups - 1, 0, -1):
+                base, candidate_coverage = format_window_for_llm(aggregate, max_groups=group_count, max_chars=max_chars)
+                candidate = render_window(base, group_count, rag_context, rag_provenance)
+                if fits(candidate):
+                    coverage = candidate_coverage
+                    return candidate
+            base, candidate_coverage = format_window_for_llm(
+                aggregate, max_groups=min(1, initial_groups), max_chars=max_chars,
+            )
+            for kept in range(len(rag_rows) - 1, -1, -1):
+                context = "\n".join(row for row, _ in rag_rows[:kept])
+                candidate = render_window(base, candidate_coverage["included_groups"], context,
+                                          {**rag_provenance, "status": "partial"})
+                if fits(candidate):
+                    coverage = candidate_coverage
+                    dropped_chunks = len(rag_rows) - kept
+                    for _, query in rag_rows[kept:]:
+                        query["match_count"] -= 1
+                    del rag_provenance["references"][kept:]
+                    rag_provenance.update(status="partial", context_truncated=True, match_count=kept,
+                                          context_chars=len(context))
+                    return candidate
+            playbook_block, outcome_legend = original_sections
+            return None
         trusted_evidence = security_test_evidence_contract(aggregate)
+        prompt_elapsed_ms = (perf_counter() - prompt_started - rag_elapsed) * 1000
         result, provenance = analyze_window(
             prompt,
             model=model,
@@ -862,15 +924,35 @@ class AnalysisService:
             language=language,
             include_provenance=True,
             allow_remote=self.cfg["ollama"].get("allow_remote", False),
-            llm_parameters=self.window_llm_parameters(model, llm_parameters),
+            llm_parameters=parameters,
             trusted_evidence=trusted_evidence,
             keep_alive=DASHBOARD_MODEL_KEEP_ALIVE,
+            fit_prompt=fit_prompt,
         )
         result, echo_redaction_count = _redact_exact_sample_log_echoes(
             result, _sample_log_redactors(aggregate),
         )
         provenance = dict(provenance)
+        budget = provenance.get("context_budget", {})
+        budget_status = budget.get("status")
+        submitted = budget_status != "blocked"
+        if budget:
+            budget["configured_num_ctx"] = (llm_parameters or {}).get("num_ctx")
+            budget["submitted_groups"] = coverage["included_groups"] if submitted else 0
+            budget["dropped_groups_for_budget"] = initial_groups - coverage["included_groups"]
+            budget["dropped_rag_chunks_for_budget"] = dropped_chunks
+        rag_provenance["submitted_chunks"] = rag_provenance["match_count"] if submitted else 0
+        if not submitted and rag_provenance["match_count"]:
+            rag_provenance.update(retrieval_status=rag_provenance["status"], status="not_submitted")
         provenance["rag"] = rag_provenance
+        timings = dict(provenance.get("timings_ms", {}))
+        timings["prompt"] = round(prompt_elapsed_ms + timings.get("prompt", 0), 3)
+        timings["rag"] = round(rag_elapsed * 1000, 3)
+        for stage in ("embedding", "chroma"):
+            values = [query["timings_ms"][stage] for query in rag_provenance.get("queries", [])
+                      if stage in query.get("timings_ms", {})]
+            timings[f"rag_{stage}"] = round(sum(values), 3) if values else None
+        provenance["timings_ms"] = timings
         included_groups = aggregate["groups"][:coverage["included_groups"]]
         provenance["mitre_grounding"] = mitre_grounding(
             result.get("mitre"), [mid for group in included_groups for mid in normalize_mitre_ids(group.get("mitre"))],
@@ -897,7 +979,11 @@ class AnalysisService:
         # Chỉ cảnh báo trong provenance; không sửa summary/severity (chạy trên result đã redact).
         provenance["overclaim_check"] = overclaim_check(result, findings, aggregate)
         provenance["contradiction_check"] = contradiction_check(result, aggregate)
-        warning = result["severity"] == "unknown" or echo_redaction_count > 0
+        warning = (
+            result["severity"] == "unknown" or echo_redaction_count > 0
+            or budget_status not in (None, "within_estimate")
+            or rag_provenance["status"] in {"partial", "error"}
+        )
         return {
             "analysis": result,
             "coverage": coverage,
