@@ -215,6 +215,34 @@ docker exec single-node-wazuh.manager-1 grep -E 'tcp_sessions|recv_bytes' /var/o
 - Sau khi khôi phục snapshot victim: kiểm lại `agent_control -l` và cấu hình FIM (`report_changes`, `nodiff`) vì có thể quay về cấu hình cũ.
 - Lab có `/etc/sudoers.d/99-claude-lab` (`trnguyn ALL=(ALL) NOPASSWD: ALL`, tạo 2026-07-28): sudo không hỏi mật khẩu nên không sinh dòng xác thực sudo (5401/5404/5503 cho sudo). Ghi rõ khi trình bày kết quả.
 
+### 2.6 Deploy và kiểm rule 100130 (xóa group)
+
+Lab 2026-12-01: stock ruleset không cảnh báo `groupdel` và dòng `removed group` của `userdel` (decoder `open-userdel` không có field, không có rule). Template `infra/wazuh/rules/group_deletion_rules.xml` thêm rule `100130` (level 5, T1531), deploy thành file riêng, không sửa `local_rules.xml`. Chưa có playbook cho `100130`.
+
+```bash
+M=single-node-wazuh.manager-1
+docker cp infra/wazuh/rules/group_deletion_rules.xml $M:/var/ossec/etc/rules/
+docker exec $M chown root:wazuh /var/ossec/etc/rules/group_deletion_rules.xml
+docker exec $M chmod 660 /var/ossec/etc/rules/group_deletion_rules.xml
+docker exec -it $M /var/ossec/bin/wazuh-logtest
+```
+
+Dán lần lượt từng dòng vào `wazuh-logtest`:
+
+```text
+Dec  1 10:00:00 victim groupdel[9148]: group 'lab-grp-test' removed
+Dec  1 10:00:00 victim userdel[5924]: removed group 'svc-lab' owned by 'svc-lab'
+Dec  1 10:00:00 victim groupdel[9148]: group 'lab-grp-test' removed from /etc/group
+```
+
+**PASS khi:** hai dòng đầu ra Phase 3 `id: '100130'`, level 5; dòng thứ ba không ra `100130`. Chỉ restart manager sau khi logtest đạt:
+
+```bash
+docker exec $M /var/ossec/bin/wazuh-control restart
+```
+
+Trong lúc restart, manager tạm thời không xử lý alert. Sau đó chạy `groupadd lab-grp-test` rồi `groupdel lab-grp-test` trên victim và kiểm `rule.id:100130` trong Discover (một alert cho mỗi lệnh `groupdel`).
+
 ## 3. Kiểm tra Victim Ubuntu `.20`
 
 **Máy chạy:** Host Windows

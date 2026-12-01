@@ -1,6 +1,14 @@
 # Handoff — local-ai-siem-analyzer
 
-Ngày cập nhật 2026-11-30
+Ngày cập nhật 2026-12-01
+
+## Rule 100130: phát hiện xóa group (lỗ ruleset stock) (2026-12-01)
+
+- Đã xong: lab 2026-12-01 (Wazuh 4.9 manager Docker, agent 001 Ubuntu 22.04) cho thấy `groupdel` và dòng `removed group`/`removed shadow group` của `userdel` không sinh alert (logtest: decoder `open-userdel` không field, không có Phase 3); chỉ `delete user` khớp stock 5903. Thêm `infra/wazuh/rules/group_deletion_rules.xml` (rule 100130, level 5, T1531, nhóm `adduser` chỉ ở `<group>` ngoài), `tests/test_wazuh_group_deletion_rules.py` (5 test tĩnh, kiểm regex pcre2 bằng `re`), `docs/manual-test.md` mục 2.6 (deploy, logtest, restart), `CHANGELOG.md`. Không sửa `local_rules.xml`.
+- Verification: `python -m pytest -q` trước 815 passed, 3 skipped; sau 820 passed, 3 skipped. `git diff --check` sạch. wazuh-logtest live Wazuh 4.9.0 ngày 2026-12-01 đạt 4 dòng: `group '...' removed` (decoder `groupdel`) → 100130; `removed group '...' owned by '...'` (decoder `open-userdel`) → 100130; `removed from /etc/group` → không rule; `delete user` → 5903. Lượt logtest đầu báo `groups` trùng `adduser` nên đã bỏ `<group>adduser,</group>` bên trong rule (nhóm ngoài đã có).
+- Giới hạn: decoder không có field nên tên group chỉ nằm trong `full_log`; ca `userdel` đi kèm 5903 (hai alert cho một lệnh); level 5 thấp hơn ngưỡng thông báo; chưa có playbook cho 100130.
+- Deploy 2026-12-01: copy file vào `/var/ossec/etc/rules/group_deletion_rules.xml` (root:wazuh 660) trên manager Docker, logtest lại (ca dương 100130, `groups: local, syslog, adduser`; ca âm `removed from /etc/group` không rule), `wazuh-control restart`. End-to-end: `groupadd/groupdel lab-grp-test2` 16:16:11 → đúng **1** alert 100130 lúc 16:16:12.749 (`groupdel[9255]: group 'lab-grp-test2' removed`).
+- Next: theo dõi nhiễu 100130 khi provisioning hợp lệ; cân nhắc playbook cho 100130; kiểm lại sau khi khôi phục snapshot SIEM (file nằm trong volume `/var/ossec/etc`).
 
 ## #34 — Nghiệm thu context và latency (2026-11-30)
 
@@ -45,7 +53,7 @@ Ngày cập nhật 2026-11-30
 - Verification: `python -m pytest -q` 793 passed, 3 skipped (nền 689/3); `git diff --check` sạch. Chưa chạy model hay Indexer thật.
 - Giới hạn: câu hỏi tín hiệu chỉ 100 ký tự đầu vào prompt (`MAX_SIGNAL_TEXT_CHARS`); regex mới chưa thử trên diff thật của lab (chỉ chuỗi tổng hợp); `LD_PRELOAD=` hợp lệ (jemalloc trong unit) và one-liner python health-check có socket+connect sẽ báo dương; `matched_sample` hòa số tín hiệu "yes" thì giữ mẫu đến trước (5402 `cat /etc/sudoers.d/x` và `/bin/bash` đều 1 "yes"); 554/553/503... không có tín hiệu nội dung nên không có biến thể.
 - `matched_sample` chọn mẫu của nhánh có nhiều tín hiệu "yes" nhất (hòa → mẫu đến trước). Regex `S_suspicious_diff_content` siêu tuyến tính với token lặp bệnh lý (~0,6 s ở 20k ký tự) nhưng diff bị cắt 2000 ký tự (~7 ms), chấp nhận được.
-- Next: chạy lại cửa sổ lab với `report_changes` bật để xác nhận dương/âm trên diff thật; cân nhắc nâng `MAX_SIGNAL_TEXT_CHARS`.
+- Next: theo dõi nhiễu 100130 khi provisioning hợp lệ; cân nhắc playbook cho 100130; kiểm lại sau khi khôi phục snapshot SIEM (file nằm trong volume `/var/ossec/etc`).
 
 ## Giả thuyết ưu tiên do code dựng (2026-11-28)
 
