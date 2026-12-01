@@ -95,12 +95,19 @@ top_p 1, max_tokens 2048, `num_ctx` 16384 (VRAM 16 GB), tiếng Việt, không g
   của hoạt động không mong muốn … 5 lần thất bại trong việc đăng nhập, trong đó có 2 lần thành công sau khi thất bại … dấu hiệu tấn công brute-force hoặc nâng cao đặc quyền".
   Sai sự thật: chỉ có 1 lần gõ sai mật khẩu SSH (5503 và 5760 là hai alert của cùng một lần thử); 2 lần thành công là 1 publickey + 1 password, không phải "sau khi thất bại" cả hai.
   MITRE: T1070.004, **T1485 (Data Destruction)** cho bước dọn dẹp `rm`, T1110.001 cho một lần gõ nhầm, T1021.004. 510 rootcheck không được nhắc.
+  (Đính chính 14:12: T1070.004 + T1485 là nhãn MITRE tĩnh Wazuh gắn sẵn cho rule 553 — model chép nhãn rule, không tự suy ra; cùng loại lỗi nhãn tĩnh như CUPS T1565.001 ngày 25/11.)
 - `overclaim_check` clean, `contradiction_check` clean — cả hai không bắt được vì câu đã rào "có thể"; bộ kiểm không đo khuếch đại mức độ.
-- Trả lời câu hỏi trước job: model **khuếch đại** — vừa theo nhánh B2 của code, vừa tự đếm trùng 5503+5760 thành nhiều lần thất bại và gắn nhãn tấn công cho thao tác dọn dẹp.
+- Trả lời câu hỏi trước job: model **khuếch đại** — vừa theo nhánh B2 của code, vừa tự đếm trùng 5503+5760 thành nhiều lần thất bại và lặp lại nhãn MITRE tĩnh của 553 cho thao tác dọn dẹp.
+
+**Job #289 — chạy lại cả cửa sổ trên nhánh sửa (`e96bad4`, 14:10):** 174 alert / 95 nhóm → **partial** (warnings `Prompt coverage bị rút gọn`, `rag_context_incomplete`).
+- Pre-flight v2: ước 15.757 token, `prompt_eval_count` 13.652 (dư 1,15×, `within_estimate`, không 400). Bỏ **76/95 nhóm** (`dropped_groups_for_budget`), gửi 19 nhóm = **33/174 alert** đại diện; `num_predict` còn 627 (eval 555).
+- Nhánh code: 550 → B2 ×7, 5402 → B2; 5901, 5902, 553 ×3, 510, các 550 khác → B_unknown; `priority_hypotheses` = 0. Các nhóm 2902/2904 (dpkg — bằng chứng giải thích loạt FIM của N2 là cập nhật gói) và 5503/5760/5715 bị bỏ khỏi prompt.
+- LLM: **medium / 75**; summary có chừng mực hơn #288 ("không có bằng chứng rõ ràng về việc hệ thống bị xâm nhập, nhưng cần được theo dõi chặt chẽ"), xoay quanh N6 (tạo user/group, checksum `/etc/passwd|shadow|group|gshadow`). MITRE: T1136, T1565.001, T1070.004, T1485 (nhãn tĩnh 550/553). overclaim/contradiction clean.
+- Phát hiện: khi rút gọn, pre-flight giữ nhóm có nhánh B2 và nhóm FIM nhưng bỏ ngữ cảnh benign (dpkg 2902/2904) → prompt nghiêng về nghi ngờ. Đề xuất cho #34: giữ nhóm "bối cảnh giải thích" (dpkg, 5501/5502 cùng phiên) hoặc gộp FIM theo thư mục/gói trước khi cắt; bỏ hash khỏi mẫu nhóm FIM trong prompt (hash tốn ~60% token, LLM không dùng được).
 
 ## 4. Tổng kết dương giả
 
-Theo nhánh dự kiến từ regex (đối chiếu dashboard đầy đủ khi chạy lại cả cửa sổ sau khi sửa #34). "B2" = `select_if` khớp → medium.
+Theo nhánh regex; đã đối chiếu với job #289 (550 → B2 ×7, 5402 → B2). "B2" = `select_if` khớp → medium.
 
 | Nguồn | Hoạt động benign | Tín hiệu khớp | Nhận xét |
 |---|---|---|---|
@@ -121,6 +128,7 @@ Backlog đề xuất (development, không sửa giữa buổi):
 2. 550 `S_suspicious_diff_content`: tín hiệu riêng cho quyền toàn phần (`NOPASSWD:\s*ALL\b`, `=\s*\(ALL(:ALL)?\)\s*(NOPASSWD:\s*)?ALL\b`) → nhánh high; NOPASSWD theo lệnh giữ medium.
 3. 550 B3_package_update: tín hiệu cửa sổ "2902/2904 cùng agent ±N s"; xác minh bằng `dpkg --verify <gói>` (hash so với `md5sums`) ở #14 — inode-only (reinstall) khác hash đổi (upgrade/trojan).
 4. 510: tín hiệu rootcheck chữ ký `Generic` trên binary thuộc gói (diffutils) → B3; xác minh `dpkg -S` + `dpkg --verify`.
-5. LLM cửa sổ: model đếm trùng 5503+5760 (cùng một lần thử) và gán T1485 cho dọn dẹp; cân nhắc chú giải "5503 và 5760 cùng PID/srcip trong vài giây = một lần thử" trong legend và kiểm "khuếch đại severity khi mọi nhánh là B_unknown/B2".
+5. LLM cửa sổ: model đếm trùng 5503+5760 (cùng một lần thử) và chép nhãn MITRE tĩnh của 553 (T1485) cho dọn dẹp; cân nhắc chú giải "5503 và 5760 cùng PID/srcip trong vài giây = một lần thử" trong legend và kiểm "khuếch đại severity khi mọi nhánh là B_unknown/B2".
 6. Điểm mù: đăng nhập DVWA thành công bằng tài khoản mặc định ngay lần đầu không sinh alert (T1078.001).
-7. Lab: agent 002 Windows Disconnected (chưa rõ nguyên nhân); `99-claude-lab` NOPASSWD ALL + khóa SSH desktop không mật khẩu ⇒ chiếm desktop = root victim; câu hỏi `userdel` có sinh 5903 cho group không vẫn mở.
+7. Pre-flight #34: khi rút gọn đã bỏ 2902/2904 (ngữ cảnh benign) nhưng giữ FIM B2; bỏ hash khỏi mẫu FIM trong prompt, gộp FIM theo gói/thư mục.
+8. Lab: agent 002 Windows Disconnected (chưa rõ nguyên nhân); `99-claude-lab` NOPASSWD ALL + khóa SSH desktop không mật khẩu ⇒ chiếm desktop = root victim; câu hỏi `userdel` có sinh 5903 cho group không vẫn mở.
