@@ -1,6 +1,22 @@
 # Handoff — local-ai-siem-analyzer
 
-Ngày cập nhật 2026-11-30
+Ngày cập nhật 2026-12-01
+
+## Lab noise/benign 01/12 — development (2026-12-01)
+
+- Đã xong: `docs/lab-run-2026-12-01-noise.md` (P0 12:47:17, kết thúc ~13:51:30; N0–N10 benign, kỳ vọng ghi trước). Nhãn **development**: kịch bản do người viết regex soạn nên không phải held-out/benign độc lập theo #27; held-out giao Dương soạn và gán nhãn sau khi freeze manifest.
+- Kết quả chính: nền 10' sạch (đối chứng dương 5402 12:38); reinstall gói `passwd` sinh ~55 alert FIM trong 1,4 s, chỉ inode đổi, regex SUID không dương giả; 5402 có 10 lệnh sudo benign trong N3–N4 thì 8 lên B2 (`S_security_change` khớp cả `cat`/`visudo -c`); 550 NOPASSWD lệnh hẹp cùng B2 như `NOPASSWD: ALL` (25/11 #9); visudo để lại `.tmp` 554/550/553 trong sudoers.d kể cả khi hủy; FIM realtime báo trước log auth ~1,7 s; 510 rootcheck `/bin/diff` sau restart agent; đăng nhập DVWA mặc định không sinh alert.
+- Dashboard (Claude thao tác trình duyệt): #286 (cả buổi) và #287 fail HTTP 400 → nguyên nhân và bản sửa ở mục #34 bên dưới; #288 (N7–N10, benign) `qwen2.5:7b` ra medium/75, đếm trùng 5503+5760 thành "5 lần thất bại", gán T1485 cho bước dọn dẹp; overclaim/contradiction clean.
+- Giới hạn: lab chạy một lần; 002 Windows Disconnected (ngoài phạm vi, chưa rõ nguyên nhân); nhánh dashboard cho cả cửa sổ chưa có (chờ chạy lại sau bản sửa #34); câu hỏi `userdel` có 5903 cho group còn mở; Kali NTP lệch trước 12:46 (đã sửa).
+- Next: pull nhánh này trên máy bàn, restart `Star.py`, chạy lại cửa sổ 12:47–13:52 (`qwen2.5:7b`) và điền §3; Dương soạn held-out (#27); backlog §4 (5402 đọc/ghi, 550 quyền toàn phần, B3 dpkg, 510 diffutils, legend 5503/5760, điểm mù DVWA).
+
+## #34 — Ước lượng token v2 và lỗi Ollama 400 (2026-12-01)
+
+- Đã xong: `ai_module/context_budget.py` thêm `estimate_tokens` (estimator `utf8_digit_hex_v2`: ký tự trong chuỗi hex ≥16 và mọi chữ số = 1 token, byte còn lại làm tròn lên /3), áp cho message và schema; khóa đầu ra của `plan_context` giữ nguyên. `ai_module/llm.py::_ollama_window_chat` map HTTP 400 có `error` dạng chuỗi chứa "longer than the context length" (không phân biệt hoa thường) sang `{"done_reason": "context_length"}`, cùng đường với `exceed_context_size_error`. Đường xuôi dòng sẵn có: `check_usage` → `input_over_budget`, fallback `context_budget_exceeded`, worker đặt job `partial`; không cần sửa. Không thêm retry. Nếu cần: thử lại một lần với `fit_prompt` thu nhỏ khi gặp `context_length` (chưa làm). `docs/manual-test.md` đổi một cụm mô tả ước lượng. Bối cảnh: job #286 (174 alert/95 nhóm) và #287 (100/34) fail HTTP 400 trên Ollama 0.40.19, qwen2.5:7b, num_ctx 16384; #288 (24/12) thành công (ước 8382, thực 8269).
+- Số đo qwen2.5:7b (prompt_eval_count): mẫu FIM 12.700 byte = 8089 token (v1 cho 4234, v2 cho 8620); mẫu sudo/PAM 3.660 byte = 1289 token (v2 cho 1380).
+- Verification: pytest trước 815 pass, 3 skip; sau 827 pass, 3 skip (12 ca mới). Trước sửa 7 ca fail: 2 ca ước lượng (mẫu FIM, sudo/PAM), tên estimator, 2 ca 400 chuỗi map `context_length`, audit `input_over_budget`, job `failed` thay vì `partial` (`RuntimeError: Ollama window request failed (HTTP 400)`). `git diff --check` sạch. Mock, chưa có Ollama thật.
+- Giới hạn: hiệu chỉnh trên 2 mẫu, một model/tokenizer (Qwen2); provider cloud dùng chung estimator nên chỉ mang tính bảo thủ cho văn bản nhiều chữ số; ước lượng cao hơn có thể làm pre-flight bỏ thêm nhóm/chunk. Cần đo lại với cửa sổ thật. `eval/window-context-20261130.*` ghi estimator cũ, giữ nguyên.
+- Next: pull trên máy bàn, restart `Star.py`, chạy lại cửa sổ 2026-12-01 12:47–13:52 với qwen2.5:7b, so `prompt_eval_count` với `estimated_prompt_count`. Refs #34.
 
 ## #34 — Nghiệm thu context và latency (2026-11-30)
 
