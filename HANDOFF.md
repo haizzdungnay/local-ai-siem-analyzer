@@ -2,6 +2,16 @@
 
 Ngày cập nhật 2026-12-01
 
+## Kế hoạch 02/12 — việc còn lại sau phiên 01/12
+
+Quyết định của Nguyên (01/12 16:18): **không** tạo nhánh tạm gộp #39 + #41 để kiểm; làm chính thức vào ngày 02/12.
+
+1. Merge theo thứ tự: #41 (playbook 5402/550, Nguyên đã duyệt nội dung) → #39 (estimator + lỗi 400, chờ Dương review theo #40) → #38 (`contradiction_check`) → #42 (rule 100130, đã deploy lab). PR merge sau sẽ conflict ở `CHANGELOG.md`/`HANDOFF.md` (cùng thêm mục đầu) — giữ cả hai mục.
+2. Máy bàn: `git checkout main && git pull --ff-only`, restart `Star.py`.
+3. Task 2: chạy lại job cửa sổ 2026-12-01 12:47–13:52 (`qwen2.5:7b`, temperature 0, không gửi, tắt chuỗi tấn công) trên `main` đã merge; so với #289: số nhóm B2 (kỳ vọng giảm: 5402 không còn khớp `cat`/`visudo -c`), không có B0 (cửa sổ toàn benign), `priority_hypotheses`, `dropped_groups_for_budget`, severity/summary của model. Ghi vào §3 `docs/lab-run-2026-12-01-noise.md`.
+4. Sau đó freeze manifest (SHA code, hash playbook, prompt, digest model, config) trước khi Dương làm held-out (#27, #40).
+5. Còn mở: khóa SSH desktop không mật khẩu và nhóm `lxd` của `trnguyn`; issue #34 bị xóa (410) — Dương xác nhận.
+
 ## Lab: gỡ NOPASSWD `99-claude-lab` (2026-12-01)
 
 - Đã xong: xóa `/etc/sudoers.d/99-claude-lab` trên victim lúc 14:52:01 (553 + 5402 `rm`); `sudo -k; sudo -v` hỏi mật khẩu và thành công qua `%sudo`. Đồng bộ `docs/manual-test.md` (§2 ghi chú lab) và §2 của `docs/lab-run-2026-12-01-noise.md`.
