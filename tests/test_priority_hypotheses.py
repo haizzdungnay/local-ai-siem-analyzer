@@ -15,6 +15,9 @@ PAM_WWW = ("su[7]: pam_unix(su:auth): authentication failure; logname= uid=33 eu
 SUDOERS_DIFF = "1a2\n> lab_nouser ALL=(ALL) NOPASSWD: ALL"
 SUDOERS_LOG = ("File '/etc/sudoers.d/99-lab' modified\nMode: realtime\n"
                "Changed attributes: size,mtime,md5,sha1,sha256\nSize changed from '17' to '52'\n")
+# 2026-12-01: NOPASSWD: ALL nay chọn B0 (high); fixture hẹp giữ 550 ở B2 (medium) để test này
+# vẫn kiểm "chỉ nhánh high vào priority_hypotheses, nhánh medium thì không".
+SUDOERS_DIFF_NARROW = "1c1\n< lab ALL=(root) NOPASSWD: /usr/bin/id\n---\n> lab ALL=(root) NOPASSWD: /usr/bin/id, /usr/bin/true"
 FAKE_PASS = "Fake@Pass2026"
 VI_TITLE = "Giả thuyết ưu tiên (code, chưa xác minh)"
 EN_TITLE = "Priority hypotheses (code, unverified)"
@@ -37,7 +40,7 @@ def _cfg(tmp_path):
 
 def _aggregate():
     return analysis_service.aggregate_alerts([
-        _hit("550", SUDOERS_LOG, syscheck={"path": "/etc/sudoers.d/99-lab", "diff": SUDOERS_DIFF}),
+        _hit("550", SUDOERS_LOG, syscheck={"path": "/etc/sudoers.d/99-lab", "diff": SUDOERS_DIFF_NARROW}),
         _hit("5503", PAM_WWW),
         _hit("5710", f"sshd[1]: Failed password for invalid user {FAKE_PASS} from 203.0.113.9 port 1 ssh2",
              srcip="203.0.113.9", srcuser=FAKE_PASS),

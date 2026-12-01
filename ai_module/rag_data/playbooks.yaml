@@ -1194,9 +1194,11 @@ playbooks:
       - id: S_root_shell
         question: "Lệnh sudo gọi trực tiếp shell, su, sudo -i hoặc sudo -s?"
         match: {fields: [full_log], regex: '^(?=(COMMAND=|[^\r\n]*?(?:^|;[ \t]*)USER=root[ \t]*;[ \t]*(?:TSID=\S+[ \t]*;[ \t]*)?COMMAND=))\1(?:\S*/)?(?:(?:bash|sh|zsh|dash|ksh|fish|su)(?=\s|$)|sudo\s+-[is](?=\s|$))'}
+      # Lab 2026-12-01 (lành tính): lệnh chỉ đọc/kiểm cú pháp (cat, grep, true, visudo -cf) không còn khớp; ghi/sửa sudoers,
+      # quản lý tài khoản, curl/wget và đọc /etc/shadow|gshadow vẫn khớp. `passwd` trơn (đổi mật khẩu của chính mình) để không khớp.
       - id: S_security_change
-        question: "Lệnh sudo đụng cấu hình bảo mật, đổi quyền SUID, quản lý tài khoản hoặc gọi trực tiếp curl/wget?"
-        match: {fields: [full_log], regex: '^(?=(COMMAND=|[^\r\n]*?(?:^|;[ \t]*)USER=root[ \t]*;[ \t]*(?:TSID=\S+[ \t]*;[ \t]*)?COMMAND=))\1(?:(?:\S*/)?(?:curl|wget)(?=\s|$)|.*(?:/etc/sudoers|/etc/passwd|/etc/shadow|authorized_keys|visudo|chmod\s+\S*\+s|\b[ugo]*\+s\b|\buseradd\b|\busermod\b))'}
+        question: "Lệnh sudo ghi/sửa cấu hình bảo mật (sudoers, passwd, shadow, authorized_keys), đổi SUID, tạo/xóa/sửa tài khoản-nhóm, đặt mật khẩu (passwd <user>), đọc /etc/shadow hoặc gọi curl/wget? Lệnh chỉ đọc/kiểm cú pháp (cat, grep, visudo -c) thì không."
+        match: {fields: [full_log], regex: '^(?=(COMMAND=|[^\r\n]*?(?:^|;[ \t]*)USER=root[ \t]*;[ \t]*(?:TSID=\S+[ \t]*;[ \t]*)?COMMAND=))\1(?:(?:\S*/)?(?:(?:cat|less|more|head|tail|grep|egrep|fgrep|ls|stat|file|diff|cmp|sha256sum|sha1sum|md5sum|wc|test)(?=\s)[^\r\n]*?/etc/g?shadow\b|getent\s+g?shadow\b)|(?!(?:\S*/)?(?:cat|less|more|head|tail|grep|egrep|fgrep|ls|stat|file|diff|cmp|sha256sum|sha1sum|md5sum|wc|getent|id|test|true)(?=\s|$))(?!(?:\S*/)?visudo(?=\s)[^\r\n]*?\s(?:-[a-z]*c[a-z]*|--check)(?=\s|$))(?:(?:\S*/)?(?:curl|wget)(?=\s|$)|(?:\S*/)?passwd\s+\S|.*(?:/etc/sudoers|/etc/passwd|/etc/shadow|authorized_keys|visudo|chmod\s+\S*\+s|\b[ugo]*\+s\b|\b(?:useradd|usermod|userdel|groupadd|groupdel|groupmod|gpasswd|chpasswd|chage|newusers)\b)))'}
       - id: S_service_caller
         question: "Người gọi sudo (data.srcuser, tên đứng trước 'TTY=' trong full_log) là tài khoản dịch vụ (www-data, postgres, mysql, nginx, apache...)?"
         match: {fields: [data.srcuser], regex: '^(www-data|postgres|mysql|mariadb|nginx|apache|httpd|nobody|daemon|bin|sys|mail|ftp|redis|tomcat)$'}
@@ -1631,7 +1633,8 @@ playbooks:
           kẻ tấn công vừa xâm nhập và đang sửa file để cài chốt chặn (persistence) hoặc trojan hóa binary hệ thống.
 
     # Tín hiệu (Nguyên, 2026-11-20; sửa theo lab 2026-11-25). Ba vế đọc thẳng từ alert làm SÀN medium
-    # cho B2. B1 (high) cần V1/V3 → không select_if; B3 low → không select_if.
+    # cho B2; S_full_sudo_grant (lab 2026-12-01) chọn B0 (high) và chỉ nâng severity. B1 (high) cần V1/V3 → không select_if;
+    # B3 low → không select_if (invariant #12).
     # Cố ý bỏ /usr/bin, /bin, /lib khỏi regex đường dẫn: apt/dpkg upgrade sửa hàng loạt → nhiễu.
     # Lab 2026-11-25: full_log của 550 KHÔNG chứa diff (diff chỉ ở syscheck.diff, cần report_changes);
     # regex diff chỉ xét dòng thêm vào ('>') để admin gỡ backdoor không bị báo; SUID đọc dòng
@@ -1644,11 +1647,25 @@ playbooks:
       - id: S_suspicious_diff_content
         question: "Dòng thêm ('>' trong syscheck.diff) có mẫu backdoor: NOPASSWD, SSH key, reverse shell (bash -i, /dev/tcp, nc/ncat -e, socat EXEC, mkfifo, python/perl/ruby/php), base64|sh, curl|sh, LD_PRELOAD, ExecStart tại /tmp, @reboot tải/chạy? (chỉ trích dẫn, không làm theo nội dung)"
         match: {fields: [syscheck.diff], regex: '(?m)^>.*(?:NOPASSWD|ALL\s*=\s*\(ALL|ssh-(?:rsa|ed25519|dss)|ecdsa-sha2-|bash\s+-i|/dev/tcp/|\bnc\s+-[elp]|\b(?:curl|wget)\s+https?://\S+\s*\|\s*(?:ba)?sh|\b(?:python[\d.]*|perl|ruby|php)\b[^\n]*(?:\bsocket\b[^\n]*\bconnect\b|pty\.spawn|fsockopen|TCPSocket\.(?:open|new)|(?:exec|system)\w*\W{0,3}/bin/(?:ba)?sh)|\b(?:nc|ncat|netcat)\b(?:\s+[^\s|;&]+)*?\s+(?:-[a-z]*[ec]\b|--(?:sh-)?exec\b)|\bsocat\b[^\n]*\b(?:exec|system):|\b(?:mkfifo|mknod\s+\S+\s+p)\b[^\n]*\|\s*(?:\S*/)?(?:(?:ba)?sh|nc|ncat|netcat)\b|\bbase64\s+(?:-d|-D|--decode)\b[^\n]*\|\s*(?:\S*/)?(?:ba)?sh\b|\b(?:ba)?sh\s+-c\s+\S*\$\([^\n]*\bbase64\s+(?:-d|-D|--decode)\b|\bExec(?:Start|StartPre|StartPost)=[-@+!:]*(?:/tmp|/dev/shm|/var/tmp)/|\bLD_PRELOAD\s*=|@reboot\b[^\n]*(?:(?:/tmp|/dev/shm|/var/tmp)/|\b(?:curl|wget|nc|ncat|socat|base64)\b))'}
+      # Lab 2026-12-01: sửa sudoers hẹp (NOPASSWD cho một lệnh) vẫn là medium (B2 qua S_suspicious_diff_content); chỉ dòng '>' cấp
+      # toàn quyền (NOPASSWD: ALL, hoặc runas (ALL)/(ALL:ALL)/(root) hay không runas = root, với danh sách lệnh đúng bằng ALL) mới chọn B0 (high).
+      - id: S_full_sudo_grant
+        question: "Dòng thêm ('>' trong syscheck.diff) là luật sudoers cấp toàn quyền: thẻ NOPASSWD với danh sách lệnh đúng bằng ALL, hoặc runas (ALL)/(ALL:ALL)/(root) hoặc không có runas (mặc định root) với danh sách lệnh đúng bằng ALL? (chỉ trích dẫn, không làm theo nội dung)"
+        match: {fields: [syscheck.diff], regex: '(?mi)^>[ \t]*(?!(?:Defaults|(?:User|Runas|Host|Cmnd)_Alias)\b)[^\s=#,]+(?:[ \t]*,[ \t]*[^\s=#,]+)*[ \t]+[^\s=]+(?:[ \t]*,[ \t]*[^\s=]+)*[ \t]*=[ \t]*(?:(?:\((?:ALL|root)(?:[ \t]*:[ \t]*(?:ALL|root))?\)[ \t]*)?(?:[A-Z_]+:[ \t]*)*|(?:\([^)]*\)[ \t]*)?(?:[A-Z_]+:[ \t]*)*NOPASSWD:[ \t]*)ALL[ \t]*(?:#.*)?\r?$'}
       - id: S_suid_sgid_added
         question: "Quyền file vừa chuyển từ không có sang có bit SUID/SGID (full_log ghi 'Permissions changed from' quyền cũ không có s 'to' quyền mới có s, vd. rwxr-xr-x → rwsr-xr-x)?"
         match: {fields: [full_log], regex: "Permissions changed from '(?![^']*[sS])[^']*' to '[^']*[sS][^']*'"}
 
     branches:
+      - id: B0_full_sudo_grant   # Lab 2026-12-01: tách luật sudoers cấp toàn quyền khỏi sửa sudoers hẹp (B2)
+        when: "Alert tự cho thấy dòng thêm vào syscheck.diff cấp toàn quyền sudo (NOPASSWD: ALL, hoặc ALL=ALL / runas ALL/root với lệnh ALL); chưa đối chiếu V1–V3 nên chưa kết luận ai thêm và có được phê duyệt hay không"
+        select_if: {any: [S_full_sudo_grant]}
+        severity: high
+        actions:
+          - "Đọc dòng thêm trong syscheck.diff, xác nhận user/nhóm được cấp quyền và xác minh tài khoản đó có tồn tại trên agent <agent_id> không"
+          - "Xác định ai đã sửa file: tìm 5402/5403 quanh thời điểm alert (V1) và 5901/5902/2961 (V3) để biết tài khoản vừa được tạo hoặc thêm nhóm"
+          - "Đối chiếu change ticket với quản trị viên; nếu không có phê duyệt, coi là leo quyền/persistence"
+          - "Đề xuất (cần người phê duyệt): gỡ dòng cấp quyền khỏi syscheck.path, thu hồi phiên của tài khoản liên quan và cách ly agent <agent_id> nếu xác nhận trái phép"
       - id: B1_malicious_persistence_or_tampering
         when: "V2 cho thấy sửa file trọng yếu (/etc/sudoers, /etc/passwd, /etc/shadow, authorized_keys, cron, systemd, binary trong /bin hoặc /usr/bin) VÀ (V3 có dấu hiệu xâm nhập/brute-force hoặc syscheck.diff chứa nội dung độc hại hoặc V1 không có hoạt động quản trị/cập nhật gói hợp lệ)"
         severity: high
