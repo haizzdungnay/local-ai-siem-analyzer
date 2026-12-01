@@ -2,6 +2,13 @@
 
 Ngày cập nhật 2026-12-01
 
+## Lab: gỡ NOPASSWD `99-claude-lab` (2026-12-01)
+
+- Đã xong: xóa `/etc/sudoers.d/99-claude-lab` trên victim lúc 14:52:01 (553 + 5402 `rm`); `sudo -k; sudo -v` hỏi mật khẩu và thành công qua `%sudo`. Đồng bộ `docs/manual-test.md` (§2 ghi chú lab) và §2 của `docs/lab-run-2026-12-01-noise.md`.
+- Verification: Discover 14:49–14:55 (11 alert); 5503 `pam_unix(sudo:auth)` cho lần gõ sai đầu tiên. Không có 5402 `/bin/bash` → shell root dự phòng không được mở trong lúc thay đổi.
+- Giới hạn: `trnguyn` còn thuộc nhóm `lxd` (leo thang root không qua sudo, không sinh 5402) — chưa quyết gỡ hay giữ làm điểm yếu có chủ đích; nếu dùng làm kịch bản held-out thì để Dương soạn. Lab trước 01/12 vẫn là điều kiện NOPASSWD.
+- Next: agent 002 Windows Disconnected; câu hỏi 5903 khi `userdel` xóa group.
+
 ## Lab noise/benign 01/12 — development (2026-12-01)
 
 - Đã xong: `docs/lab-run-2026-12-01-noise.md` (P0 12:47:17, kết thúc ~13:51:30; N0–N10 benign, kỳ vọng ghi trước). Nhãn **development**: kịch bản do người viết regex soạn nên không phải held-out/benign độc lập theo #27; held-out giao Dương soạn và gán nhãn sau khi freeze manifest.

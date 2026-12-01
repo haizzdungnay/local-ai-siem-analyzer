@@ -5,6 +5,7 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Lab 2026-12-01: gỡ `/etc/sudoers.d/99-claude-lab` (NOPASSWD ALL) trên victim; sudo nay hỏi mật khẩu qua `%sudo`. Cập nhật ghi chú trong `docs/manual-test.md` và nhật ký lab 01/12.
 - Lab 2026-12-01 (development): `docs/lab-run-2026-12-01-noise.md` — 11 kịch bản benign N0–N10 với kỳ vọng ghi trước, kết quả Discover, job dashboard #286–#288 và bảng dương giả playbook (5402 `S_security_change`, 550 NOPASSWD hẹp, cron.d, passwd/shadow, 510 rootcheck diffutils) kèm backlog. Job #289 chạy lại cả cửa sổ trên bản sửa #34: partial (ước 15.757 / thực 13.652 token, bỏ 76/95 nhóm), đính chính T1485 là nhãn MITRE tĩnh của rule 553.
 - #34 (2026-12-01): Job cửa sổ #286/#287 (qwen2.5:7b, FIM nhiều hash) fail HTTP 400 do `utf8_bytes_div3_v1` ước thiếu token (FIM 4234 so với 8089 đo được). Thay bằng `utf8_digit_hex_v2` trong `context_budget.py` (chuỗi hex ≥16 ký tự và chữ số 1 token/ký tự, byte còn lại chia 3; FIM 8620, sudo/PAM 1380 so với 1289 đo được). `_ollama_window_chat` map thêm lỗi 400 dạng chuỗi "longer than the context length" (Ollama 0.40.x) sang `context_length`, nên job ra `partial` với `input_over_budget` thay vì `failed`. Test mới `tests/test_context_estimator_v2.py`. Artifact `eval/window-context-20261130.*` giữ nguyên estimator cũ.
 - #34 (2026-11-30): Thêm số đo theo chặng và kiểm ngân sách prompt cho job phân tích cửa sổ Ollama. JSON v1/v2 có `metrics.window_analysis`. Config mẫu chỉ cho chọn 3B và 7B trong khi chờ đối chứng 9B.

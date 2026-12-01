@@ -58,6 +58,11 @@ Câu hỏi ghi dự đoán trước khi chạy (người chạy không ghi dự 
 
 ## 2. Ngoài kịch bản
 
+- Sau buổi (14:50–14:53) — **gỡ `/etc/sudoers.d/99-claude-lab`** (runner Security Tests SSH vào Kali, không cần sudo trên victim). Kiểm trước: `trnguyn` thuộc nhóm `sudo` (27), `/etc/sudoers` dòng 50 `%sudo ALL=(ALL:ALL) ALL`, dòng 47 `%admin ALL=(ALL) ALL`; `trnguyn` còn thuộc nhóm `lxd` (135) — đường leo thang root không qua sudo, chưa xử lý.
+  Alert: 5402 `grep … /etc/sudoers` 14:50:25 (pts/0, không hỏi mật khẩu) → 5402 `rm /etc/sudoers.d/99-claude-lab` 14:52:01 (pts/0) + 553 `/etc/sudoers.d/99-claude-lab` 14:52:01.673 → 5503 `pam_unix(sudo:auth): authentication failure; logname= uid=1000 euid=0 tty=/dev/pts/1 ruser=trnguyn … user=trnguyn` 14:53:23 (gõ sai 1 lần) → 5402 `rm …99-claude-lab` 14:53:27 (pts/1, file đã không còn) → `sudo -k; sudo -v` thành công (không sinh alert).
+  Điều tra "ai xóa lúc nào": file bị xóa lúc 14:52:01 bởi lệnh sudo trên pts/0 (người chạy đã chạy lệnh xóa trước bước mở shell dự phòng). **Không có 5402 `COMMAND=/bin/bash`** trong 14:49–14:55 → shell root dự phòng (`sudo -i`) thực tế không được mở. Bài học: xác minh bước an toàn bằng log, không chỉ bằng lời xác nhận.
+  Ca sudo gõ sai đầu tiên sau khi bỏ NOPASSWD: chỉ 5503 (một lần sai rồi đúng không sinh 5401); `logname=` trống; `sudo -v` không sinh 5402.
+
 - 13:03:11 — CUPS: 554 + 553 `/etc/cups/subscriptions.conf.N`, 550 `subscriptions.conf.O` (size,inode,mtime,hash) và 550 `subscriptions.conf` (inode,mtime,hash). mtime cũ 1796101470 → mới 1796104991 = 3521 s ≈ 58,7' → đúng chu kỳ ~58' (25/11), trùng giờ N1 do ngẫu nhiên, không do apt. Lần này có thêm file `.N` (khác 25/11).
 - 13:05:22 — 5501 `pkexec: pam_unix(polkit-1:session): session opened for user root by (uid=1000)` — không thuộc kịch bản; nghi update-notifier/PackageKit GUI sau `apt update` (270 gói). Cần xác minh tiến trình nếu dùng làm ca 5501.
 - 13:08:10 — 5402/5501/5502 `grep -nE '<directories|<frequency' ossec.conf` (lệnh kiểm cấu hình FIM, không thuộc kịch bản).

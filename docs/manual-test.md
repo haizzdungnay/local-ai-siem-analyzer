@@ -213,7 +213,7 @@ docker exec single-node-wazuh.manager-1 grep -E 'tcp_sessions|recv_bytes' /var/o
   Đạt khi agent `Active`, `tcp_sessions` ≥ 1, `recv_bytes` > 0. `nc -zv <SIEM> 1514` báo `succeeded` không đủ: docker-proxy nhận TCP kể cả khi không chuyển được vào container. Victim báo `Duplicate agent name` / `Requesting a key` là triệu chứng phụ của việc không kết nối được, không xóa agent rồi đăng ký lại (mất `agent.id` 001).
 - Log xác thực bị thu trùng nếu `ossec.conf` của victim có cả `<location>journald</location>` lẫn `/var/log/auth.log`: mỗi dòng ra 2 alert, một bản giờ địa phương và một bản giờ UTC trong `full_log`. Kiểm `agent.id:"001" and location:"journald"` trong Discover; lab giữ `auth.log` và comment khối journald.
 - Sau khi khôi phục snapshot victim: kiểm lại `agent_control -l` và cấu hình FIM (`report_changes`, `nodiff`) vì có thể quay về cấu hình cũ.
-- Lab có `/etc/sudoers.d/99-claude-lab` (`trnguyn ALL=(ALL) NOPASSWD: ALL`, tạo 2026-07-28): sudo không hỏi mật khẩu nên không sinh dòng xác thực sudo (5401/5404/5503 cho sudo). Ghi rõ khi trình bày kết quả.
+- `/etc/sudoers.d/99-claude-lab` (`trnguyn ALL=(ALL) NOPASSWD: ALL`, tạo 2026-07-28) đã **xóa 2026-12-01 14:52:01** (553 + 5402 `rm`). Từ đó sudo hỏi mật khẩu (quyền qua `%sudo ALL=(ALL:ALL) ALL`); gõ sai một lần rồi đúng sinh 5503 `pam_unix(sudo:auth)` (không có 5401). Kết quả lab trước 01/12 vẫn ở điều kiện NOPASSWD (không có dòng xác thực sudo). `trnguyn` còn thuộc nhóm `lxd` (leo thang root không qua sudo) — điểm yếu đã biết, chưa xử lý.
 
 ## 3. Kiểm tra Victim Ubuntu `.20`
 
