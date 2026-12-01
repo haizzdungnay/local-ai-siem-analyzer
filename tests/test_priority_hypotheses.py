@@ -166,3 +166,35 @@ def test_pdf_view_section_first_and_omitted_when_empty():
     assert view["sections"][0][0] == VI_TITLE and "5503" in view["sections"][0][1][0]
     assert build_pdf_view(_job("en"))["sections"][0][0] == EN_TITLE
     assert all(title not in (VI_TITLE, EN_TITLE) for title, _ in build_pdf_view(_job(hypotheses=False))["sections"])
+
+
+# ---- 2026-12-01: 550 B0_full_sudo_grant (high) vào priority_hypotheses -------------------------
+
+def _fim_aggregate(diff):
+    return analysis_service.aggregate_alerts([
+        _hit("550", SUDOERS_LOG, syscheck={"path": "/etc/sudoers.d/99-lab", "diff": diff})])
+
+
+def test_550_full_sudo_grant_is_a_priority_hypothesis_but_narrow_diff_is_not(monkeypatch, tmp_path):
+    out = _run(monkeypatch, tmp_path, _fim_aggregate(SUDOERS_DIFF))
+    items = out["analysis"]["priority_hypotheses"]
+    assert [(i["rule_id"], i["branch_id"], i["severity"]) for i in items] == \
+        [("550", "B0_full_sudo_grant", "high")]
+    item = items[0]
+    assert item["status"] == "unverified" and "S_full_sudo_grant" in item["signals_yes"]
+    assert item["samples_matched"] == item["samples_evaluated"] == 1
+    assert item["matched_sample"]["timestamp"] == "2026-11-25T17:00:00.000+0700"
+    assert "B0_full_sudo_grant (high)" in item["text"]
+    assert "lab_nouser" not in str(items)                 # nội dung diff không lọt vào mục ưu tiên
+    narrow = _run(monkeypatch, tmp_path, _fim_aggregate(SUDOERS_DIFF_NARROW))
+    assert "priority_hypotheses" not in narrow["analysis"]
+    assert narrow["provenance"]["priority_hypotheses_count"] == 0
+
+
+def test_550_priority_hypothesis_text_renders_in_summary_report(monkeypatch, tmp_path):
+    out = _run(monkeypatch, tmp_path, _fim_aggregate(SUDOERS_DIFF))
+    job = _job()
+    job["results"][0]["result"]["priority_hypotheses"] = out["analysis"]["priority_hypotheses"]
+    summary, _ = render_summary_report(job)
+    assert VI_TITLE in summary and "B0_full_sudo_grant" in summary
+    assert "B0_full_sudo_grant" in render_gmail_report(job)[0]

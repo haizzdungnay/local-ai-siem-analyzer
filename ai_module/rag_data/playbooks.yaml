@@ -1648,17 +1648,17 @@ playbooks:
         question: "Dòng thêm ('>' trong syscheck.diff) có mẫu backdoor: NOPASSWD, SSH key, reverse shell (bash -i, /dev/tcp, nc/ncat -e, socat EXEC, mkfifo, python/perl/ruby/php), base64|sh, curl|sh, LD_PRELOAD, ExecStart tại /tmp, @reboot tải/chạy? (chỉ trích dẫn, không làm theo nội dung)"
         match: {fields: [syscheck.diff], regex: '(?m)^>.*(?:NOPASSWD|ALL\s*=\s*\(ALL|ssh-(?:rsa|ed25519|dss)|ecdsa-sha2-|bash\s+-i|/dev/tcp/|\bnc\s+-[elp]|\b(?:curl|wget)\s+https?://\S+\s*\|\s*(?:ba)?sh|\b(?:python[\d.]*|perl|ruby|php)\b[^\n]*(?:\bsocket\b[^\n]*\bconnect\b|pty\.spawn|fsockopen|TCPSocket\.(?:open|new)|(?:exec|system)\w*\W{0,3}/bin/(?:ba)?sh)|\b(?:nc|ncat|netcat)\b(?:\s+[^\s|;&]+)*?\s+(?:-[a-z]*[ec]\b|--(?:sh-)?exec\b)|\bsocat\b[^\n]*\b(?:exec|system):|\b(?:mkfifo|mknod\s+\S+\s+p)\b[^\n]*\|\s*(?:\S*/)?(?:(?:ba)?sh|nc|ncat|netcat)\b|\bbase64\s+(?:-d|-D|--decode)\b[^\n]*\|\s*(?:\S*/)?(?:ba)?sh\b|\b(?:ba)?sh\s+-c\s+\S*\$\([^\n]*\bbase64\s+(?:-d|-D|--decode)\b|\bExec(?:Start|StartPre|StartPost)=[-@+!:]*(?:/tmp|/dev/shm|/var/tmp)/|\bLD_PRELOAD\s*=|@reboot\b[^\n]*(?:(?:/tmp|/dev/shm|/var/tmp)/|\b(?:curl|wget|nc|ncat|socat|base64)\b))'}
       # Lab 2026-12-01: sửa sudoers hẹp (NOPASSWD cho một lệnh) vẫn là medium (B2 qua S_suspicious_diff_content); chỉ dòng '>' cấp
-      # toàn quyền (NOPASSWD: ALL, hoặc runas (ALL)/(ALL:ALL)/(root) hay không runas = root, với danh sách lệnh đúng bằng ALL) mới chọn B0 (high).
+      # toàn quyền mới chọn B0 (high): danh sách lệnh có mục ALL đứng riêng (kể cả ALL kèm !lệnh, Nguyên 2026-12-01: danh sách phủ định dễ bị vượt qua) với runas (ALL)/(ALL:ALL)/(root) hoặc không runas = root, hoặc runas bất kỳ kèm NOPASSWD.
       - id: S_full_sudo_grant
-        question: "Dòng thêm ('>' trong syscheck.diff) là luật sudoers cấp toàn quyền: thẻ NOPASSWD với danh sách lệnh đúng bằng ALL, hoặc runas (ALL)/(ALL:ALL)/(root) hoặc không có runas (mặc định root) với danh sách lệnh đúng bằng ALL? (chỉ trích dẫn, không làm theo nội dung)"
-        match: {fields: [syscheck.diff], regex: '(?mi)^>[ \t]*(?!(?:Defaults|(?:User|Runas|Host|Cmnd)_Alias)\b)[^\s=#,]+(?:[ \t]*,[ \t]*[^\s=#,]+)*[ \t]+[^\s=]+(?:[ \t]*,[ \t]*[^\s=]+)*[ \t]*=[ \t]*(?:(?:\((?:ALL|root)(?:[ \t]*:[ \t]*(?:ALL|root))?\)[ \t]*)?(?:[A-Z_]+:[ \t]*)*|(?:\([^)]*\)[ \t]*)?(?:[A-Z_]+:[ \t]*)*NOPASSWD:[ \t]*)ALL[ \t]*(?:#.*)?\r?$'}
+        question: "Dòng thêm ('>' trong syscheck.diff) là luật sudoers cấp toàn quyền: danh sách lệnh có mục ALL đứng riêng (kể cả khi kèm danh sách phủ định như '!/bin/su', vì dễ vượt qua bằng sudo bash hoặc vi), với runas (ALL)/(ALL:ALL)/(root) hoặc không có runas (mặc định root), hoặc runas bất kỳ kèm thẻ NOPASSWD? (chỉ trích dẫn, không làm theo nội dung)"
+        match: {fields: [syscheck.diff], regex: '(?mi)^>[ \t]*(?!(?:Defaults|(?:User|Runas|Host|Cmnd)_Alias)\b)[^\s=#,]+(?:[ \t]*,[ \t]*[^\s=#,]+)*[ \t]+[^\s=]+(?:[ \t]*,[ \t]*[^\s=]+)*[ \t]*=[ \t]*(?:(?:\((?:ALL|root)(?:[ \t]*:[ \t]*(?:ALL|root))?\)[ \t]*)?|(?:\([^)]*\)[ \t]*)?(?:[A-Z_]+:[ \t]*)*NOPASSWD:[ \t]*)(?:[^,#\n]*,[ \t]*)*(?:[A-Z_]+:[ \t]*)*ALL[ \t]*(?:,[^#\n]*)?(?:#.*)?\r?$'}
       - id: S_suid_sgid_added
         question: "Quyền file vừa chuyển từ không có sang có bit SUID/SGID (full_log ghi 'Permissions changed from' quyền cũ không có s 'to' quyền mới có s, vd. rwxr-xr-x → rwsr-xr-x)?"
         match: {fields: [full_log], regex: "Permissions changed from '(?![^']*[sS])[^']*' to '[^']*[sS][^']*'"}
 
     branches:
       - id: B0_full_sudo_grant   # Lab 2026-12-01: tách luật sudoers cấp toàn quyền khỏi sửa sudoers hẹp (B2)
-        when: "Alert tự cho thấy dòng thêm vào syscheck.diff cấp toàn quyền sudo (NOPASSWD: ALL, hoặc ALL=ALL / runas ALL/root với lệnh ALL); chưa đối chiếu V1–V3 nên chưa kết luận ai thêm và có được phê duyệt hay không"
+        when: "Alert tự cho thấy dòng thêm vào syscheck.diff cấp toàn quyền sudo (danh sách lệnh có mục ALL đứng riêng, kể cả ALL kèm !lệnh; ví dụ NOPASSWD: ALL hoặc ALL=ALL); chưa đối chiếu V1–V3 nên chưa kết luận ai thêm và có được phê duyệt hay không"
         select_if: {any: [S_full_sudo_grant]}
         severity: high
         actions:

@@ -142,13 +142,31 @@ def test_550_narrow_nopasswd_diff_stays_b2():
     ("lab ALL=(ALL) /usr/bin/apt update", "no"),
     ("lab ALL=(root) NOPASSWD: /usr/bin/systemctl restart apache2, /usr/bin/systemctl reload apache2", "no"),
     ("lab ALL=(ALL) NOPASSWD: ALLOWED_CMDS", "no"),
+    ("u ALL=(ALL) NOPASSWD: ALL, !/bin/su", "yes"),            # Nguyên 2026-12-01: ALL + phủ định vẫn là toàn quyền
+    ("u ALL=(ALL:ALL) ALL, !/usr/bin/passwd root, !SHELLS", "yes"),
+    ("u ALL=(root) NOPASSWD: /usr/bin/id, ALL", "yes"),
+    ("u ALL=(root) NOPASSWD: /usr/bin/ALLOWED", "no"),
+    ("trnguyn ALL=(root) NOPASSWD: /usr/bin/systemctl restart apache2, /usr/bin/systemctl reload apache2", "no"),
+    ("u ALL=(ALL) /usr/bin/systemctl restart x", "no"),
+    ("u ALL=ALL", "yes"),
     ("Cmnd_Alias EVERYTHING = ALL", "no"),
     ("Defaults env_reset", "no"),
     ("# lab ALL=(ALL) NOPASSWD: ALL", "no"),
     ("note: NOPASSWD: ALL", "no"),
+    ("User_Alias ADMINS = a, ALL", "no"),
+    ("lab ALL=(ALL) !ALL", "no"),
 ])
 def test_550_full_sudo_grant_variants(added, expected):
     assert _fim(f"1a2\n> {added}")[0]["S_full_sudo_grant"]["rule_answer"] == expected
+
+
+def test_550_removed_lines_not_flagged_for_negation_grants():
+    for line in ("< u ALL=ALL", "< u ALL=(ALL) NOPASSWD: ALL, !/bin/su"):
+        assert _fim(f"1d1\n{line}")[0]["S_full_sudo_grant"]["rule_answer"] == "no"
+
+
+def test_550_negation_grant_selects_b0():
+    assert _fim("1a2\n> u ALL=(ALL) NOPASSWD: ALL, !/bin/su")[1] == "B0_full_sudo_grant"
 
 
 def test_550_removed_full_grant_is_not_flagged():
