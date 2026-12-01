@@ -8,7 +8,8 @@ Ngày cập nhật 2026-12-01
 - Verification: Discover 14:49–14:55 (11 alert); 5503 `pam_unix(sudo:auth)` cho lần gõ sai đầu tiên. Không có 5402 `/bin/bash` → shell root dự phòng không được mở trong lúc thay đổi.
 - Giới hạn: `trnguyn` còn thuộc nhóm `lxd` (leo thang root không qua sudo, không sinh 5402) — chưa quyết gỡ hay giữ làm điểm yếu có chủ đích; nếu dùng làm kịch bản held-out thì để Dương soạn. Lab trước 01/12 vẫn là điều kiện NOPASSWD.
 - Agent 002 Windows: Active (kết nối lúc 15:01, VM chưa chạy lúc P4); lỗi `EvtFormatMessage (15027)` kênh Application → thiếu mô tả event.
-- Next: câu hỏi 5903 khi `userdel` xóa group; chạy lại dashboard với YAML PR #41.
+- Câu hỏi 5903 đã trả lời: xóa group không có rule stock → rule 100130 (PR #42) đã deploy lab.
+- Next: chạy lại dashboard với YAML PR #41.
 
 ## Lab noise/benign 01/12 — development (2026-12-01)
 
