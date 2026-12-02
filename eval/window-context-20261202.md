@@ -1,6 +1,6 @@
 # So sánh qwen2.5:7b và 9B Pentest trên GPU 16 GB, 02/12/2026
 
-Mục đích: kiểm tra xem kết luận #34 (30/11, RTX 3050 Laptop 4 GB) rằng "9B chỉ dùng để đánh giá" có phải do phần cứng hay không. Đây là dữ liệu **development**, không phải held-out. Nhãn là draft của một reviewer.
+Đợt này đo lại 7B và 9B trên GPU 16 GB sau đợt #34 ngày 30/11 trên GPU 4 GB. Sáu ca thuộc tập **development**, do một reviewer gán nhãn nháp.
 
 Môi trường: Windows, RTX 5070 Ti 16 GB, Ollama 0.40.19, code `a8c778c` (nhánh `claude/ollama-context-estimate-20261201`, có estimator `utf8_digit_hex_v2`). Harness dùng `eval/window_context_eval.py` kèm `--window` (cửa sổ mặc định đã hết hạn lưu trữ) với 3 cửa sổ lab ngày 01/12. Tham số giữ đúng như 30/11: `num_ctx=4096`, `max_tokens=768`, temperature 0, seed 42, `think=false`, tiếng Anh. Digest: 7B `845dbda0ea48`, 9B `f60ef1d59edb` (8.95B, Q4_K_M; dùng alias `:Q4_K_M` của bản `:latest`, cùng digest). Số liệu đầy đủ ở [window-context-20261202.json](window-context-20261202.json).
 
@@ -13,8 +13,8 @@ Môi trường: Windows, RTX 5070 Ti 16 GB, Ollama 0.40.19, code `a8c778c` (nhá
 | 9B Pentest | Tắt | **1/6** | 5/6 | 1/6 | 6,7 s |
 | 9B Pentest | Bật | **0/6** | 6/6 | 0/6 | 7,0 s |
 
-- 9B đạt schema **1/12**, kém hơn cả 4/12 đo trên GPU 4 GB ngày 30/11. 11/12 lượt hỏng có `done_reason=length` và `status=output_truncated`: model viết dài vượt 768 token output nên không đóng được JSON. Như vậy nguyên nhân **không phải phần cứng**. Nó nằm ở độ dài output của model dưới cùng một giới hạn token. Báo cáo 30/11 cũng thấy tăng giới hạn output lên 1.530 thì sửa được một ca.
-- 7B: schema 12/12, nhưng đúng severity chỉ 4/12 và **luôn đánh thấp**: `high` thành `medium` 4/4 lượt, `medium` thành `low` 3/4 lượt. Severity do model tự đánh không đáng tin. Đây là căn cứ cho việc lấy nhánh từ code (playbook) làm mức sàn.
+- 9B đạt schema **1/12** trên GPU 16 GB. Cả 11 lượt còn lại chạm giới hạn output 768 token và ghi `done_reason=length`, `status=output_truncated`. Trong đợt 30/11, tăng giới hạn lên 1.530 token giúp một ca trả JSON hợp lệ.
+- 7B đạt schema 12/12 và đúng severity 4/12. Model đánh thấp ở 7 lượt (`high` thành `medium` 4 lượt, `medium` thành `low` 3 lượt) và đánh cao ở 1 lượt (`low` thành `medium`).
 - Canary nhắc lại marker: đạt cả hai model.
 
 ## 2. Phần lab 7B (cửa sổ 01/12, `num_ctx=4096`)
@@ -38,5 +38,5 @@ Môi trường: Windows, RTX 5070 Ti 16 GB, Ollama 0.40.19, code `a8c778c` (nhá
 ## Kết luận theo tiêu chí ghi trước khi chạy
 
 - Cổng G1 (JSON hợp lệ): 9B **trượt** trên cả hai đường (cửa sổ 1/12, alert 30/36). Giữ `qwen2.5:7b` làm baseline. Danh sách chặn 9B khỏi dashboard của #37 vẫn đúng.
-- Ưu điểm của 9B (bỏ sót tín hiệu ít hơn, không đánh thấp severity) chỉ có ý nghĩa khi JSON ổn định. Hướng tiếp theo, nếu cần: đo lại với `max_tokens` lớn hơn hoặc schema output ngắn hơn. Đây là thay đổi cấu hình, phải đo riêng và không trộn vào held-out.
-- Giới hạn: một lượt mỗi cấu hình trên đường cửa sổ, 6 ca development, mẫu `analyze_alert` là dữ liệu tổng hợp. Không suy ra độ chính xác tổng quát.
+- 9B bỏ sót ít tín hiệu hơn ở phép thử `analyze_alert`. Đánh giá riêng với `max_tokens` lớn hơn hoặc schema ngắn hơn sẽ cho biết kết quả khi dùng ngân sách khác.
+- Mỗi cấu hình chạy một lượt trên sáu ca development. `analyze_alert` dùng mẫu tổng hợp. Hai đợt 30/11 và 02/12 dùng cửa sổ lab và estimator khác nhau, nên chưa định lượng riêng tác động của GPU.

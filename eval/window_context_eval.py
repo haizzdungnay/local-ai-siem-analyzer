@@ -237,7 +237,7 @@ def main():
         if args.output.exists():
             raise FileExistsError("choose a new evidence file")
         result = run_cloud_canary(args.cloud_base_url, args.cloud_model)
-        with args.output.open("x", encoding="utf-8") as output:
+        with args.output.open("x", encoding="utf-8", newline="\n") as output:
             json.dump(result, output, indent=2)
             output.write("\n")
         raise SystemExit(0 if result["pass"] else 1)
@@ -298,7 +298,7 @@ def main():
         evidence[section].append(row)
         evidence["summary"] = summarize(evidence["comparison"])
         temporary = args.output.with_suffix(".tmp")
-        temporary.write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
+        temporary.write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8", newline="\n")
         temporary.replace(args.output)
         print(section, row.get("case_id") or row.get("size") or row.get("model"),
               row.get("model"), row.get("job_status") or row.get("pass"), flush=True)

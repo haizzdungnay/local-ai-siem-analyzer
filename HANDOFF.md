@@ -6,10 +6,10 @@ Ngày cập nhật 2026-12-02
 
 - Đã xong: `eval/window_context_eval.py` thêm `--window NAME=START/END` (lặp lại; thay toàn bộ `WINDOWS` cho lượt chạy). Cửa sổ chọn dùng cho cả dựng corpus (`lab_groups`) và vòng latency BASELINE. Evidence thêm `windows` và `windows_source` (`default`|`cli`). Không có `--window` thì hành vi như cũ. CASE_IDS, PARAMETERS, model không đổi. Ghi chú trong `docs/manual-test.md` mục 7; `eval/window-context-20261130.md` giữ nguyên làm artifact lịch sử.
 - Lý do: cửa sổ mặc định 2026-08-10/11 và 2026-10-13 đã hết thời hạn lưu của Indexer lab nên lượt chạy dừng ở "configured Indexer window has no retained alerts".
-- Verification: `tests/test_window_context_eval_windows.py` (11 test, không gọi mạng): parse hợp lệ/không hợp lệ, trùng tên, mặc định, `windows_source`, từ chối kết hợp canary cloud. Toàn bộ suite và `git diff --check` xem mục báo cáo của lượt này.
-- Giới hạn: chưa chạy so sánh 7B/9B thật với cửa sổ mới. Hash prompt hàng RAG tắt giữ nguyên so với lượt 30/11 (ca không đổi); hàng RAG bật khác vì corpus con phụ thuộc cửa sổ. Cửa sổ ngắn hơn nên số đo latency không so trực tiếp với 16/235/554 alert cũ.
-- Next: chạy trên desktop (RTX 5070 Ti 16 GB) với `--window small=2026-12-01T06:30:00Z/2026-12-01T06:52:00Z --window medium=2026-12-01T06:10:00Z/2026-12-01T06:52:00Z --window large=2026-12-01T05:47:00Z/2026-12-01T06:52:00Z`.
-- Đã chạy trên máy bàn 2026-12-02 (RTX 5070 Ti, Ollama 0.40.19): `eval/window-context-20261202.{json,md}`. 9B schema 1/12 trên đường cửa sổ (11/12 `done_reason=length`, vượt 768 token), 7B 12/12 nhưng đúng severity 4/12, luôn đánh thấp. Smoke `analyze_alert` 72 lượt: 7B 36/36, 9B 30/36 JSON hợp lệ. Kết luận: 9B trượt G1 không phải do phần cứng; giữ 7B baseline.
+- Verification cục bộ: 827 pass, 2 skip (Ollama mặc định và benchmark RAG live). 11 test riêng kiểm mặc định, tên và khoảng thời gian, `windows_source` và xung đột với chế độ cloud. Mock CLI xác nhận cửa sổ mới dùng cho corpus và các job, cùng đầu ra LF cho lab/cloud. Diff từ base PR, secret scan và kiểm cú pháp Python/JavaScript đạt.
+- Đã chạy benchmark development trên RTX 5070 Ti với Ollama 0.40.19 và estimator v2 của nhánh PR #39. JSON ghi ba cửa sổ đã dùng. 9B đạt schema 1/12 trên đường cửa sổ, 11 lượt chạm trần 768 token. 7B đạt schema 12/12 và đúng severity 4/12, đánh thấp 7 lượt và đánh cao 1 lượt. Smoke `analyze_alert` đạt JSON hợp lệ 36/36 ở 7B và 30/36 ở 9B. Giữ 7B làm baseline. [Báo cáo 02/12](eval/window-context-20261202.md)
+- PR #45 rớt bước `git diff --check` trên Ubuntu/Python 3.11 do artifact JSON dùng CRLF. Đã chuẩn hóa LF mà giữ nguyên dữ liệu, buộc harness ghi LF ở cả hai chế độ và thu hẹp diff runbook còn một dòng nội dung.
+- Số đo trên GPU 4 GB và 16 GB dùng estimator và cửa sổ lab khác nhau. Kết quả chỉ dùng cho development. Nghiệm thu #32 và held-out #27 tiếp tục theo phạm vi riêng.
 
 ## #34 — Nghiệm thu context và latency (2026-11-30)
 
