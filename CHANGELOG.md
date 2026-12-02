@@ -5,6 +5,7 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Freeze trước held-out: thêm `eval/manifests/manifest-20261202T123102Z.json` (code `dc6d8c6`, `qwen2.5:7b` `845dbda0ea48`).
 - Nhật ký lab 01/12 và bảng nghiệm thu: thêm job #290 (Indexer lỗi thật → failed, active-ips báo lỗi) và #291 (cửa sổ noise trên `main` sau merge: 550 B2 ×7, 5402 B2, không B0).
 - HANDOFF: ghi trạng thái sau khi merge #38/#39/#41–#44 vào `main` (952 test pass) và bỏ dòng "Ngày cập nhật" bị lặp khi ghép ledger.
 - Thêm `eval/rag-benchmark-20261202.json` (benchmark RAG legacy chạy lại trên máy bàn, KB 6.251 doc) và ghi chú: ngưỡng production 1.0 lọc 100% đoạn semantic.

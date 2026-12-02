@@ -10,6 +10,7 @@ Ngày cập nhật 2026-12-02
 - Mục "Kế hoạch 02/12" bên dưới: bước 1 (merge) đã xong.
 - Next: (1) Dương review lại trên `main`; (2) máy bàn `git checkout main && git pull --ff-only`, restart `Star.py`; (3) chạy lại cửa sổ noise 01/12 12:47–13:52 (`qwen2.5:7b`) so với #289; (4) `python scripts/freeze_manifest.py --purpose freeze-before-heldout --operator <tên>`, kiểm `prompts`/`indexer` không `unavailable`, commit manifest; (5) Dương làm held-out (#27, #40).
 - 19:14–19:26: máy bàn pull `4305942`. Job #290 failed do SIEM tắt (ConnectTimeout 21 s — bằng chứng LIVE cho A4/C1(c)); #291 cửa sổ noise 01/12 trên `main`: partial, 550 B2 ×7, 5402 B2, không B0, medium/75 — số nhóm B2 không đổi so với #289 vì playbook chấm theo nhóm (cải thiện #41 ở mức lệnh). Bước (2)–(3) của Next đã xong; còn freeze manifest và held-out.
+- **19:31 FREEZE:** `eval/manifests/manifest-20261202T123102Z.json` trên `dc6d8c6` (cây sạch): prompts có hash, `qwen2.5:7b` `845dbda0ea48`, `nomic-embed-text` `0a109f422b47`, Ollama 0.40.19, Indexer 7.10.2, test lock 13/13. Từ đây không sửa playbook/prompt/model trước khi held-out xong; kiểm bằng `python scripts/freeze_manifest.py --verify eval/manifests/manifest-20261202T123102Z.json --check-services`. Next: Dương soạn/chạy held-out (#27, #40).
 
 ## Nghiệm thu R0 (#32): bảng bằng chứng (2026-12-02)
 
