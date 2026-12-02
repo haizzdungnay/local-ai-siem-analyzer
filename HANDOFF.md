@@ -1,5 +1,18 @@
 # Handoff — local-ai-siem-analyzer
 
+Ngày cập nhật 2026-12-02
+
+## Nghiệm thu R0 (#32): bảng bằng chứng (2026-12-02)
+
+- Đã xong: `docs/acceptance-r0-20261202.md` (nhánh `claude/acceptance-r0-20261202`, base `fcd79d7`): 25 item Đ/A/B/C/Z. **PASS 0, PARTIAL 19, FAIL 0, BLOCKED 3 (B8, B9, Z2: cần reviewer SOC có tên), TODO-LIVE 2 (B1, B7), OUTDATED 1 (C4)**. Có mục kiểm live đề xuất V1–V8 cho 02/12 và text cập nhật #32/#15/#23 (chưa đăng).
+- Verification: `python -B -m pytest tests -q -p no:cacheprovider -rs` 820 passed, 3 skipped (sau sửa so khớp tag model: +5 unit test; trước đó 815) (chromadb, Ollama cổng mặc định, benchmark opt-in); đó là TEST, không phải bằng chứng live. `git diff --check` chạy sau khi ghi. Không đổi code.
+- Giới hạn: bằng chứng 01/12 (#286–#289, lab noise) chỉ nằm trên nhánh PR #39; PR #38/#41/#42 chưa merge. Dữ liệu development, không có held-out. Sysmon chưa xác nhận. #286/#287 failed HTTP 400 trên `fcd79d7`, sửa ở PR #39.
+- Next: merge #41, #39, #38, #42 theo thứ tự; chạy V1 và V2 trước (manifest + job 12:47–13:52, hai test skip), sau đó V3–V6; tìm reviewer SOC; sửa `HANDOFF.md:441` khi cập nhật trạng thái playbook window.
+- B7 live 2026-12-02 10:32 (máy bàn, cmd.exe): 6 passed, 2 skipped. `test_model_provenance_confound` skip do lỗi so khớp tag `:latest` (đã sửa trong nhánh này, thêm 5 unit test; chưa chạy lại live); `test_rag_benchmark` skip vì `set VAR=1 && …` lưu "1 " (dấu cách cuối), chạy lại với `set "SIEM_RUN_LIVE_RAG_BENCHMARK=1"`. B7 giữ TODO-LIVE. Lưu ý: 01/12 `/api/models` báo `notmythos-8b:latest` có 3.2B dù tên 8B; FAIL live của test này là finding.
+- V4 live 2026-12-02 10:44: active-ips trên pane trình duyệt đạt 4 trạng thái (có dữ liệu 24 h = 1 IP/5 alert khớp API; rỗng 5'; lỗi 502 giả lập phía trình duyệt hiện "Lỗi tải danh sách IP"; retry) → C1 PASS (UI); đếm mới PASS 1, PARTIAL 18. Lỗi nguồn thật vẫn thuộc V5.
+- V2 live 2026-12-02: `test_rag_benchmark` 6 passed (513,96 s, opt-in đúng cú pháp cmd), `test_model_provenance_confound` bản sửa tag 7 passed → B7 PASS; đếm mới PASS 2, PARTIAL 18, TODO-LIVE 1. Confound `notmythos-8b` = 3.2B vẫn ghi là phát hiện mở.
+- V3 live 2026-12-02 ~10:55: `playbook_ab_smoke.py` 4 alert × A/B/C với `qwen2.5:7b` — nhánh C luôn theo code, chưa xác minh; model bỏ sót 3/9 tín hiệu (luôn theo hướng hạ mức); playbook qua RAG kéo severity xuống low 3/4 ca. B1 → PARTIAL (export thiếu provenance). Đếm: PASS 2, PARTIAL 19, BLOCKED 3, TODO-LIVE 0, OUTDATED 1.
+- Benchmark RAG legacy chạy lại 2026-12-02 (`eval/rag-benchmark-20261202.json`): production 6.251 doc Hit@1 93,9%, Recall@3 75,3%, MRR 0,9697 trước bộ lọc; ở ngưỡng production 1.0 không đoạn semantic nào qua (0%) → RAG production thực chất là tra chính xác theo rule.id. Không trích số này như chất lượng RAG production; hiệu chỉnh ngưỡng thuộc #13.
 Ngày cập nhật 2026-12-01
 
 ## Rule 100130: phát hiện xóa group (lỗ ruleset stock) (2026-12-01)
