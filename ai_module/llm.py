@@ -1102,6 +1102,9 @@ def _ollama_window_chat(base_url: str, timeout: float, **request) -> dict:
                 error = json.loads(error).get("error", {})
             if isinstance(error, dict) and error.get("type") == "exceed_context_size_error":
                 return {"done_reason": "context_length"}
+            # Ollama 0.40.x: plain-string error, no type field.
+            if isinstance(error, str) and "longer than the context length" in error.lower():
+                return {"done_reason": "context_length"}
     except (requests.RequestException, ValueError, AttributeError) as exc:
         raise RuntimeError(f"Ollama window request failed ({type(exc).__name__})") from None
     raise RuntimeError(f"Ollama window request failed (HTTP {response.status_code})")
