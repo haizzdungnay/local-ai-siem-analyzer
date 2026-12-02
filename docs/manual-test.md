@@ -830,6 +830,19 @@ Không đưa vào scope localhost: multi-user assignment/RBAC, notification ra n
 
 Dừng app bằng `Ctrl+C`. Scheduler chỉ chạy khi process dashboard đang chạy.
 
+## 13b. Freeze manifest trước held-out (#27/#32)
+
+Chạy trên máy bàn sau khi merge xong các PR và trước khi bắt đầu held-out; không commit manifest nếu `git.dirty` là `true`.
+
+```powershell
+python scripts/freeze_manifest.py --purpose freeze-before-heldout --operator <tên> --model qwen2.5:7b --browser "<trình duyệt + phiên bản>"
+python scripts/freeze_manifest.py --verify eval/manifests/manifest-<UTC>.json --check-services
+```
+
+- Manifest ghi Git SHA, OS/Python/package, hash prompt/schema/playbook/rule Wazuh/KB/config đã sanitize, digest model Ollama và phiên bản Indexer. Host Ollama/Indexer, IP, user, password không được ghi (`<OLLAMA_HOST>`, `<INDEXER_HOST>`).
+- Dịch vụ tắt hoặc chưa cấu hình credential thì mục đó ghi `unavailable` kèm lý do; mở lại dịch vụ rồi chạy lại trước khi chốt.
+- `--verify` thoát mã 1 nếu SHA, hash file hoặc digest model đã đổi (drift). Chạy lại sau held-out để chứng minh không có thay đổi giữa chừng.
+
 ## 14. Cleanup và kiểm tra cuối
 
 **Máy chạy:** Host Windows
