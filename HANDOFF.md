@@ -12,6 +12,7 @@ Ngày cập nhật 2026-12-02
 - V4 live 2026-12-02 10:44: active-ips trên pane trình duyệt đạt 4 trạng thái (có dữ liệu 24 h = 1 IP/5 alert khớp API; rỗng 5'; lỗi 502 giả lập phía trình duyệt hiện "Lỗi tải danh sách IP"; retry) → C1 PASS (UI); đếm mới PASS 1, PARTIAL 18. Lỗi nguồn thật vẫn thuộc V5.
 - V2 live 2026-12-02: `test_rag_benchmark` 6 passed (513,96 s, opt-in đúng cú pháp cmd), `test_model_provenance_confound` bản sửa tag 7 passed → B7 PASS; đếm mới PASS 2, PARTIAL 18, TODO-LIVE 1. Confound `notmythos-8b` = 3.2B vẫn ghi là phát hiện mở.
 - V3 live 2026-12-02 ~10:55: `playbook_ab_smoke.py` 4 alert × A/B/C với `qwen2.5:7b` — nhánh C luôn theo code, chưa xác minh; model bỏ sót 3/9 tín hiệu (luôn theo hướng hạ mức); playbook qua RAG kéo severity xuống low 3/4 ca. B1 → PARTIAL (export thiếu provenance). Đếm: PASS 2, PARTIAL 19, BLOCKED 3, TODO-LIVE 0, OUTDATED 1.
+- Benchmark RAG legacy chạy lại 2026-12-02 (`eval/rag-benchmark-20261202.json`): production 6.251 doc Hit@1 93,9%, Recall@3 75,3%, MRR 0,9697 trước bộ lọc; ở ngưỡng production 1.0 không đoạn semantic nào qua (0%) → RAG production thực chất là tra chính xác theo rule.id. Không trích số này như chất lượng RAG production; hiệu chỉnh ngưỡng thuộc #13.
 
 ## #34 — Nghiệm thu context và latency (2026-11-30)
 

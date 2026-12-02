@@ -105,6 +105,19 @@ Nguồn viết tắt: `L23` = `docs/lab-run-2026-11-23.md`; `L25` = `docs/lab-ru
 - A tự do dao động (5402 `/bin/bash` → high ở A nhưng low ở B, cùng model, temperature 0, chỉ khác ngữ cảnh) → severity của model không ổn định theo prompt; C cố định theo tín hiệu.
 - Giới hạn: N=1/ca, mẫu tổng hợp trong `eval/samples/`, không phải held-out; smoke export thiếu provenance (B1).
 
+### Benchmark RAG legacy 2026-12-02 (`eval/rag-benchmark-20261202.json`)
+
+Chạy trên máy bàn (Ollama 0.40.19, `nomic-embed-text`, nhánh `claude/ollama-context-estimate-20261201`), 33 ca `eval/cases`, chỉ số truy xuất **không lọc ngưỡng** (top-k thô):
+
+| Kho | Hit@1 | Hit@3 | Recall@3 | MRR@10 | Qua ngưỡng production 1.0 |
+|---|---:|---:|---:|---:|---:|
+| `rag_data` (6.251 doc, kho production) | 93,9% | 100% | 75,3% | 0,9697 | **0%** |
+| `rag_data_full` (56 doc; nhãn "Benchmark" trong script, tên thư mục ngược nghĩa) | 100% | 100% | 76,3% | 1,0000 | **0%** |
+
+- Khoảng cách L2² của `nomic-embed-text` nằm trong dải ~100–300; `DEFAULT_RELEVANCE_THRESHOLD = 1.0` thấp hơn 2–3 bậc nên **không đoạn semantic nào qua ngưỡng** (0% ở cả hai kho; ≤200 qua 81,8%, ≤250 qua 100% ở production). Xác nhận lại ghi nhận cũ (HANDOFF "ngưỡng 1.0 … retrieval hoạt động như so khớp chuỗi"): trong production, RAG đóng góp qua **tra chính xác theo rule.id**, phần semantic bị lọc hết.
+- Hệ quả cho báo cáo: không được trích Hit@1/MRR ở trên như chất lượng RAG production — đó là chất lượng truy xuất thô trước bộ lọc. `docs/SoLieuC4.md` ghi ngưỡng `≤ 1.0` cần kèm chú thích này. Hiệu chỉnh ngưỡng (vd. theo phân phối khoảng cách, hoặc chuyển collection sang cosine) là việc của #13, cần tập âm (truy vấn không liên quan) để đo precision trước khi đổi.
+- KB production tăng từ 5.080 doc (benchmark 25/11) lên 6.251 doc.
+
 ## Kiểm tra live đề xuất cho 02/12
 
 Điều kiện chung: lab bật; Ollama 0.40.19, `qwen2.5:7b`, temperature 0; thao tác chỉ đọc trên Indexer; thông báo ngoài tắt; ghi SHA đang chạy và giờ. Sắp theo giá trị cho báo cáo luận văn hạn 2026-12-08. Nên làm sau khi merge theo thứ tự trong H39 (#41 → #39 → #38 → #42) hoặc ghi rõ SHA nhánh nếu chạy trước.

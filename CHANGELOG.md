@@ -5,6 +5,7 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Thêm `eval/rag-benchmark-20261202.json` (benchmark RAG legacy chạy lại trên máy bàn, KB 6.251 doc) và ghi chú: ngưỡng production 1.0 lọc 100% đoạn semantic.
 - Nghiệm thu R0: V4 active-ips chạy live trên trình duyệt (02/12 10:44), C1 PASS phần UI; V2 hai test từng skip chạy live với Ollama thật (6 + 7 passed), B7 PASS; V3 A/B/C playbook live trên 4 alert (bảng Phát hiện V3), B1 PARTIAL do export thiếu provenance.
 - Sửa `tests/test_model_provenance_confound.py` (2026-12-02): `_ollama_has_models` chuẩn hóa tên để model không tag khớp `<tên>:latest` trong `/api/tags` (trước đó skip nhầm trên máy bàn dù đã pull); tag khác vẫn thiếu (`qwen2.5:7b` không khớp `:3b`); thêm 5 unit test không cần mạng. `docs/acceptance-r0-20261202.md` B7 ghi lần chạy live 02/12 (6 passed, 2 skipped, vẫn TODO-LIVE) và lưu ý cmd `set VAR=1 &&`.
 - Nghiệm thu R0 #32 (2026-12-02): thêm `docs/acceptance-r0-20261202.md`, bảng bằng chứng 25 item (PASS 0, PARTIAL 19, BLOCKED 3, TODO-LIVE 2, OUTDATED 1), danh sách kiểm live đề xuất cho 02/12 và nội dung cập nhật #32/#15/#23. Chỉ tài liệu, không đổi code; mục #15 'playbook chưa nối window' ghi là lỗi thời.
