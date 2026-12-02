@@ -1,6 +1,15 @@
 # Handoff — local-ai-siem-analyzer
 
-Ngày cập nhật 2026-11-30
+Ngày cập nhật 2026-12-02
+
+## #34 harness: --window cho cửa sổ còn lưu (2026-12-02)
+
+- Đã xong: `eval/window_context_eval.py` thêm `--window NAME=START/END` (lặp lại; thay toàn bộ `WINDOWS` cho lượt chạy). Cửa sổ chọn dùng cho cả dựng corpus (`lab_groups`) và vòng latency BASELINE. Evidence thêm `windows` và `windows_source` (`default`|`cli`). Không có `--window` thì hành vi như cũ. CASE_IDS, PARAMETERS, model không đổi. Ghi chú trong `docs/manual-test.md` mục 7; `eval/window-context-20261130.md` giữ nguyên làm artifact lịch sử.
+- Lý do: cửa sổ mặc định 2026-08-10/11 và 2026-10-13 đã hết thời hạn lưu của Indexer lab nên lượt chạy dừng ở "configured Indexer window has no retained alerts".
+- Verification cục bộ: 827 pass, 2 skip (Ollama mặc định và benchmark RAG live). 11 test riêng kiểm mặc định, tên và khoảng thời gian, `windows_source` và xung đột với chế độ cloud. Mock CLI xác nhận cửa sổ mới dùng cho corpus và các job, cùng đầu ra LF cho lab/cloud. Diff từ base PR, secret scan và kiểm cú pháp Python/JavaScript đạt.
+- Đã chạy benchmark development trên RTX 5070 Ti với Ollama 0.40.19 và estimator v2 của nhánh PR #39. JSON ghi ba cửa sổ đã dùng. 9B đạt schema 1/12 trên đường cửa sổ, 11 lượt chạm trần 768 token. 7B đạt schema 12/12 và đúng severity 4/12, đánh thấp 7 lượt và đánh cao 1 lượt. Smoke `analyze_alert` đạt JSON hợp lệ 36/36 ở 7B và 30/36 ở 9B. Giữ 7B làm baseline. [Báo cáo 02/12](eval/window-context-20261202.md)
+- PR #45 rớt bước `git diff --check` trên Ubuntu/Python 3.11 do artifact JSON dùng CRLF. Đã chuẩn hóa LF mà giữ nguyên dữ liệu, buộc harness ghi LF ở cả hai chế độ và thu hẹp diff runbook còn một dòng nội dung.
+- Số đo trên GPU 4 GB và 16 GB dùng estimator và cửa sổ lab khác nhau. Kết quả chỉ dùng cho development. Nghiệm thu #32 và held-out #27 tiếp tục theo phạm vi riêng.
 
 ## #34 — Nghiệm thu context và latency (2026-11-30)
 
