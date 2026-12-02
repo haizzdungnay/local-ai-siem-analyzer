@@ -118,6 +118,11 @@ Chạy trên máy bàn (Ollama 0.40.19, `nomic-embed-text`, nhánh `claude/ollam
 - Hệ quả cho báo cáo: không được trích Hit@1/MRR ở trên như chất lượng RAG production — đó là chất lượng truy xuất thô trước bộ lọc. `docs/SoLieuC4.md` ghi ngưỡng `≤ 1.0` cần kèm chú thích này. Hiệu chỉnh ngưỡng (vd. theo phân phối khoảng cách, hoặc chuyển collection sang cosine) là việc của #13, cần tập âm (truy vấn không liên quan) để đo precision trước khi đổi.
 - KB production tăng từ 5.080 doc (benchmark 25/11) lên 6.251 doc.
 
+### Cập nhật 2026-12-02 19:26 — lỗi Indexer thật và cửa sổ trên `main`
+
+- **A4 (lỗi nguồn thật):** job #290 (code `4305942`) khi SIEM tắt → `IndexerSearchError: Indexer request: ConnectTimeout` sau 21 s → job `failed`, 0 kết quả, UI "Batch failed". Cùng lúc `/api/active-ips` lỗi và UI hiện `-- Lỗi tải danh sách IP --` → bổ sung bằng chứng LIVE cho C1(c) (trước đó chỉ có 502 giả lập trong trình duyệt). A4 giữ PARTIAL vì chưa thử endpoint sai/fault proxy có kiểm soát và schedule.
+- **Cửa sổ 01/12 trên `main`:** job #291 partial, 550 B2 ×7, 5402 B2, không B0, `priority_hypotheses` 0, LLM medium/75 (chi tiết trong `docs/lab-run-2026-12-01-noise.md` §3).
+
 ## Kiểm tra live đề xuất cho 02/12
 
 Điều kiện chung: lab bật; Ollama 0.40.19, `qwen2.5:7b`, temperature 0; thao tác chỉ đọc trên Indexer; thông báo ngoài tắt; ghi SHA đang chạy và giờ. Sắp theo giá trị cho báo cáo luận văn hạn 2026-12-08. Nên làm sau khi merge theo thứ tự trong H39 (#41 → #39 → #38 → #42) hoặc ghi rõ SHA nhánh nếu chạy trước.

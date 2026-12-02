@@ -5,6 +5,7 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Nhật ký lab 01/12 và bảng nghiệm thu: thêm job #290 (Indexer lỗi thật → failed, active-ips báo lỗi) và #291 (cửa sổ noise trên `main` sau merge: 550 B2 ×7, 5402 B2, không B0).
 - HANDOFF: ghi trạng thái sau khi merge #38/#39/#41–#44 vào `main` (952 test pass) và bỏ dòng "Ngày cập nhật" bị lặp khi ghép ledger.
 - Thêm `eval/rag-benchmark-20261202.json` (benchmark RAG legacy chạy lại trên máy bàn, KB 6.251 doc) và ghi chú: ngưỡng production 1.0 lọc 100% đoạn semantic.
 - Nghiệm thu R0: V4 active-ips chạy live trên trình duyệt (02/12 10:44), C1 PASS phần UI; V2 hai test từng skip chạy live với Ollama thật (6 + 7 passed), B7 PASS; V3 A/B/C playbook live trên 4 alert (bảng Phát hiện V3), B1 PARTIAL do export thiếu provenance.

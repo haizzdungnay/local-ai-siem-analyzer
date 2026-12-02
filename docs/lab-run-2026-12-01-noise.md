@@ -111,6 +111,12 @@ top_p 1, max_tokens 2048, `num_ctx` 16384 (VRAM 16 GB), tiếng Việt, không g
 - LLM: **medium / 75**; summary có chừng mực hơn #288 ("không có bằng chứng rõ ràng về việc hệ thống bị xâm nhập, nhưng cần được theo dõi chặt chẽ"), xoay quanh N6 (tạo user/group, checksum `/etc/passwd|shadow|group|gshadow`). MITRE: T1136, T1565.001, T1070.004, T1485 (nhãn tĩnh 550/553). overclaim/contradiction clean.
 - Phát hiện: khi rút gọn, pre-flight giữ nhóm có nhánh B2 và nhóm FIM nhưng bỏ ngữ cảnh benign (dpkg 2902/2904) → prompt nghiêng về nghi ngờ. Đề xuất cho #34: giữ nhóm "bối cảnh giải thích" (dpkg, 5501/5502 cùng phiên) hoặc gộp FIM theo thư mục/gói trước khi cắt; bỏ hash khỏi mẫu nhóm FIM trong prompt (hash tốn ~60% token, LLM không dùng được).
 
+**Job #290–#291 — chạy lại trên `main` sau khi merge (02/12 19:14–19:26, code `4305942`, gồm #41/#39/#38/#42):**
+- #290: SIEM đang tắt sau khi nghỉ → `IndexerSearchError: Indexer request: ConnectTimeout` sau 21 s (`timings_ms.indexer` 21.056) → job **failed**, 0 kết quả, hàng job hiện "Batch failed"; active-ips cùng lúc hiện `-- Lỗi tải danh sách IP --`. Lỗi nguồn thật không bị hiện như "không có alert".
+- #291 (SIEM đã bật lại): 174 alert / 95 nhóm → partial; ước 15.757 / thực 13.652 token; 19 nhóm gửi (33 alert); 550 → B2 ×7, 5402 → B2, còn lại B_unknown; **không có B0** (dòng NOPASSWD hẹp vẫn B2); `priority_hypotheses` = 0; LLM medium/75; warnings thêm `rag_latency_budget_exceeded` (RAG nguội sau khi khởi động lại).
+- So với #289: số nhóm B2 **không đổi**. Playbook chấm theo nhóm (`rule.id`): #41 bỏ được dương giả ở mức lệnh (`cat`, `visudo -c`) nhưng nhóm 5402 của cửa sổ này còn lệnh ghi thật (`sudo -i`, `install`, `cp`, `rm`, `useradd`) nên nhóm vẫn B2 đúng thiết kế. Cải thiện của #41 chỉ thấy ở cửa sổ toàn lệnh đọc — giới hạn của gom theo nhóm.
+- Văn bản model đổi giọng dù prompt gần như giống (cùng số token, khác câu hỏi tín hiệu): #289 "không có bằng chứng rõ ràng về việc hệ thống bị xâm nhập", #291 "có thể liên quan đến … cố gắng leo quyền hoặc cài đặt persistence"; overclaim/contradiction đều clean vì câu đã rào "có thể". Bằng chứng thứ hai cho đề xuất kiểm khuếch đại (backlog §4.5).
+
 ## 4. Tổng kết dương giả
 
 Theo nhánh regex; đã đối chiếu với job #289 (550 → B2 ×7, 5402 → B2). "B2" = `select_if` khớp → medium.
