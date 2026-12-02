@@ -12,9 +12,9 @@ Mô-đun dùng Ollama để tóm tắt cảnh báo, giải thích vì sao rule k
 
 [Chạy thử](#chạy-thử) · [Tính năng](#dashboard-ai-local) · [Kiến trúc](#kiến-trúc) · [Đánh giá](#đánh-giá) · [Tài liệu](#tài-liệu)
 
-[![Dashboard Wazuh AI Analyst với biểu đồ mật độ cảnh báo theo thời gian và phần nhận xét AI](docs/images/dashboard-preview.webp)](docs/images/dashboard-preview.webp)
+[![Phản hồi AI trên dashboard với mức nghiêm trọng, tóm tắt, rule Wazuh, giả thuyết MITRE và các bước xác minh](docs/images/ai-response-preview.webp)](docs/images/ai-response-preview.webp)
 
-*Báo cáo theo cửa sổ thời gian với dữ liệu minh họa.*
+*Mẫu phản hồi với dữ liệu giả lập. Báo cáo xếp mức Medium, giải thích rule 5716 và nêu nhật ký SSH/PAM cần đối chiếu.*
 
 ## Chạy thử
 
@@ -46,6 +46,16 @@ Mở dashboard tại [http://127.0.0.1:8765](http://127.0.0.1:8765). Nhấn `Ctr
 - **Đối chiếu bằng chứng.** Báo cáo gồm tóm tắt, severity, MITRE ATT&CK và bước xác minh. Dấu vết SOC tách sự kiện quan sát được, suy luận, bất định và giới hạn dữ liệu.
 - **Rà soát kết quả.** Lọc lịch sử theo rule, agent hoặc IP. Phân tích hành vi IP từ Indexer. Ghi trạng thái, severity, tag và ghi chú của analyst. Kết quả AI dùng để hỗ trợ quyết định xử lý.
 - **Lập lịch và chia sẻ.** Chạy theo cửa sổ cố định, xuất JSON v2 hoặc v1 tương thích, gửi PDF qua Telegram hoặc bản tóm tắt qua Gmail khi bật từng kênh.
+
+### Cửa sổ cảnh báo và dấu vết SOC
+
+[![Dashboard Wazuh AI Analyst với biểu đồ mật độ cảnh báo theo thời gian và phần nhận xét AI](docs/images/dashboard-preview.webp)](docs/images/dashboard-preview.webp)
+
+*Biểu đồ 104 cảnh báo trong cửa sổ hai giờ của ví dụ giả lập.*
+
+[![Dấu vết SOC của cùng báo cáo, trình bày sự kiện quan sát, suy luận, bất định và giới hạn dữ liệu](docs/images/soc-trace-preview.webp)](docs/images/soc-trace-preview.webp)
+
+*Dấu vết SOC ghi nhận cụm lỗi xác thực và câu hỏi cần xác minh về các phiên PAM.*
 
 <details>
 <summary>Chi tiết vận hành và tham khảo thiết kế</summary>

@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- README đưa ảnh phản hồi AI lên đầu trang và thêm ảnh dấu vết SOC của cùng một ví dụ giả lập.
+
 - Sắp xếp lại README cho GitHub, thêm ảnh dashboard từ dữ liệu minh họa, sơ đồ Mermaid và hướng dẫn chạy demo với alert mẫu.
 
 - Thêm `eval/window-context-20261202.{json,md}` cho phép so sánh 7B/9B trên GPU 16 GB. 9B đạt schema 1/12 trên đường cửa sổ khi giới hạn output ở 768 token. Chuẩn hóa artifact và đầu ra harness về LF để qua kiểm whitespace trên Linux.

@@ -2,6 +2,12 @@
 
 Ngày cập nhật 2026-12-02
 
+## Ảnh minh họa phản hồi AI (2026-12-02)
+
+- `README.md` hiển thị ảnh `docs/images/ai-response-preview.webp` ở đầu trang. Ảnh timeline và `docs/images/soc-trace-preview.webp` nằm trong mục Dashboard AI local.
+- Bản xem trước ở 1100 px và 393 px hiển thị 3 ảnh, sơ đồ Mermaid, badge CI, 34 liên kết nội bộ và 5 liên kết mục lục. Bộ kiểm giao diện đạt 26 test. Secret scan và kiểm tra whitespace đạt.
+- Hai ảnh mới chụp từ giao diện dashboard dùng dữ liệu giả lập. Khi xuất bản, đối chiếu ảnh trên trang README của GitHub và kiểm tra CI theo commit.
+
 ## Tinh chỉnh README (2026-12-02)
 
 - `README.md` có mục lục nhanh, hướng dẫn riêng cho demo và lab, sơ đồ Mermaid và ảnh dashboard tại `docs/images/dashboard-preview.webp`. Ảnh chụp giao diện bằng dữ liệu giả lập.
