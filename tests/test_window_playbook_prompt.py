@@ -42,13 +42,14 @@ def test_550_branch_is_in_prompt_but_diff_is_not(monkeypatch, tmp_path):
     assert aggregate["groups"][0]["syscheck_diff"]            # diff có trong aggregate (bộ nhớ)
     output = _service(tmp_path).analyze_aggregate(aggregate, "qwen2.5:7b")
     prompt = prompts[0]
-    assert "branch=B2_unverified_config_modification" in prompt
+    # 2026-12-01: diff `NOPASSWD: ALL` chọn B0 (high) qua S_full_sudo_grant, trước đây B2.
+    assert "branch=B0_full_sudo_grant" in prompt
     assert "S_suspicious_diff_content" in prompt
     assert "UNVERIFIED hypotheses" in prompt
     # "NOPASSWD" có thể xuất hiện trong câu hỏi tín hiệu do tác giả viết; dòng diff thì không.
     assert "lab_nouser" not in prompt and "NOPASSWD: ALL" not in prompt
     assert output["provenance"]["playbook_prompt_chars"] > 0
-    assert output["analysis"]["playbooks"][0]["branch_id"] == "B2_unverified_config_modification"
+    assert output["analysis"]["playbooks"][0]["branch_id"] == "B0_full_sudo_grant"
 
 
 def test_helper_never_emits_user_or_diff_or_next_steps():

@@ -1,6 +1,23 @@
 """Shared context and usage checks for chat providers."""
 
 import json
+import re
+
+HEX_RUN = re.compile(r"[0-9a-fA-F]{16,}")
+
+
+def estimate_tokens(text: str) -> int:
+    """Estimator utf8_digit_hex_v2: hex runs and digits cost 1 token per char, other bytes 1 per 3.
+
+    Qwen2 tokenizes each digit separately, so FIM hashes/inodes/mtimes dominate. Measured with
+    qwen2.5:7b on Ollama 0.40.19 (prompt_eval_count): 20x rule-550 line 12700 B -> 8089 tokens
+    (bytes/3 gave 4234); 20x sudo/PAM line 3660 B -> 1289 tokens. This estimator gives 8620 / 1380.
+    """
+    hex_chars = sum(map(len, HEX_RUN.findall(text)))
+    rest = HEX_RUN.sub("", text)
+    digits = sum(c.isascii() and c.isdigit() for c in rest)
+    other = len(rest.encode("utf-8")) - digits
+    return hex_chars + digits + (other + 2) // 3
 
 
 def positive_count(value) -> int | None:
@@ -8,14 +25,13 @@ def positive_count(value) -> int | None:
 
 
 def plan_context(messages: list[dict], schema: dict, context_limit: int, requested_output: int) -> dict:
-    # ponytail: use UTF-8 estimates until model-specific tokenization is available.
+    # ponytail: estimate until model-specific tokenization is available (see estimate_tokens).
     contents = [message["content"] for message in messages]
     schema_text = json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
-    message_bytes = sum(len(content.encode("utf-8")) for content in contents)
-    message_estimate = (message_bytes + 2) // 3
-    estimate = message_estimate + (len(schema_text.encode("utf-8")) + 2) // 3 + 64
+    message_estimate = sum(map(estimate_tokens, contents))
+    estimate = message_estimate + estimate_tokens(schema_text) + 64
     return {
-        "estimator": "utf8_bytes_div3_v1",
+        "estimator": "utf8_digit_hex_v2",
         "context_limit": context_limit,
         "requested_output": requested_output,
         "output_limit": max(0, min(requested_output, context_limit - estimate)),
@@ -43,6 +59,6 @@ def check_usage(budget: dict, finish_reason, input_count, output_count) -> str:
 
 
 def prompt_count_below_estimate(budget: dict, observed: int | None) -> bool:
-    # The UTF-8 estimate can overcount whitespace. This is advisory until calibrated.
+    # The estimate can overcount whitespace. This is advisory until calibrated.
     return (budget["status"] == "within_estimate" and observed is not None
             and observed * 2 < budget["estimated_message_count"])
