@@ -2,6 +2,13 @@
 
 Ngày cập nhật 2026-11-30
 
+## Manifest freeze trước held-out (#27/#32) (2026-12-02)
+
+- Đã xong: `scripts/freeze_manifest.py` (ghi và `--verify`), `tests/test_freeze_manifest.py` (13 test), `docs/manual-test.md` mục 13b, `eval/manifests/.gitkeep`, 1 mục CHANGELOG. Tái dùng `llm._prompt_sha256/_schema_sha256/build_soc_system_prompt`, `playbooks` version, `reader._indexer_json` (cùng credential/TLS như app) và `verify_test_lock.verify`. Hash file text chuẩn hóa CRLF thành LF.
+- Verification: `python -m pytest -q` đạt 828 pass, 3 skip; `git diff --check` sạch. Chạy thật trong sandbox (không Ollama/Indexer): ghi `unavailable` có lý do, `--verify` trả 0 rồi 1 khi sửa playbook (test). Không commit manifest thật.
+- Giới hạn: chưa chạy với Ollama/Indexer thật; không có `ollama`/`chromadb` thì `prompts` ghi `unavailable` (hằng số RAG đọc từ mã nguồn bằng regex). Trình duyệt chỉ ghi nếu truyền `--browser`. Scrub thay mọi chuỗi dạng IPv4 hợp lệ, kể cả số phiên bản 4 phần. Mapping Indexer chỉ ghi kiểu/định dạng trường `timestamp`, `@timestamp`.
+- Next: trên máy bàn sau khi merge #41 → #39 → #38 → #42, chạy script (Indexer và Ollama bật, `--model qwen2.5:7b`), kiểm không còn `unavailable`, commit manifest, rồi Dương bắt đầu held-out; chạy `--verify --check-services` sau khi xong.
+
 ## #34 — Nghiệm thu context và latency (2026-11-30)
 
 - `context_budget.py`, `llm.py` và `analysis_service.py` dùng ngân sách riêng từng provider. Ollama dùng trần model/HW và `truncate=false`, `shift=false`. Pre-flight bỏ nhóm ưu tiên thấp rồi giảm chunk RAG nguyên khối, lưu số nhóm/chunk đã gửi và phần bị bỏ. Worker xuất số đo cả job rỗng/lỗi và cảnh báo vượt ngưỡng từng chặng. Cloud contract opt-in dùng transport tường minh và schema đã kiểm, không có route cloud tự động trong dashboard.
