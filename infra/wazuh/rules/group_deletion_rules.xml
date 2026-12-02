@@ -1,0 +1,28 @@
+<!--
+  Deployment template for the Wazuh 4.9 group-deletion detection gap.
+
+  Lab finding 2026-12-01 (Ubuntu 22.04 agent 001): `groupdel` and the
+  group-removal lines written by `userdel` produce no alert with the stock
+  ruleset. wazuh-logtest on `removed group ... owned by ...` reaches decoder
+  open-userdel (no fields) and matches no rule. Only the `delete user` line is
+  covered by stock rule 5903. The groupdel lines use stock decoder `groupdel`.
+  Validated with wazuh-logtest on Wazuh 4.9.0 on 2026-12-01.
+
+  Deploy this as a separate file at
+  /var/ossec/etc/rules/group_deletion_rules.xml; do not replace or edit
+  local_rules.xml. Validate with wazuh-logtest and obtain an approved manager
+  reload separately.
+-->
+<group name="local,syslog,adduser,">
+  <!-- One alert per command: the groupdel summary line, or the userdel
+       "removed group" line. The "removed from /etc/group|/etc/gshadow" and
+       "removed shadow group" lines are intentionally not matched. -->
+  <rule id="100130" level="5">
+    <program_name>^groupdel$|^userdel$</program_name>
+    <match type="pcre2">^group '[^']+' removed$|^removed group '[^']+' owned by '[^']+'$</match>
+    <description>Group deleted from the system.</description>
+    <mitre>
+      <id>T1531</id>
+    </mitre>
+  </rule>
+</group>

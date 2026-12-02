@@ -213,7 +213,35 @@ docker exec single-node-wazuh.manager-1 grep -E 'tcp_sessions|recv_bytes' /var/o
   Đạt khi agent `Active`, `tcp_sessions` ≥ 1, `recv_bytes` > 0. `nc -zv <SIEM> 1514` báo `succeeded` không đủ: docker-proxy nhận TCP kể cả khi không chuyển được vào container. Victim báo `Duplicate agent name` / `Requesting a key` là triệu chứng phụ của việc không kết nối được, không xóa agent rồi đăng ký lại (mất `agent.id` 001).
 - Log xác thực bị thu trùng nếu `ossec.conf` của victim có cả `<location>journald</location>` lẫn `/var/log/auth.log`: mỗi dòng ra 2 alert, một bản giờ địa phương và một bản giờ UTC trong `full_log`. Kiểm `agent.id:"001" and location:"journald"` trong Discover; lab giữ `auth.log` và comment khối journald.
 - Sau khi khôi phục snapshot victim: kiểm lại `agent_control -l` và cấu hình FIM (`report_changes`, `nodiff`) vì có thể quay về cấu hình cũ.
-- Lab có `/etc/sudoers.d/99-claude-lab` (`trnguyn ALL=(ALL) NOPASSWD: ALL`, tạo 2026-07-28): sudo không hỏi mật khẩu nên không sinh dòng xác thực sudo (5401/5404/5503 cho sudo). Ghi rõ khi trình bày kết quả.
+- `/etc/sudoers.d/99-claude-lab` (`trnguyn ALL=(ALL) NOPASSWD: ALL`, tạo 2026-07-28) đã **xóa 2026-12-01 14:52:01** (553 + 5402 `rm`). Từ đó sudo hỏi mật khẩu (quyền qua `%sudo ALL=(ALL:ALL) ALL`); gõ sai một lần rồi đúng sinh 5503 `pam_unix(sudo:auth)` (không có 5401). Kết quả lab trước 01/12 vẫn ở điều kiện NOPASSWD (không có dòng xác thực sudo). `trnguyn` còn thuộc nhóm `lxd` (leo thang root không qua sudo) — điểm yếu đã biết, chưa xử lý.
+
+### 2.6 Deploy và kiểm rule 100130 (xóa group)
+
+Lab 2026-12-01: stock ruleset không cảnh báo `groupdel` và dòng `removed group` của `userdel` (decoder `open-userdel` không có field, không có rule). Template `infra/wazuh/rules/group_deletion_rules.xml` thêm rule `100130` (level 5, T1531), deploy thành file riêng, không sửa `local_rules.xml`. Chưa có playbook cho `100130`.
+
+```bash
+M=single-node-wazuh.manager-1
+docker cp infra/wazuh/rules/group_deletion_rules.xml $M:/var/ossec/etc/rules/
+docker exec $M chown root:wazuh /var/ossec/etc/rules/group_deletion_rules.xml
+docker exec $M chmod 660 /var/ossec/etc/rules/group_deletion_rules.xml
+docker exec -it $M /var/ossec/bin/wazuh-logtest
+```
+
+Dán lần lượt từng dòng vào `wazuh-logtest`:
+
+```text
+Dec  1 10:00:00 victim groupdel[9148]: group 'lab-grp-test' removed
+Dec  1 10:00:00 victim userdel[5924]: removed group 'svc-lab' owned by 'svc-lab'
+Dec  1 10:00:00 victim groupdel[9148]: group 'lab-grp-test' removed from /etc/group
+```
+
+**PASS khi:** hai dòng đầu ra Phase 3 `id: '100130'`, level 5; dòng thứ ba không ra `100130`. Chỉ restart manager sau khi logtest đạt:
+
+```bash
+docker exec $M /var/ossec/bin/wazuh-control restart
+```
+
+Trong lúc restart, manager tạm thời không xử lý alert. Sau đó chạy `groupadd lab-grp-test` rồi `groupdel lab-grp-test` trên victim và kiểm `rule.id:100130` trong Discover (một alert cho mỗi lệnh `groupdel`).
 
 ## 3. Kiểm tra Victim Ubuntu `.20`
 
@@ -759,7 +787,8 @@ hoặc chưa cài trong Ollama phải bị từ chối trước khi runner tạo
 5. Export không được có credential, raw `_source`, `full_log` hoặc `sample_log`. Alert references dùng để đối chiếu/lấy lại document từ Indexer phía server.
 6. Với job phân tích cửa sổ có alert, xem `metrics.window_analysis` trong JSON v1/v2. `timings_ms` tách Indexer, gom nhóm, RAG, dựng prompt, gọi model, xử lý job và chờ hàng đợi. `job_run` đo đến trước khi ghi kết quả. `queue_wait` và `end_to_end` có thể là `null` khi retry hoặc khôi phục job. Chi tiết embedding/Chroma từng truy vấn nằm trong provenance của kết quả cửa sổ.
 7. Trên profile thử nghiệm, dùng `eval/window_context_eval.py` với Ollama local 0.13+ và cấu hình Indexer đã xác nhận. Đối chiếu các lượt nguội/nóng, RAG bật/tắt, model digest, options, số nhóm và chunk đã gửi. Kiểm `dropped_groups_for_budget` và `dropped_rag_chunks_for_budget` với cửa sổ dài. Nếu pre-flight chặn, xác minh `partial`, 0 nhóm, 0 chunk, `model=null` và 0 lượt chat kể cả khi bật `attack_chain`.
-8. Với mock trả `done_reason=length`, xác minh `partial` và `ollama_context_output_truncated` có ở cả JSON v1/v2. Với `stop` và `eval_count` vượt `num_predict`, kiểm `ollama_context_output_over_budget`. Số đếm thấp hơn ước lượng UTF-8 chỉ thêm cảnh báo. Đối chiếu `rag_latency_budget_exceeded` ở 3 giây cho embedding + Chroma và `warm_7b_latency_budget_exceeded` ở 60 giây cho job 7B đã nạp model.
+   Ghi chú 2026-12-02: ba cửa sổ mặc định (2026-08-10, 2026-08-11, 2026-10-13) đã hết thời hạn lưu của Indexer lab nên lượt chạy dừng với "configured Indexer window has no retained alerts". Dùng `--window NAME=START/END` (lặp lại được, ISO-8601 UTC, ví dụ `--window small=2026-12-01T06:30:00Z/2026-12-01T06:52:00Z`) để thay toàn bộ cửa sổ mặc định bằng cửa sổ còn lưu; không dùng chung với canary cloud. Artifact ghi `windows` và `windows_source` (`default`|`cli`). Sáu ca so sánh không đổi nên hash prompt hàng RAG tắt giữ nguyên so với lượt 30/11; hàng RAG bật khác vì corpus con phụ thuộc cửa sổ.
+8. Với mock trả `done_reason=length`, xác minh `partial` và `ollama_context_output_truncated` có ở cả JSON v1/v2. Với `stop` và `eval_count` vượt `num_predict`, kiểm `ollama_context_output_over_budget`. Số đếm thấp hơn ước lượng (`utf8_digit_hex_v2`) chỉ thêm cảnh báo. Đối chiếu `rag_latency_budget_exceeded` ở 3 giây cho embedding + Chroma và `warm_7b_latency_budget_exceeded` ở 60 giây cho job 7B đã nạp model.
 
 Provenance là audit metadata do ứng dụng ghi ngay sau `ollama.Client.chat`, không phải chữ ký mật mã hoặc bằng chứng chất lượng semantic. Luôn human-review severity, MITRE và remediation trước khi dùng vận hành.
 
