@@ -1,6 +1,14 @@
 # Handoff — local-ai-siem-analyzer
 
-Ngày cập nhật 2026-11-30
+Ngày cập nhật 2026-12-02
+
+## #34 harness: --window cho cửa sổ còn lưu (2026-12-02)
+
+- Đã xong: `eval/window_context_eval.py` thêm `--window NAME=START/END` (lặp lại; thay toàn bộ `WINDOWS` cho lượt chạy). Cửa sổ chọn dùng cho cả dựng corpus (`lab_groups`) và vòng latency BASELINE. Evidence thêm `windows` và `windows_source` (`default`|`cli`). Không có `--window` thì hành vi như cũ. CASE_IDS, PARAMETERS, model không đổi. Ghi chú trong `docs/manual-test.md` mục 7; `eval/window-context-20261130.md` giữ nguyên làm artifact lịch sử.
+- Lý do: cửa sổ mặc định 2026-08-10/11 và 2026-10-13 đã hết thời hạn lưu của Indexer lab nên lượt chạy dừng ở "configured Indexer window has no retained alerts".
+- Verification: `tests/test_window_context_eval_windows.py` (11 test, không gọi mạng): parse hợp lệ/không hợp lệ, trùng tên, mặc định, `windows_source`, từ chối kết hợp canary cloud. Toàn bộ suite và `git diff --check` xem mục báo cáo của lượt này.
+- Giới hạn: chưa chạy so sánh 7B/9B thật với cửa sổ mới. Hash prompt hàng RAG tắt giữ nguyên so với lượt 30/11 (ca không đổi); hàng RAG bật khác vì corpus con phụ thuộc cửa sổ. Cửa sổ ngắn hơn nên số đo latency không so trực tiếp với 16/235/554 alert cũ.
+- Next: chạy trên desktop (RTX 5070 Ti 16 GB) với `--window small=2026-12-01T06:30:00Z/2026-12-01T06:52:00Z --window medium=2026-12-01T06:10:00Z/2026-12-01T06:52:00Z --window large=2026-12-01T05:47:00Z/2026-12-01T06:52:00Z`.
 
 ## #34 — Nghiệm thu context và latency (2026-11-30)
 

@@ -111,6 +111,43 @@ def run_cloud_canary(base_url, model):
             "positions": fields, "pass": not audit["partial"] and all(fields.values()), **audit}
 
 
+def parse_window_args(values):
+    """Parse repeatable NAME=START/END (ISO-8601 UTC) into a windows dict; raise ValueError if invalid."""
+    windows = {}
+    for value in values:
+        name, separator, span = value.partition("=")
+        start, slash, end = span.partition("/")
+        if not (separator and slash and name.strip() and start and end):
+            raise ValueError(f"invalid --window {value!r}: expected NAME=START/END")
+        name = name.strip()
+        if name in windows:
+            raise ValueError(f"duplicate --window name {name!r}")
+        parsed = []
+        for part in (start, end):
+            try:
+                moment = datetime.fromisoformat(part.replace("Z", "+00:00"))
+            except ValueError:
+                raise ValueError(f"invalid --window {value!r}: unparseable timestamp {part!r}") from None
+            if moment.tzinfo is None:
+                raise ValueError(f"invalid --window {value!r}: timestamp {part!r} needs a UTC offset or Z")
+            parsed.append(moment)
+        if parsed[0] >= parsed[1]:
+            raise ValueError(f"invalid --window {value!r}: START must be before END")
+        windows[name] = (start, end)
+    return windows
+
+
+def resolve_windows(values):
+    """Return (windows, source): CLI windows replace the defaults for the whole run."""
+    if values:
+        return parse_window_args(values), "cli"
+    return dict(WINDOWS), "default"
+
+
+def windows_evidence(windows, source):
+    return {"windows": {name: list(span) for name, span in windows.items()}, "windows_source": source}
+
+
 def read_json(path):
     return path.read_bytes(), json.loads(path.read_text(encoding="utf-8"))
 
@@ -183,11 +220,19 @@ def main():
     parser.add_argument("--ollama", help="Dedicated local Ollama instance")
     parser.add_argument("--cloud-base-url", help="Explicit OpenAI-compatible /v1 endpoint for synthetic canary only")
     parser.add_argument("--cloud-model")
+    parser.add_argument("--window", action="append", default=[], metavar="NAME=START/END",
+                        help="Repeatable; replaces the built-in windows, e.g. small=2026-12-01T06:30:00Z/2026-12-01T06:52:00Z")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    try:
+        windows, windows_source = resolve_windows(args.window)
+    except ValueError as error:
+        parser.error(str(error))
     if args.cloud_base_url or args.cloud_model:
         if not args.cloud_base_url or not args.cloud_model or args.config or args.ollama:
             parser.error("cloud canary needs --cloud-base-url and --cloud-model only")
+        if args.window:
+            parser.error("--window cannot be combined with cloud canary")
         args.output.parent.mkdir(parents=True, exist_ok=True)
         if args.output.exists():
             raise FileExistsError("choose a new evidence file")
@@ -240,7 +285,7 @@ def main():
         "ollama": ask("GET", "/api/version")["version"], "os": platform.system(), "python": platform.python_version(),
         "gpu": hardware["gpu_name"], "vram_mb": hardware["vram_total_mb"], "ram_mb": hardware["ram_total_mb"],
         "parameters": PARAMETERS, "language": "en", "seed": 42, "think": False,
-        "indexer": "retained-read-only-lab-alerts",
+        "indexer": "retained-read-only-lab-alerts", **windows_evidence(windows, windows_source),
         "models": {name: ask("POST", "/api/show", json={"model": name})["details"]["quantization_level"]
                    for name in models},
         "case_digests": digests, "label_status": "draft-single-reviewer", "lab": [], "comparison": [], "canary": [],
@@ -261,7 +306,7 @@ def main():
     with TemporaryDirectory(prefix="sie34-benchmark-") as scratch:
         scratch = Path(scratch)
         lab_groups = []
-        for start, end in WINDOWS.values():
+        for start, end in windows.values():
             fetched = fetch_alerts_window(cfg, start, end, max_alerts=2000)
             aggregate = (aggregate_rule_buckets(fetched) if fetched.get("analysis_mode") == "aggregate"
                          else aggregate_alerts(fetched["alerts"]))
@@ -285,7 +330,7 @@ def main():
                     service.rag = kb if rag_enabled else None
                     runtime = DashboardRuntime(store, cfg, service)
                     if model == BASELINE:
-                        for size, (start, end) in WINDOWS.items():
+                        for size, (start, end) in windows.items():
                             unload(model)
                             for load in ("cold", "warm"):
                                 before = resident(model)
