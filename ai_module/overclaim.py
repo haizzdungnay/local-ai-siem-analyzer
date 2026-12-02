@@ -124,6 +124,53 @@ _SUCCESS_WORD = re.compile(
 _RULE_CITE = re.compile(r"(?<![\w.])(\d{4,6})(?![\w]|\.\d)")
 
 
+_PAREN = re.compile(r"\([^()]*\)")
+_CITE_GAP = re.compile(r"^[\s,/]*(?:(?:và|and|rules?)[\s,/]*)*$", _FLAGS)
+
+
+def _cite_groups(clause: str) -> list:
+    """Nhóm rule id: (start, end, ids). Nhóm = mọi id trong cùng cặp ngoặc, hoặc dãy id liền nhau
+    chỉ ngăn bởi dấu phẩy/khoảng trắng/'và'/'and'/'rule(s)'/'/'."""
+    groups, in_paren = [], []
+    for paren in _PAREN.finditer(clause):
+        ids = [m.group(1) for m in _RULE_CITE.finditer(clause, paren.start(), paren.end())]
+        if ids:
+            groups.append([paren.start(), paren.end(), ids])
+            in_paren.append((paren.start(), paren.end()))
+    run = None
+    for m in _RULE_CITE.finditer(clause):
+        if any(a <= m.start() < b for a, b in in_paren):
+            continue
+        if run and _CITE_GAP.match(clause[run[1]:m.start()]):
+            run[1] = m.end()
+            run[2].append(m.group(1))
+        else:
+            run = [m.start(), m.end(), [m.group(1)]]
+            groups.append(run)
+    return groups
+
+
+def _distance(match: re.Match, group) -> int:
+    if group[1] <= match.start():
+        return match.start() - group[1]
+    if group[0] >= match.end():
+        return group[0] - match.end()
+    return 0
+
+
+def _success_word_hits_failure(clause: str, matches: list) -> bool:
+    """Từ thành công không bị phủ định gắn với nhóm rule gần nhất; cắm cờ nếu nhóm đó có rule thất bại."""
+    groups = _cite_groups(clause)
+    for m in matches:
+        if _negated(clause, m):
+            continue
+        # Hòa khoảng cách: ưu tiên nhóm đứng sau từ (key phụ 0 cho nhóm sau).
+        nearest = min(groups, key=lambda g: (_distance(m, g), 0 if g[0] >= m.end() else 1))
+        if any(i in FAILURE_RULE_IDS for i in nearest[2]):
+            return True
+    return False
+
+
 def find_contradictions(text: str) -> list:
     flagged = []
     if not isinstance(text, str):
@@ -135,7 +182,12 @@ def find_contradictions(text: str) -> list:
         matches = list(_SUCCESS_WORD.finditer(clause))
         if not matches or all(_negated(clause, m) for m in matches):
             continue
-        if any(i in FAILURE_RULE_IDS for i in _RULE_CITE.findall(clause)):
+        cited = _RULE_CITE.findall(clause)
+        if not any(i in FAILURE_RULE_IDS for i in cited):
+            continue
+        # Không trích rule thành công nào: giữ hành vi cũ. Ngược lại xét nhóm rule gần từ "thành công" nhất.
+        if (not any(i in SUCCESS_RULE_IDS for i in cited)
+                or _success_word_hits_failure(clause, matches)):
             flagged.append(clause[:MAX_CLAUSE_CHARS])
     return flagged
 

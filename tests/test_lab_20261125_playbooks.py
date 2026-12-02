@@ -36,14 +36,16 @@ def test_550_cups_periodic_rewrite_is_negative():
     assert branch == "B_unknown"
 
 
-def test_550_sudoers_nopasswd_added_line_selects_b2():
+# 2026-12-01: dòng `NOPASSWD: ALL` là cấp toàn quyền nên nay chọn B0 (high) qua S_full_sudo_grant thay vì B2 (medium);
+# trường hợp NOPASSWD hẹp giữ B2 (tests/test_lab_20261201_noise_playbooks.py).
+def test_550_sudoers_nopasswd_all_added_line_selects_b0():
     log = ("File '/etc/sudoers.d/99-lab' modified\nMode: realtime\n"
            "Changed attributes: size,mtime,md5,sha1,sha256\nSize changed from '17' to '52'\n")
     diff = "1a2\n> lab_nouser ALL=(ALL) NOPASSWD: ALL"
     _, answers, branch = _answers("550", _fim("/etc/sudoers.d/99-lab", log, diff))
     assert answers["S_critical_path"]["rule_answer"] == "yes"
     assert answers["S_suspicious_diff_content"]["rule_answer"] == "yes"
-    assert branch == "B2_unverified_config_modification"
+    assert branch == "B0_full_sudo_grant"
 
 
 def test_550_reverse_shell_added_to_service_matches_only_the_added_line():
@@ -134,7 +136,8 @@ def test_dashboard_group_carries_syscheck_diff_to_signals_but_not_prompt():
     diff = "1a2\n> lab_nouser ALL=(ALL) NOPASSWD: ALL"
     aggregate = analysis_service.aggregate_alerts([_fim_hit("/opt/app/conf", diff)])
     finding = playbooks.window_playbook_findings(aggregate, playbooks.get_playbook)[0]
-    assert finding["branch_id"] == "B2_unverified_config_modification"   # chỉ nhờ diff (path không trọng yếu)
+    # chỉ nhờ diff (path không trọng yếu); 2026-12-01: NOPASSWD: ALL nay lên B0 (high) thay vì B2
+    assert finding["branch_id"] == "B0_full_sudo_grant"
     prompt = analysis_service.format_window_for_llm(aggregate)
     assert "NOPASSWD" not in prompt
 

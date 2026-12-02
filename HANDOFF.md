@@ -13,6 +13,97 @@ Ngày cập nhật 2026-12-02
 - V2 live 2026-12-02: `test_rag_benchmark` 6 passed (513,96 s, opt-in đúng cú pháp cmd), `test_model_provenance_confound` bản sửa tag 7 passed → B7 PASS; đếm mới PASS 2, PARTIAL 18, TODO-LIVE 1. Confound `notmythos-8b` = 3.2B vẫn ghi là phát hiện mở.
 - V3 live 2026-12-02 ~10:55: `playbook_ab_smoke.py` 4 alert × A/B/C với `qwen2.5:7b` — nhánh C luôn theo code, chưa xác minh; model bỏ sót 3/9 tín hiệu (luôn theo hướng hạ mức); playbook qua RAG kéo severity xuống low 3/4 ca. B1 → PARTIAL (export thiếu provenance). Đếm: PASS 2, PARTIAL 19, BLOCKED 3, TODO-LIVE 0, OUTDATED 1.
 - Benchmark RAG legacy chạy lại 2026-12-02 (`eval/rag-benchmark-20261202.json`): production 6.251 doc Hit@1 93,9%, Recall@3 75,3%, MRR 0,9697 trước bộ lọc; ở ngưỡng production 1.0 không đoạn semantic nào qua (0%) → RAG production thực chất là tra chính xác theo rule.id. Không trích số này như chất lượng RAG production; hiệu chỉnh ngưỡng thuộc #13.
+Ngày cập nhật 2026-12-01
+
+## Rule 100130: phát hiện xóa group (lỗ ruleset stock) (2026-12-01)
+
+- Đã xong: lab 2026-12-01 (Wazuh 4.9 manager Docker, agent 001 Ubuntu 22.04) cho thấy `groupdel` và dòng `removed group`/`removed shadow group` của `userdel` không sinh alert (logtest: decoder `open-userdel` không field, không có Phase 3); chỉ `delete user` khớp stock 5903. Thêm `infra/wazuh/rules/group_deletion_rules.xml` (rule 100130, level 5, T1531, nhóm `adduser` chỉ ở `<group>` ngoài), `tests/test_wazuh_group_deletion_rules.py` (5 test tĩnh, kiểm regex pcre2 bằng `re`), `docs/manual-test.md` mục 2.6 (deploy, logtest, restart), `CHANGELOG.md`. Không sửa `local_rules.xml`.
+- Verification: `python -m pytest -q` trước 815 passed, 3 skipped; sau 820 passed, 3 skipped. `git diff --check` sạch. wazuh-logtest live Wazuh 4.9.0 ngày 2026-12-01 đạt 4 dòng: `group '...' removed` (decoder `groupdel`) → 100130; `removed group '...' owned by '...'` (decoder `open-userdel`) → 100130; `removed from /etc/group` → không rule; `delete user` → 5903. Lượt logtest đầu báo `groups` trùng `adduser` nên đã bỏ `<group>adduser,</group>` bên trong rule (nhóm ngoài đã có).
+- Giới hạn: decoder không có field nên tên group chỉ nằm trong `full_log`; ca `userdel` đi kèm 5903 (hai alert cho một lệnh); level 5 thấp hơn ngưỡng thông báo; chưa có playbook cho 100130.
+- Deploy 2026-12-01: copy file vào `/var/ossec/etc/rules/group_deletion_rules.xml` (root:wazuh 660) trên manager Docker, logtest lại (ca dương 100130, `groups: local, syslog, adduser`; ca âm `removed from /etc/group` không rule), `wazuh-control restart`. End-to-end: `groupadd/groupdel lab-grp-test2` 16:16:11 → đúng **1** alert 100130 lúc 16:16:12.749 (`groupdel[9255]: group 'lab-grp-test2' removed`).
+- Next: theo dõi nhiễu 100130 khi provisioning hợp lệ; cân nhắc playbook cho 100130; kiểm lại sau khi khôi phục snapshot SIEM (file nằm trong volume `/var/ossec/etc`).
+## Kế hoạch 02/12 — việc còn lại sau phiên 01/12
+
+Quyết định của Nguyên (01/12 16:18): **không** tạo nhánh tạm gộp #39 + #41 để kiểm; làm chính thức vào ngày 02/12.
+
+1. Merge theo thứ tự: #41 (playbook 5402/550, Nguyên đã duyệt nội dung) → #39 (estimator + lỗi 400, chờ Dương review theo #40) → #38 (`contradiction_check`) → #42 (rule 100130, đã deploy lab). PR merge sau sẽ conflict ở `CHANGELOG.md`/`HANDOFF.md` (cùng thêm mục đầu) — giữ cả hai mục.
+2. Máy bàn: `git checkout main && git pull --ff-only`, restart `Star.py`.
+3. Task 2: chạy lại job cửa sổ 2026-12-01 12:47–13:52 (`qwen2.5:7b`, temperature 0, không gửi, tắt chuỗi tấn công) trên `main` đã merge; so với #289: số nhóm B2 (kỳ vọng giảm: 5402 không còn khớp `cat`/`visudo -c`), không có B0 (cửa sổ toàn benign), `priority_hypotheses`, `dropped_groups_for_budget`, severity/summary của model. Ghi vào §3 `docs/lab-run-2026-12-01-noise.md`.
+4. Sau đó freeze manifest (SHA code, hash playbook, prompt, digest model, config) trước khi Dương làm held-out (#27, #40).
+5. Còn mở: khóa SSH desktop không mật khẩu và nhóm `lxd` của `trnguyn`; issue #34 đã hoàn tất qua PR #37 và được Dương xóa sau khi xong (xác nhận 02/12); PR #39 là follow-up.
+
+## Lab: gỡ NOPASSWD `99-claude-lab` (2026-12-01)
+
+- Đã xong: xóa `/etc/sudoers.d/99-claude-lab` trên victim lúc 14:52:01 (553 + 5402 `rm`); `sudo -k; sudo -v` hỏi mật khẩu và thành công qua `%sudo`. Đồng bộ `docs/manual-test.md` (§2 ghi chú lab) và §2 của `docs/lab-run-2026-12-01-noise.md`.
+- Verification: Discover 14:49–14:55 (11 alert); 5503 `pam_unix(sudo:auth)` cho lần gõ sai đầu tiên. Không có 5402 `/bin/bash` → shell root dự phòng không được mở trong lúc thay đổi.
+- Giới hạn: `trnguyn` còn thuộc nhóm `lxd` (leo thang root không qua sudo, không sinh 5402) — chưa quyết gỡ hay giữ làm điểm yếu có chủ đích; nếu dùng làm kịch bản held-out thì để Dương soạn. Lab trước 01/12 vẫn là điều kiện NOPASSWD.
+- Agent 002 Windows: Active (kết nối lúc 15:01, VM chưa chạy lúc P4); lỗi `EvtFormatMessage (15027)` kênh Application → thiếu mô tả event.
+- Câu hỏi 5903 đã trả lời: xóa group không có rule stock → rule 100130 (PR #42) đã deploy lab.
+- Next: chạy lại dashboard với YAML PR #41.
+
+## Lab noise/benign 01/12 — development (2026-12-01)
+
+- Đã xong: `docs/lab-run-2026-12-01-noise.md` (P0 12:47:17, kết thúc ~13:51:30; N0–N10 benign, kỳ vọng ghi trước). Nhãn **development**: kịch bản do người viết regex soạn nên không phải held-out/benign độc lập theo #27; held-out giao Dương soạn và gán nhãn sau khi freeze manifest.
+- Kết quả chính: nền 10' sạch (đối chứng dương 5402 12:38); reinstall gói `passwd` sinh ~55 alert FIM trong 1,4 s, chỉ inode đổi, regex SUID không dương giả; 5402 có 10 lệnh sudo benign trong N3–N4 thì 8 lên B2 (`S_security_change` khớp cả `cat`/`visudo -c`); 550 NOPASSWD lệnh hẹp cùng B2 như `NOPASSWD: ALL` (25/11 #9); visudo để lại `.tmp` 554/550/553 trong sudoers.d kể cả khi hủy; FIM realtime báo trước log auth ~1,7 s; 510 rootcheck `/bin/diff` sau restart agent; đăng nhập DVWA mặc định không sinh alert.
+- Dashboard (Claude thao tác trình duyệt): #286 (cả buổi) và #287 fail HTTP 400 → nguyên nhân và bản sửa ở mục #34 bên dưới; #288 (N7–N10, benign) `qwen2.5:7b` ra medium/75, đếm trùng 5503+5760 thành "5 lần thất bại", gán T1485 cho bước dọn dẹp; overclaim/contradiction clean.
+- Job #289 (cả cửa sổ, nhánh `e96bad4`): partial, ước 15.757 vs thực 13.652 token, bỏ 76/95 nhóm (33/174 alert); 550 B2 ×7 + 5402 B2; LLM medium/75, summary chừng mực ("không có bằng chứng rõ ràng về xâm nhập"); pre-flight bỏ 2902/2904 (ngữ cảnh dpkg) nhưng giữ FIM. T1485/T1070.004 là nhãn tĩnh của rule 553, không phải model tự suy.
+- Giới hạn: lab chạy một lần; 002 Windows Disconnected (ngoài phạm vi, chưa rõ nguyên nhân); nhánh dashboard cho cả cửa sổ chưa có (chờ chạy lại sau bản sửa #34); câu hỏi `userdel` có 5903 cho group còn mở; Kali NTP lệch trước 12:46 (đã sửa).
+- Next: Dương review PR #38/#39 và soạn held-out (#27); #34: giữ nhóm ngữ cảnh benign khi cắt, bỏ hash khỏi mẫu FIM; backlog §4 (5402 đọc/ghi, 550 quyền toàn phần, B3 dpkg, 510 diffutils, legend 5503/5760, điểm mù DVWA).
+
+## #34 — Ước lượng token v2 và lỗi Ollama 400 (2026-12-01)
+
+- Đã xong: `ai_module/context_budget.py` thêm `estimate_tokens` (estimator `utf8_digit_hex_v2`: ký tự trong chuỗi hex ≥16 và mọi chữ số = 1 token, byte còn lại làm tròn lên /3), áp cho message và schema; khóa đầu ra của `plan_context` giữ nguyên. `ai_module/llm.py::_ollama_window_chat` map HTTP 400 có `error` dạng chuỗi chứa "longer than the context length" (không phân biệt hoa thường) sang `{"done_reason": "context_length"}`, cùng đường với `exceed_context_size_error`. Đường xuôi dòng sẵn có: `check_usage` → `input_over_budget`, fallback `context_budget_exceeded`, worker đặt job `partial`; không cần sửa. Không thêm retry. Nếu cần: thử lại một lần với `fit_prompt` thu nhỏ khi gặp `context_length` (chưa làm). `docs/manual-test.md` đổi một cụm mô tả ước lượng. Bối cảnh: job #286 (174 alert/95 nhóm) và #287 (100/34) fail HTTP 400 trên Ollama 0.40.19, qwen2.5:7b, num_ctx 16384; #288 (24/12) thành công (ước 8382, thực 8269).
+- Số đo qwen2.5:7b (prompt_eval_count): mẫu FIM 12.700 byte = 8089 token (v1 cho 4234, v2 cho 8620); mẫu sudo/PAM 3.660 byte = 1289 token (v2 cho 1380).
+- Verification: pytest trước 815 pass, 3 skip; sau 827 pass, 3 skip (12 ca mới). Trước sửa 7 ca fail: 2 ca ước lượng (mẫu FIM, sudo/PAM), tên estimator, 2 ca 400 chuỗi map `context_length`, audit `input_over_budget`, job `failed` thay vì `partial` (`RuntimeError: Ollama window request failed (HTTP 400)`). `git diff --check` sạch. Mock, chưa có Ollama thật.
+- Giới hạn: hiệu chỉnh trên 2 mẫu, một model/tokenizer (Qwen2); provider cloud dùng chung estimator nên chỉ mang tính bảo thủ cho văn bản nhiều chữ số; ước lượng cao hơn có thể làm pre-flight bỏ thêm nhóm/chunk. Cần đo lại với cửa sổ thật. `eval/window-context-20261130.*` ghi estimator cũ, giữ nguyên.
+- Next: pull trên máy bàn, restart `Star.py`, chạy lại cửa sổ 2026-12-01 12:47–13:52 với qwen2.5:7b, so `prompt_eval_count` với `estimated_prompt_count`. Refs #34.
+## Playbook: giảm dương giả 5402/550 theo lab noise 01/12 (development) (2026-12-01)
+
+- Đã xong: `ai_module/rag_data/playbooks.yaml`. 5402 `S_security_change` bỏ qua lệnh chỉ đọc/kiểm (`cat less more head tail grep egrep fgrep ls stat file diff cmp sha256sum sha1sum md5sum wc getent id test true`, `visudo` có tùy chọn chứa `c` hoặc `--check`); vẫn khớp `visudo -f`, `install/cp/rm/tee/sed -i`/editor trên sudoers, SUID, curl/wget; đọc `/etc/shadow`, `/etc/gshadow` (và `getent shadow`) vẫn khớp trong cùng tín hiệu. Thêm `userdel groupadd groupdel groupmod gpasswd chpasswd chage newusers` và `passwd <đối số>`; `passwd` trơn (đổi mật khẩu của chính mình) cố ý không khớp. `S_root_shell` giữ nguyên. 550 thêm `S_full_sudo_grant` (chỉ dòng `>` của `syscheck.diff`, dạng luật sudoers có `user host =`; không runas được coi là root nên `user ALL=ALL` cũng khớp). Quyết định của Nguyên 2026-12-01: danh sách lệnh có mục `ALL` đứng riêng là cấp toàn quyền bất kể mục khác (danh sách phủ định dễ bị vượt qua bằng `sudo bash`, `vi :!sh`), nên `ALL, !/bin/su`, `/usr/bin/id, ALL` đều khớp với runas `(ALL)`/`(ALL:ALL)`/`(root)`/không runas hoặc runas bất kỳ kèm NOPASSWD; `ALLOWED`, lệnh hẹp, `<`, `#`, `Defaults`, `*_Alias` không khớp. Thêm nhánh `B0_full_sudo_grant` (high, `select_if: any [S_full_sudo_grant]`, đặt trước B1). Diff 25/11 `lab_nouser ALL=(ALL) NOPASSWD: ALL` → B0; diff hẹp 01/12 (`NOPASSWD: ... restart apache2, ... reload apache2`) → B2. Schema YAML không thêm trường.
+- Số đếm trên 11 lệnh sudo lab (không tính `/bin/bash`): `S_security_change` khớp 7 → 6; hết dương giả `visudo -cf` và `cat sudoers.d`; thêm `userdel`. Khớp còn lại: `install`, `visudo -f`, `cp`, `rm`, `useradd`, `userdel`.
+- Test: `tests/test_lab_20261201_noise_playbooks.py` (78 ca; 43 fail trước khi đổi YAML, vòng bổ sung `ALL=ALL` không runas thêm 5 ca, vòng quyết định 01/12 thêm 11 ca `ALL, !cmd`/`cmd, ALL`). Sửa test cũ có kỳ vọng hành vi cũ: `test_lab_20261125_playbooks.py` (2 ca 550 NOPASSWD: ALL → B0), `test_window_playbook_prompt.py` (B0), `test_matched_sample.py` (dùng `cp` thay `cat` làm mẫu S_security_change), `test_priority_hypotheses.py` (fixture 550 dùng diff hẹp để vẫn là B2). Mỗi chỗ có comment lý do.
+- Verification: `python -m pytest -q` 895 pass, 3 skip; `git diff --check` sạch. `test_priority_hypotheses.py` thêm 2 ca: 550 diff `NOPASSWD: ALL` → mục `priority_hypotheses` B0_full_sudo_grant (high) kèm matched_sample và hiển thị trong báo cáo Gmail/Telegram; diff hẹp thì không có mục. Hostname trong fixture đã đổi thành `lab-victim`.
+- Giới hạn: dữ liệu development (lab noise 01/12), không phải held-out. 510 diffutils và 550 B3 dpkg chưa làm vì invariant #12 cấm regex chọn nhánh low; cần query kiểm chứng kiểu `dpkg --verify` thuộc #14. `sudo -i` → `/bin/bash` vẫn B2 qua `S_root_shell`. Lệnh ghi qua `sh -c '...'` chỉ được xét theo chương trình `sh` nên vẫn khớp nếu chứa đường dẫn nhạy cảm. `ls`/`stat` trên `/etc/shadow` vẫn bị cờ (coi là đọc credential). `visudo -f X -c` (c ở sau) cũng được coi là kiểm. Bằng chứng: docs/lab-run-2026-12-01-noise.md (ở repo-ctx, chưa copy vào repo này).
+- Next: chạy lại dashboard trên cửa sổ 2026-12-01 12:47–13:52, so số nhóm B2; Nguyên review YAML; sau đó freeze manifest trước held-out #40/#27.
+
+Ngày cập nhật 2026-12-02
+
+## Ảnh minh họa phản hồi AI (2026-12-02)
+
+- `README.md` hiển thị ảnh `docs/images/ai-response-preview.webp` ở đầu trang. Ảnh timeline và `docs/images/soc-trace-preview.webp` nằm trong mục Dashboard AI local.
+- Bản xem trước ở 1100 px và 393 px hiển thị 3 ảnh, sơ đồ Mermaid, badge CI, 34 liên kết nội bộ và 5 liên kết mục lục. Bộ kiểm giao diện đạt 26 test. Secret scan và kiểm tra whitespace đạt.
+- Hai ảnh mới chụp từ giao diện dashboard dùng dữ liệu giả lập. Khi xuất bản, đối chiếu ảnh trên trang README của GitHub và kiểm tra CI theo commit.
+
+## Tinh chỉnh README (2026-12-02)
+
+- `README.md` có mục lục nhanh, hướng dẫn riêng cho demo và lab, sơ đồ Mermaid và ảnh dashboard tại `docs/images/dashboard-preview.webp`. Ảnh chụp giao diện bằng dữ liệu giả lập.
+- Xác minh 30 liên kết trong repo, 5 liên kết mục lục, CI badge và sơ đồ. Bản xem trước cục bộ hiển thị ở 1100 px sáng và 393 px tối. Smoke CLI phân tích 10 alert mẫu với mock RAG/Ollama. Bộ kiểm giao diện và khoảng thời gian đạt 29 test.
+- Phạm vi xác minh gồm Markdown và fixture cục bộ. Bước tiếp theo sau khi xuất bản là mở README trên GitHub để đối chiếu bản render.
+
+## #34 harness: --window cho cửa sổ còn lưu (2026-12-02)
+
+- Đã xong: `eval/window_context_eval.py` thêm `--window NAME=START/END` (lặp lại; thay toàn bộ `WINDOWS` cho lượt chạy). Cửa sổ chọn dùng cho cả dựng corpus (`lab_groups`) và vòng latency BASELINE. Evidence thêm `windows` và `windows_source` (`default`|`cli`). Không có `--window` thì hành vi như cũ. CASE_IDS, PARAMETERS, model không đổi. Ghi chú trong `docs/manual-test.md` mục 7; `eval/window-context-20261130.md` giữ nguyên làm artifact lịch sử.
+- Lý do: cửa sổ mặc định 2026-08-10/11 và 2026-10-13 đã hết thời hạn lưu của Indexer lab nên lượt chạy dừng ở "configured Indexer window has no retained alerts".
+- Verification cục bộ: 827 pass, 2 skip (Ollama mặc định và benchmark RAG live). 11 test riêng kiểm mặc định, tên và khoảng thời gian, `windows_source` và xung đột với chế độ cloud. Mock CLI xác nhận cửa sổ mới dùng cho corpus và các job, cùng đầu ra LF cho lab/cloud. Diff từ base PR, secret scan và kiểm cú pháp Python/JavaScript đạt.
+- Đã chạy benchmark development trên RTX 5070 Ti với Ollama 0.40.19 và estimator v2 của nhánh PR #39. JSON ghi ba cửa sổ đã dùng. 9B đạt schema 1/12 trên đường cửa sổ, 11 lượt chạm trần 768 token. 7B đạt schema 12/12 và đúng severity 4/12, đánh thấp 7 lượt và đánh cao 1 lượt. Smoke `analyze_alert` đạt JSON hợp lệ 36/36 ở 7B và 30/36 ở 9B. Giữ 7B làm baseline. [Báo cáo 02/12](eval/window-context-20261202.md)
+- PR #45 rớt bước `git diff --check` trên Ubuntu/Python 3.11 do artifact JSON dùng CRLF. Đã chuẩn hóa LF mà giữ nguyên dữ liệu, buộc harness ghi LF ở cả hai chế độ và thu hẹp diff runbook còn một dòng nội dung.
+- Số đo trên GPU 4 GB và 16 GB dùng estimator và cửa sổ lab khác nhau. Kết quả chỉ dùng cho development. Nghiệm thu #32 và held-out #27 tiếp tục theo phạm vi riêng.
+
+## contradiction_check — sửa dương giả #285 (2026-11-30)
+
+- Đã xong: `ai_module/overclaim.py` thêm `_cite_groups`, `_distance`, `_success_word_hits_failure`; `find_contradictions` giữ nguyên tách mệnh đề, bỏ qua `_FAILURE` và phủ định `_negated`. Mệnh đề có từ thành công không bị phủ định và trích rule thất bại: nếu không trích rule nào trong `SUCCESS_RULE_IDS` thì cắm cờ như cũ; ngược lại cắm cờ khi nhóm rule gần từ đó nhất (cùng ngoặc hoặc dãy id nối bằng dấu phẩy/khoảng trắng/và/and/rule/`/`; hòa lấy nhóm sau) có rule thất bại. 40112 và id lạ không tính là thành công hay thất bại. `docs/lab-run-2026-11-25.md` §5.6 thêm ghi chú đã xử lý, `CHANGELOG.md` thêm một mục.
+- Verification: trước sửa 815 pass, 3 skip; sau sửa 826 pass, 3 skip (thêm 11 test trong `tests/test_contradiction_nearest.py`). Viết test trước: trước sửa 2 fail (câu #285 và "sudo succeeded (5402) while 5503 shows www-data"). `git diff --check` sạch. Ca "đăng nhập thành công (5715) sau nhiều lần thất bại 5760" là clean vì `_FAILURE` ("thất bại") bỏ qua cả mệnh đề trước bước này.
+- Giới hạn: heuristic theo khoảng cách ký tự. Id trích xa từ "thành công" hoặc sau mệnh đề lồng (ví dụ "thành công trên host X, user Y (5402)") có thể gắn sai nhóm; id ở dạng khác dạng 4–6 chữ số bị bỏ qua; câu không có từ thành công mà nói thành công bằng cách khác vẫn không bắt được; id nằm trong ngoặc không gộp với id ngoài ngoặc cạnh nó.
+- Next: lab noise + held-out dời sang thứ Ba 2026-12-01 (người làm bận 30/11); cùng buổi chạy lại #285 trên dashboard để xác nhận `contradiction_check` = clean; thu thêm câu thật từ các job sau để hiệu chỉnh nếu có dương giả/âm giả mới.
+- Trạng thái dừng 30/11 (Nguyên): máy bàn chưa pull `fcd79d7` (#37) — pull trước buổi lab. Trình tự thứ Ba: (1) pull + kiểm P0–P3 (Docker/remoted, đồng hồ, journald vẫn comment); (2) noise trước, held-out sau, ghi mốc giờ riêng từng phần, held-out không dùng để chỉnh prompt/YAML (#27); (3) chạy dashboard 7B trên cả hai cửa sổ.
+- Hướng 9B (`hf.co/HRB25/qwen35-9b-pentest-v5`): #285 diễn giải đúng ý hơn 7B (tự nêu B0 su www-data, SUID, persistence) nhưng mới 1 mẫu, MITRE suy đoán rộng, văn bản lặp, tự nâng severity; đo #34 schema 9B 4/12 so với 7B 12/12. Chưa đổi model mặc định. Đề xuất: sau khi chốt held-out, chạy 9B và 7B cùng cửa sổ, mỗi model ≥3 lần, so schema hợp lệ, nhánh B0/B2 được nêu, overclaim/contradiction, MITRE sai, latency; schema 9B phải đạt trước khi bàn thay 7B.
+
+## Manifest freeze trước held-out (#27/#32) (2026-12-02)
+
+- Đã xong: `scripts/freeze_manifest.py` (ghi và `--verify`), `tests/test_freeze_manifest.py` (13 test), `docs/manual-test.md` mục 13b, `eval/manifests/.gitkeep`, 1 mục CHANGELOG. Tái dùng `llm._prompt_sha256/_schema_sha256/build_soc_system_prompt`, `playbooks` version, `reader._indexer_json` (cùng credential/TLS như app) và `verify_test_lock.verify`. Hash file text chuẩn hóa CRLF thành LF.
+- Verification: `python -m pytest -q` đạt 828 pass, 3 skip; `git diff --check` sạch. Chạy thật trong sandbox (không Ollama/Indexer): ghi `unavailable` có lý do, `--verify` trả 0 rồi 1 khi sửa playbook (test). Không commit manifest thật.
+- Giới hạn: chưa chạy với Ollama/Indexer thật; không có `ollama`/`chromadb` thì `prompts` ghi `unavailable` (hằng số RAG đọc từ mã nguồn bằng regex). Trình duyệt chỉ ghi nếu truyền `--browser`. Scrub thay mọi chuỗi dạng IPv4 hợp lệ, kể cả số phiên bản 4 phần. Mapping Indexer chỉ ghi kiểu/định dạng trường `timestamp`, `@timestamp`.
+- Next: trên máy bàn sau khi merge #41 → #39 → #38 → #42, chạy script (Indexer và Ollama bật, `--model qwen2.5:7b`), kiểm không còn `unavailable`, commit manifest, rồi Dương bắt đầu held-out; chạy `--verify --check-services` sau khi xong.
 
 ## #34 — Nghiệm thu context và latency (2026-11-30)
 
@@ -57,7 +148,7 @@ Ngày cập nhật 2026-12-02
 - Verification: `python -m pytest -q` 793 passed, 3 skipped (nền 689/3); `git diff --check` sạch. Chưa chạy model hay Indexer thật.
 - Giới hạn: câu hỏi tín hiệu chỉ 100 ký tự đầu vào prompt (`MAX_SIGNAL_TEXT_CHARS`); regex mới chưa thử trên diff thật của lab (chỉ chuỗi tổng hợp); `LD_PRELOAD=` hợp lệ (jemalloc trong unit) và one-liner python health-check có socket+connect sẽ báo dương; `matched_sample` hòa số tín hiệu "yes" thì giữ mẫu đến trước (5402 `cat /etc/sudoers.d/x` và `/bin/bash` đều 1 "yes"); 554/553/503... không có tín hiệu nội dung nên không có biến thể.
 - `matched_sample` chọn mẫu của nhánh có nhiều tín hiệu "yes" nhất (hòa → mẫu đến trước). Regex `S_suspicious_diff_content` siêu tuyến tính với token lặp bệnh lý (~0,6 s ở 20k ký tự) nhưng diff bị cắt 2000 ký tự (~7 ms), chấp nhận được.
-- Next: chạy lại cửa sổ lab với `report_changes` bật để xác nhận dương/âm trên diff thật; cân nhắc nâng `MAX_SIGNAL_TEXT_CHARS`.
+- Next: theo dõi nhiễu 100130 khi provisioning hợp lệ; cân nhắc playbook cho 100130; kiểm lại sau khi khôi phục snapshot SIEM (file nằm trong volume `/var/ossec/etc`).
 
 ## Giả thuyết ưu tiên do code dựng (2026-11-28)
 
