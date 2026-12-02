@@ -10,7 +10,7 @@ Quyết định của Nguyên (01/12 16:18): **không** tạo nhánh tạm gộp
 2. Máy bàn: `git checkout main && git pull --ff-only`, restart `Star.py`.
 3. Task 2: chạy lại job cửa sổ 2026-12-01 12:47–13:52 (`qwen2.5:7b`, temperature 0, không gửi, tắt chuỗi tấn công) trên `main` đã merge; so với #289: số nhóm B2 (kỳ vọng giảm: 5402 không còn khớp `cat`/`visudo -c`), không có B0 (cửa sổ toàn benign), `priority_hypotheses`, `dropped_groups_for_budget`, severity/summary của model. Ghi vào §3 `docs/lab-run-2026-12-01-noise.md`.
 4. Sau đó freeze manifest (SHA code, hash playbook, prompt, digest model, config) trước khi Dương làm held-out (#27, #40).
-5. Còn mở: khóa SSH desktop không mật khẩu và nhóm `lxd` của `trnguyn`; issue #34 bị xóa (410) — Dương xác nhận.
+5. Còn mở: khóa SSH desktop không mật khẩu và nhóm `lxd` của `trnguyn`; issue #34 đã hoàn tất qua PR #37 và được Dương xóa sau khi xong (xác nhận 02/12); PR #39 là follow-up.
 
 ## Lab: gỡ NOPASSWD `99-claude-lab` (2026-12-01)
 

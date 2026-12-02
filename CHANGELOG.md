@@ -5,6 +5,7 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- HANDOFF: ghi rõ issue #34 đã hoàn tất qua PR #37 và được xóa sau khi xong; PR #39 là follow-up.
 - HANDOFF: ghi kế hoạch 02/12 (thứ tự merge #41 → #39 → #38 → #42, chạy lại cửa sổ noise 01/12 trên `main`, freeze manifest trước held-out); không dùng nhánh tạm.
 - Lab 2026-12-01: gỡ `/etc/sudoers.d/99-claude-lab` (NOPASSWD ALL) trên victim; sudo nay hỏi mật khẩu qua `%sudo`. Cập nhật ghi chú trong `docs/manual-test.md` và nhật ký lab 01/12. Agent 002 Windows xác nhận Active (Disconnected lúc P4 do VM chưa chạy). Ghi kết luận lỗ phát hiện xóa group (rule 100130, PR #42) vào backlog nhật ký.
 - Lab 2026-12-01 (development): `docs/lab-run-2026-12-01-noise.md` — 11 kịch bản benign N0–N10 với kỳ vọng ghi trước, kết quả Discover, job dashboard #286–#288 và bảng dương giả playbook (5402 `S_security_change`, 550 NOPASSWD hẹp, cron.d, passwd/shadow, 510 rootcheck diffutils) kèm backlog. Job #289 chạy lại cả cửa sổ trên bản sửa #34: partial (ước 15.757 / thực 13.652 token, bỏ 76/95 nhóm), đính chính T1485 là nhãn MITRE tĩnh của rule 553.
