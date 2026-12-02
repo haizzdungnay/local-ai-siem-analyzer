@@ -2,6 +2,14 @@
 
 Ngày cập nhật 2026-12-02
 
+## Merge vào main 02/12 — bước tiếp theo là freeze (2026-12-02)
+
+- Đã xong: theo quyết định của Nguyên (02/12 18:57, không chờ review), squash-merge lần lượt #41 → #39 → #38 → #42 → #43 → #44 sau #45 (Dương merge trước đó). Mỗi PR được cập nhật theo `main` mới nhất, chạy lại toàn bộ test trước khi merge; conflict `CHANGELOG.md`/`HANDOFF.md` giữ cả hai bên; `docs/manual-test.md` mục 7–8 giải tay (giữ ghi chú `--window` của #45 và tên estimator `utf8_digit_hex_v2` của #39).
+- Verification: clone sạch `main` `db6f01e`: `python -m pytest -q` **952 passed, 3 skipped**; không còn conflict marker; `git diff --check fcd79d7..HEAD` sạch.
+- Giới hạn: Dương chưa review #38/#39/#41–#44 trước khi merge. Nếu lỗi thì revert từng squash commit (mỗi PR là một commit trên `main`).
+- Mục "Kế hoạch 02/12" bên dưới: bước 1 (merge) đã xong.
+- Next: (1) Dương review lại trên `main`; (2) máy bàn `git checkout main && git pull --ff-only`, restart `Star.py`; (3) chạy lại cửa sổ noise 01/12 12:47–13:52 (`qwen2.5:7b`) so với #289; (4) `python scripts/freeze_manifest.py --purpose freeze-before-heldout --operator <tên>`, kiểm `prompts`/`indexer` không `unavailable`, commit manifest; (5) Dương làm held-out (#27, #40).
+
 ## Nghiệm thu R0 (#32): bảng bằng chứng (2026-12-02)
 
 - Đã xong: `docs/acceptance-r0-20261202.md` (nhánh `claude/acceptance-r0-20261202`, base `fcd79d7`): 25 item Đ/A/B/C/Z. **PASS 0, PARTIAL 19, FAIL 0, BLOCKED 3 (B8, B9, Z2: cần reviewer SOC có tên), TODO-LIVE 2 (B1, B7), OUTDATED 1 (C4)**. Có mục kiểm live đề xuất V1–V8 cho 02/12 và text cập nhật #32/#15/#23 (chưa đăng).
@@ -13,7 +21,6 @@ Ngày cập nhật 2026-12-02
 - V2 live 2026-12-02: `test_rag_benchmark` 6 passed (513,96 s, opt-in đúng cú pháp cmd), `test_model_provenance_confound` bản sửa tag 7 passed → B7 PASS; đếm mới PASS 2, PARTIAL 18, TODO-LIVE 1. Confound `notmythos-8b` = 3.2B vẫn ghi là phát hiện mở.
 - V3 live 2026-12-02 ~10:55: `playbook_ab_smoke.py` 4 alert × A/B/C với `qwen2.5:7b` — nhánh C luôn theo code, chưa xác minh; model bỏ sót 3/9 tín hiệu (luôn theo hướng hạ mức); playbook qua RAG kéo severity xuống low 3/4 ca. B1 → PARTIAL (export thiếu provenance). Đếm: PASS 2, PARTIAL 19, BLOCKED 3, TODO-LIVE 0, OUTDATED 1.
 - Benchmark RAG legacy chạy lại 2026-12-02 (`eval/rag-benchmark-20261202.json`): production 6.251 doc Hit@1 93,9%, Recall@3 75,3%, MRR 0,9697 trước bộ lọc; ở ngưỡng production 1.0 không đoạn semantic nào qua (0%) → RAG production thực chất là tra chính xác theo rule.id. Không trích số này như chất lượng RAG production; hiệu chỉnh ngưỡng thuộc #13.
-Ngày cập nhật 2026-12-01
 
 ## Rule 100130: phát hiện xóa group (lỗ ruleset stock) (2026-12-01)
 
@@ -65,8 +72,6 @@ Quyết định của Nguyên (01/12 16:18): **không** tạo nhánh tạm gộp
 - Verification: `python -m pytest -q` 895 pass, 3 skip; `git diff --check` sạch. `test_priority_hypotheses.py` thêm 2 ca: 550 diff `NOPASSWD: ALL` → mục `priority_hypotheses` B0_full_sudo_grant (high) kèm matched_sample và hiển thị trong báo cáo Gmail/Telegram; diff hẹp thì không có mục. Hostname trong fixture đã đổi thành `lab-victim`.
 - Giới hạn: dữ liệu development (lab noise 01/12), không phải held-out. 510 diffutils và 550 B3 dpkg chưa làm vì invariant #12 cấm regex chọn nhánh low; cần query kiểm chứng kiểu `dpkg --verify` thuộc #14. `sudo -i` → `/bin/bash` vẫn B2 qua `S_root_shell`. Lệnh ghi qua `sh -c '...'` chỉ được xét theo chương trình `sh` nên vẫn khớp nếu chứa đường dẫn nhạy cảm. `ls`/`stat` trên `/etc/shadow` vẫn bị cờ (coi là đọc credential). `visudo -f X -c` (c ở sau) cũng được coi là kiểm. Bằng chứng: docs/lab-run-2026-12-01-noise.md (ở repo-ctx, chưa copy vào repo này).
 - Next: chạy lại dashboard trên cửa sổ 2026-12-01 12:47–13:52, so số nhóm B2; Nguyên review YAML; sau đó freeze manifest trước held-out #40/#27.
-
-Ngày cập nhật 2026-12-02
 
 ## Ảnh minh họa phản hồi AI (2026-12-02)
 
