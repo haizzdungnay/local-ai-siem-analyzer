@@ -2,6 +2,41 @@
 
 Ngày cập nhật 2026-12-01
 
+## Kế hoạch 02/12 — việc còn lại sau phiên 01/12
+
+Quyết định của Nguyên (01/12 16:18): **không** tạo nhánh tạm gộp #39 + #41 để kiểm; làm chính thức vào ngày 02/12.
+
+1. Merge theo thứ tự: #41 (playbook 5402/550, Nguyên đã duyệt nội dung) → #39 (estimator + lỗi 400, chờ Dương review theo #40) → #38 (`contradiction_check`) → #42 (rule 100130, đã deploy lab). PR merge sau sẽ conflict ở `CHANGELOG.md`/`HANDOFF.md` (cùng thêm mục đầu) — giữ cả hai mục.
+2. Máy bàn: `git checkout main && git pull --ff-only`, restart `Star.py`.
+3. Task 2: chạy lại job cửa sổ 2026-12-01 12:47–13:52 (`qwen2.5:7b`, temperature 0, không gửi, tắt chuỗi tấn công) trên `main` đã merge; so với #289: số nhóm B2 (kỳ vọng giảm: 5402 không còn khớp `cat`/`visudo -c`), không có B0 (cửa sổ toàn benign), `priority_hypotheses`, `dropped_groups_for_budget`, severity/summary của model. Ghi vào §3 `docs/lab-run-2026-12-01-noise.md`.
+4. Sau đó freeze manifest (SHA code, hash playbook, prompt, digest model, config) trước khi Dương làm held-out (#27, #40).
+5. Còn mở: khóa SSH desktop không mật khẩu và nhóm `lxd` của `trnguyn`; issue #34 đã hoàn tất qua PR #37 và được Dương xóa sau khi xong (xác nhận 02/12); PR #39 là follow-up.
+
+## Lab: gỡ NOPASSWD `99-claude-lab` (2026-12-01)
+
+- Đã xong: xóa `/etc/sudoers.d/99-claude-lab` trên victim lúc 14:52:01 (553 + 5402 `rm`); `sudo -k; sudo -v` hỏi mật khẩu và thành công qua `%sudo`. Đồng bộ `docs/manual-test.md` (§2 ghi chú lab) và §2 của `docs/lab-run-2026-12-01-noise.md`.
+- Verification: Discover 14:49–14:55 (11 alert); 5503 `pam_unix(sudo:auth)` cho lần gõ sai đầu tiên. Không có 5402 `/bin/bash` → shell root dự phòng không được mở trong lúc thay đổi.
+- Giới hạn: `trnguyn` còn thuộc nhóm `lxd` (leo thang root không qua sudo, không sinh 5402) — chưa quyết gỡ hay giữ làm điểm yếu có chủ đích; nếu dùng làm kịch bản held-out thì để Dương soạn. Lab trước 01/12 vẫn là điều kiện NOPASSWD.
+- Agent 002 Windows: Active (kết nối lúc 15:01, VM chưa chạy lúc P4); lỗi `EvtFormatMessage (15027)` kênh Application → thiếu mô tả event.
+- Câu hỏi 5903 đã trả lời: xóa group không có rule stock → rule 100130 (PR #42) đã deploy lab.
+- Next: chạy lại dashboard với YAML PR #41.
+
+## Lab noise/benign 01/12 — development (2026-12-01)
+
+- Đã xong: `docs/lab-run-2026-12-01-noise.md` (P0 12:47:17, kết thúc ~13:51:30; N0–N10 benign, kỳ vọng ghi trước). Nhãn **development**: kịch bản do người viết regex soạn nên không phải held-out/benign độc lập theo #27; held-out giao Dương soạn và gán nhãn sau khi freeze manifest.
+- Kết quả chính: nền 10' sạch (đối chứng dương 5402 12:38); reinstall gói `passwd` sinh ~55 alert FIM trong 1,4 s, chỉ inode đổi, regex SUID không dương giả; 5402 có 10 lệnh sudo benign trong N3–N4 thì 8 lên B2 (`S_security_change` khớp cả `cat`/`visudo -c`); 550 NOPASSWD lệnh hẹp cùng B2 như `NOPASSWD: ALL` (25/11 #9); visudo để lại `.tmp` 554/550/553 trong sudoers.d kể cả khi hủy; FIM realtime báo trước log auth ~1,7 s; 510 rootcheck `/bin/diff` sau restart agent; đăng nhập DVWA mặc định không sinh alert.
+- Dashboard (Claude thao tác trình duyệt): #286 (cả buổi) và #287 fail HTTP 400 → nguyên nhân và bản sửa ở mục #34 bên dưới; #288 (N7–N10, benign) `qwen2.5:7b` ra medium/75, đếm trùng 5503+5760 thành "5 lần thất bại", gán T1485 cho bước dọn dẹp; overclaim/contradiction clean.
+- Job #289 (cả cửa sổ, nhánh `e96bad4`): partial, ước 15.757 vs thực 13.652 token, bỏ 76/95 nhóm (33/174 alert); 550 B2 ×7 + 5402 B2; LLM medium/75, summary chừng mực ("không có bằng chứng rõ ràng về xâm nhập"); pre-flight bỏ 2902/2904 (ngữ cảnh dpkg) nhưng giữ FIM. T1485/T1070.004 là nhãn tĩnh của rule 553, không phải model tự suy.
+- Giới hạn: lab chạy một lần; 002 Windows Disconnected (ngoài phạm vi, chưa rõ nguyên nhân); nhánh dashboard cho cả cửa sổ chưa có (chờ chạy lại sau bản sửa #34); câu hỏi `userdel` có 5903 cho group còn mở; Kali NTP lệch trước 12:46 (đã sửa).
+- Next: Dương review PR #38/#39 và soạn held-out (#27); #34: giữ nhóm ngữ cảnh benign khi cắt, bỏ hash khỏi mẫu FIM; backlog §4 (5402 đọc/ghi, 550 quyền toàn phần, B3 dpkg, 510 diffutils, legend 5503/5760, điểm mù DVWA).
+
+## #34 — Ước lượng token v2 và lỗi Ollama 400 (2026-12-01)
+
+- Đã xong: `ai_module/context_budget.py` thêm `estimate_tokens` (estimator `utf8_digit_hex_v2`: ký tự trong chuỗi hex ≥16 và mọi chữ số = 1 token, byte còn lại làm tròn lên /3), áp cho message và schema; khóa đầu ra của `plan_context` giữ nguyên. `ai_module/llm.py::_ollama_window_chat` map HTTP 400 có `error` dạng chuỗi chứa "longer than the context length" (không phân biệt hoa thường) sang `{"done_reason": "context_length"}`, cùng đường với `exceed_context_size_error`. Đường xuôi dòng sẵn có: `check_usage` → `input_over_budget`, fallback `context_budget_exceeded`, worker đặt job `partial`; không cần sửa. Không thêm retry. Nếu cần: thử lại một lần với `fit_prompt` thu nhỏ khi gặp `context_length` (chưa làm). `docs/manual-test.md` đổi một cụm mô tả ước lượng. Bối cảnh: job #286 (174 alert/95 nhóm) và #287 (100/34) fail HTTP 400 trên Ollama 0.40.19, qwen2.5:7b, num_ctx 16384; #288 (24/12) thành công (ước 8382, thực 8269).
+- Số đo qwen2.5:7b (prompt_eval_count): mẫu FIM 12.700 byte = 8089 token (v1 cho 4234, v2 cho 8620); mẫu sudo/PAM 3.660 byte = 1289 token (v2 cho 1380).
+- Verification: pytest trước 815 pass, 3 skip; sau 827 pass, 3 skip (12 ca mới). Trước sửa 7 ca fail: 2 ca ước lượng (mẫu FIM, sudo/PAM), tên estimator, 2 ca 400 chuỗi map `context_length`, audit `input_over_budget`, job `failed` thay vì `partial` (`RuntimeError: Ollama window request failed (HTTP 400)`). `git diff --check` sạch. Mock, chưa có Ollama thật.
+- Giới hạn: hiệu chỉnh trên 2 mẫu, một model/tokenizer (Qwen2); provider cloud dùng chung estimator nên chỉ mang tính bảo thủ cho văn bản nhiều chữ số; ước lượng cao hơn có thể làm pre-flight bỏ thêm nhóm/chunk. Cần đo lại với cửa sổ thật. `eval/window-context-20261130.*` ghi estimator cũ, giữ nguyên.
+- Next: pull trên máy bàn, restart `Star.py`, chạy lại cửa sổ 2026-12-01 12:47–13:52 với qwen2.5:7b, so `prompt_eval_count` với `estimated_prompt_count`. Refs #34.
 ## Playbook: giảm dương giả 5402/550 theo lab noise 01/12 (development) (2026-12-01)
 
 - Đã xong: `ai_module/rag_data/playbooks.yaml`. 5402 `S_security_change` bỏ qua lệnh chỉ đọc/kiểm (`cat less more head tail grep egrep fgrep ls stat file diff cmp sha256sum sha1sum md5sum wc getent id test true`, `visudo` có tùy chọn chứa `c` hoặc `--check`); vẫn khớp `visudo -f`, `install/cp/rm/tee/sed -i`/editor trên sudoers, SUID, curl/wget; đọc `/etc/shadow`, `/etc/gshadow` (và `getent shadow`) vẫn khớp trong cùng tín hiệu. Thêm `userdel groupadd groupdel groupmod gpasswd chpasswd chage newusers` và `passwd <đối số>`; `passwd` trơn (đổi mật khẩu của chính mình) cố ý không khớp. `S_root_shell` giữ nguyên. 550 thêm `S_full_sudo_grant` (chỉ dòng `>` của `syscheck.diff`, dạng luật sudoers có `user host =`; không runas được coi là root nên `user ALL=ALL` cũng khớp). Quyết định của Nguyên 2026-12-01: danh sách lệnh có mục `ALL` đứng riêng là cấp toàn quyền bất kể mục khác (danh sách phủ định dễ bị vượt qua bằng `sudo bash`, `vi :!sh`), nên `ALL, !/bin/su`, `/usr/bin/id, ALL` đều khớp với runas `(ALL)`/`(ALL:ALL)`/`(root)`/không runas hoặc runas bất kỳ kèm NOPASSWD; `ALLOWED`, lệnh hẹp, `<`, `#`, `Defaults`, `*_Alias` không khớp. Thêm nhánh `B0_full_sudo_grant` (high, `select_if: any [S_full_sudo_grant]`, đặt trước B1). Diff 25/11 `lab_nouser ALL=(ALL) NOPASSWD: ALL` → B0; diff hẹp 01/12 (`NOPASSWD: ... restart apache2, ... reload apache2`) → B2. Schema YAML không thêm trường.
