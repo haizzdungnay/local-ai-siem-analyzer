@@ -5,6 +5,7 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Rule 100130 phát hiện xóa group (2026-12-01): thêm `infra/wazuh/rules/group_deletion_rules.xml` (level 5, T1531, `program_name` `groupdel|userdel`, match pcre2 dòng tổng kết `group '<name>' removed` và dòng `removed group '<name>' owned by '<user>'`, bỏ qua `removed from /etc/group|gshadow` và `removed shadow group`) để lấp lỗ ruleset stock quan sát trong lab 2026-12-01; test tĩnh `tests/test_wazuh_group_deletion_rules.py` (5); `docs/manual-test.md` mục 2.6 hướng dẫn deploy, logtest, restart. Đã đạt wazuh-logtest 4.9.0 ngày 2026-12-01, đã deploy lên manager lab và kiểm end-to-end (1 alert cho `groupdel lab-grp-test2`).
 - `contradiction_check` (2026-11-30): sửa dương giả job #285. Khi mệnh đề trích cả rule thành công và thất bại, `find_contradictions` chỉ cắm cờ nếu nhóm rule id gần nhất (theo ký tự; cùng ngoặc hoặc dãy id liền nhau; hòa lấy nhóm sau) của từ "thành công" không bị phủ định chứa rule thất bại; mệnh đề không trích rule thành công nào giữ hành vi cũ, 40112 và id lạ không tính là thành công. Test mới `tests/test_contradiction_nearest.py` (11).
 - HANDOFF: ghi rõ issue #34 đã hoàn tất qua PR #37 và được xóa sau khi xong; PR #39 là follow-up.
 - HANDOFF: ghi kế hoạch 02/12 (thứ tự merge #41 → #39 → #38 → #42, chạy lại cửa sổ noise 01/12 trên `main`, freeze manifest trước held-out); không dùng nhánh tạm.
