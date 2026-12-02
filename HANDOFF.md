@@ -5,9 +5,10 @@ Ngày cập nhật 2026-12-02
 ## Nghiệm thu R0 (#32): bảng bằng chứng (2026-12-02)
 
 - Đã xong: `docs/acceptance-r0-20261202.md` (nhánh `claude/acceptance-r0-20261202`, base `fcd79d7`): 25 item Đ/A/B/C/Z. **PASS 0, PARTIAL 19, FAIL 0, BLOCKED 3 (B8, B9, Z2: cần reviewer SOC có tên), TODO-LIVE 2 (B1, B7), OUTDATED 1 (C4)**. Có mục kiểm live đề xuất V1–V8 cho 02/12 và text cập nhật #32/#15/#23 (chưa đăng).
-- Verification: `python -B -m pytest tests -q -p no:cacheprovider -rs` 815 passed, 3 skipped (chromadb, Ollama cổng mặc định, benchmark opt-in); đó là TEST, không phải bằng chứng live. `git diff --check` chạy sau khi ghi. Không đổi code.
+- Verification: `python -B -m pytest tests -q -p no:cacheprovider -rs` 820 passed, 3 skipped (sau sửa so khớp tag model: +5 unit test; trước đó 815) (chromadb, Ollama cổng mặc định, benchmark opt-in); đó là TEST, không phải bằng chứng live. `git diff --check` chạy sau khi ghi. Không đổi code.
 - Giới hạn: bằng chứng 01/12 (#286–#289, lab noise) chỉ nằm trên nhánh PR #39; PR #38/#41/#42 chưa merge. Dữ liệu development, không có held-out. Sysmon chưa xác nhận. #286/#287 failed HTTP 400 trên `fcd79d7`, sửa ở PR #39.
 - Next: merge #41, #39, #38, #42 theo thứ tự; chạy V1 và V2 trước (manifest + job 12:47–13:52, hai test skip), sau đó V3–V6; tìm reviewer SOC; sửa `HANDOFF.md:441` khi cập nhật trạng thái playbook window.
+- B7 live 2026-12-02 10:32 (máy bàn, cmd.exe): 6 passed, 2 skipped. `test_model_provenance_confound` skip do lỗi so khớp tag `:latest` (đã sửa trong nhánh này, thêm 5 unit test; chưa chạy lại live); `test_rag_benchmark` skip vì `set VAR=1 && …` lưu "1 " (dấu cách cuối), chạy lại với `set "SIEM_RUN_LIVE_RAG_BENCHMARK=1"`. B7 giữ TODO-LIVE. Lưu ý: 01/12 `/api/models` báo `notmythos-8b:latest` có 3.2B dù tên 8B; FAIL live của test này là finding.
 
 ## #34 — Nghiệm thu context và latency (2026-11-30)
 
