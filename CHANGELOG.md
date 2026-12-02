@@ -5,6 +5,7 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Playbook giảm dương giả theo lab noise 2026-12-01 (development): 5402 `S_security_change` không khớp lệnh chỉ đọc/kiểm cú pháp (`cat`, `grep`, `true`, `visudo -cf`...) nhưng vẫn khớp ghi/sửa sudoers, đọc `/etc/shadow`/`gshadow` và thêm quản lý tài khoản (`userdel`, `groupadd/del/mod`, `gpasswd`, `chpasswd`, `chage`, `newusers`, `passwd <user>`); 550 thêm `S_full_sudo_grant` và nhánh `B0_full_sudo_grant` (high, draft) cho dòng sudoers cấp toàn quyền (danh sách lệnh có mục `ALL` đứng riêng là toàn quyền kể cả kèm `!lệnh`, quyết định Nguyên 2026-12-01), NOPASSWD hẹp giữ B2. Thêm `tests/test_lab_20261201_noise_playbooks.py`; thêm 2 ca `priority_hypotheses` cho B0; sửa 5 test cũ có kỳ vọng `NOPASSWD: ALL` → B2 hoặc `cat` khớp S_security_change.
 - README đưa ảnh phản hồi AI lên đầu trang và thêm ảnh dấu vết SOC của cùng một ví dụ giả lập.
 
 - Sắp xếp lại README cho GitHub, thêm ảnh dashboard từ dữ liệu minh họa, sơ đồ Mermaid và hướng dẫn chạy demo với alert mẫu.
