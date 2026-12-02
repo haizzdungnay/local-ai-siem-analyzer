@@ -11,6 +11,28 @@ Ngày cập nhật 2026-12-01
 - Giới hạn: dữ liệu development (lab noise 01/12), không phải held-out. 510 diffutils và 550 B3 dpkg chưa làm vì invariant #12 cấm regex chọn nhánh low; cần query kiểm chứng kiểu `dpkg --verify` thuộc #14. `sudo -i` → `/bin/bash` vẫn B2 qua `S_root_shell`. Lệnh ghi qua `sh -c '...'` chỉ được xét theo chương trình `sh` nên vẫn khớp nếu chứa đường dẫn nhạy cảm. `ls`/`stat` trên `/etc/shadow` vẫn bị cờ (coi là đọc credential). `visudo -f X -c` (c ở sau) cũng được coi là kiểm. Bằng chứng: docs/lab-run-2026-12-01-noise.md (ở repo-ctx, chưa copy vào repo này).
 - Next: chạy lại dashboard trên cửa sổ 2026-12-01 12:47–13:52, so số nhóm B2; Nguyên review YAML; sau đó freeze manifest trước held-out #40/#27.
 
+Ngày cập nhật 2026-12-02
+
+## Ảnh minh họa phản hồi AI (2026-12-02)
+
+- `README.md` hiển thị ảnh `docs/images/ai-response-preview.webp` ở đầu trang. Ảnh timeline và `docs/images/soc-trace-preview.webp` nằm trong mục Dashboard AI local.
+- Bản xem trước ở 1100 px và 393 px hiển thị 3 ảnh, sơ đồ Mermaid, badge CI, 34 liên kết nội bộ và 5 liên kết mục lục. Bộ kiểm giao diện đạt 26 test. Secret scan và kiểm tra whitespace đạt.
+- Hai ảnh mới chụp từ giao diện dashboard dùng dữ liệu giả lập. Khi xuất bản, đối chiếu ảnh trên trang README của GitHub và kiểm tra CI theo commit.
+
+## Tinh chỉnh README (2026-12-02)
+
+- `README.md` có mục lục nhanh, hướng dẫn riêng cho demo và lab, sơ đồ Mermaid và ảnh dashboard tại `docs/images/dashboard-preview.webp`. Ảnh chụp giao diện bằng dữ liệu giả lập.
+- Xác minh 30 liên kết trong repo, 5 liên kết mục lục, CI badge và sơ đồ. Bản xem trước cục bộ hiển thị ở 1100 px sáng và 393 px tối. Smoke CLI phân tích 10 alert mẫu với mock RAG/Ollama. Bộ kiểm giao diện và khoảng thời gian đạt 29 test.
+- Phạm vi xác minh gồm Markdown và fixture cục bộ. Bước tiếp theo sau khi xuất bản là mở README trên GitHub để đối chiếu bản render.
+
+## #34 harness: --window cho cửa sổ còn lưu (2026-12-02)
+
+- Đã xong: `eval/window_context_eval.py` thêm `--window NAME=START/END` (lặp lại; thay toàn bộ `WINDOWS` cho lượt chạy). Cửa sổ chọn dùng cho cả dựng corpus (`lab_groups`) và vòng latency BASELINE. Evidence thêm `windows` và `windows_source` (`default`|`cli`). Không có `--window` thì hành vi như cũ. CASE_IDS, PARAMETERS, model không đổi. Ghi chú trong `docs/manual-test.md` mục 7; `eval/window-context-20261130.md` giữ nguyên làm artifact lịch sử.
+- Lý do: cửa sổ mặc định 2026-08-10/11 và 2026-10-13 đã hết thời hạn lưu của Indexer lab nên lượt chạy dừng ở "configured Indexer window has no retained alerts".
+- Verification cục bộ: 827 pass, 2 skip (Ollama mặc định và benchmark RAG live). 11 test riêng kiểm mặc định, tên và khoảng thời gian, `windows_source` và xung đột với chế độ cloud. Mock CLI xác nhận cửa sổ mới dùng cho corpus và các job, cùng đầu ra LF cho lab/cloud. Diff từ base PR, secret scan và kiểm cú pháp Python/JavaScript đạt.
+- Đã chạy benchmark development trên RTX 5070 Ti với Ollama 0.40.19 và estimator v2 của nhánh PR #39. JSON ghi ba cửa sổ đã dùng. 9B đạt schema 1/12 trên đường cửa sổ, 11 lượt chạm trần 768 token. 7B đạt schema 12/12 và đúng severity 4/12, đánh thấp 7 lượt và đánh cao 1 lượt. Smoke `analyze_alert` đạt JSON hợp lệ 36/36 ở 7B và 30/36 ở 9B. Giữ 7B làm baseline. [Báo cáo 02/12](eval/window-context-20261202.md)
+- PR #45 rớt bước `git diff --check` trên Ubuntu/Python 3.11 do artifact JSON dùng CRLF. Đã chuẩn hóa LF mà giữ nguyên dữ liệu, buộc harness ghi LF ở cả hai chế độ và thu hẹp diff runbook còn một dòng nội dung.
+- Số đo trên GPU 4 GB và 16 GB dùng estimator và cửa sổ lab khác nhau. Kết quả chỉ dùng cho development. Nghiệm thu #32 và held-out #27 tiếp tục theo phạm vi riêng.
 
 ## #34 — Nghiệm thu context và latency (2026-11-30)
 

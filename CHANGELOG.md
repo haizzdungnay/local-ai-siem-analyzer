@@ -6,6 +6,12 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ## [Unreleased]
 
 - Playbook giảm dương giả theo lab noise 2026-12-01 (development): 5402 `S_security_change` không khớp lệnh chỉ đọc/kiểm cú pháp (`cat`, `grep`, `true`, `visudo -cf`...) nhưng vẫn khớp ghi/sửa sudoers, đọc `/etc/shadow`/`gshadow` và thêm quản lý tài khoản (`userdel`, `groupadd/del/mod`, `gpasswd`, `chpasswd`, `chage`, `newusers`, `passwd <user>`); 550 thêm `S_full_sudo_grant` và nhánh `B0_full_sudo_grant` (high, draft) cho dòng sudoers cấp toàn quyền (danh sách lệnh có mục `ALL` đứng riêng là toàn quyền kể cả kèm `!lệnh`, quyết định Nguyên 2026-12-01), NOPASSWD hẹp giữ B2. Thêm `tests/test_lab_20261201_noise_playbooks.py`; thêm 2 ca `priority_hypotheses` cho B0; sửa 5 test cũ có kỳ vọng `NOPASSWD: ALL` → B2 hoặc `cat` khớp S_security_change.
+- README đưa ảnh phản hồi AI lên đầu trang và thêm ảnh dấu vết SOC của cùng một ví dụ giả lập.
+
+- Sắp xếp lại README cho GitHub, thêm ảnh dashboard từ dữ liệu minh họa, sơ đồ Mermaid và hướng dẫn chạy demo với alert mẫu.
+
+- Thêm `eval/window-context-20261202.{json,md}` cho phép so sánh 7B/9B trên GPU 16 GB. 9B đạt schema 1/12 trên đường cửa sổ khi giới hạn output ở 768 token. Chuẩn hóa artifact và đầu ra harness về LF để qua kiểm whitespace trên Linux.
+- #34 harness (2026-12-02): `eval/window_context_eval.py` thêm `--window NAME=START/END` (lặp lại, ISO-8601 UTC) để thay cửa sổ mặc định đã hết thời hạn lưu; kiểm tên duy nhất, START<END, không dùng chung canary cloud; evidence ghi `windows` và `windows_source`. Mặc định không đổi. Test mới `tests/test_window_context_eval_windows.py`.
 - #34 (2026-11-30): Thêm số đo theo chặng và kiểm ngân sách prompt cho job phân tích cửa sổ Ollama. JSON v1/v2 có `metrics.window_analysis`. Config mẫu chỉ cho chọn 3B và 7B trong khi chờ đối chứng 9B.
 - #34 sau review độc lập: Pre-flight chặn cả lượt chat chính và `attack_chain`. Export v1/v2 lấy analysis, cảnh báo, audit, coverage và metrics từ cửa sổ chính. `length` và số đếm thiếu, sai kiểu hoặc vượt giới hạn tạo `partial`. Chênh lệch UTF-8 chỉ cảnh báo. Giữ cảnh báo lỗi RAG khi pre-flight chặn và giữ kết quả chính khi nhánh phụ rỗng.
 - #34 nghiệm thu: Giảm nhóm và chunk theo ngân sách trước khi gửi, dùng trần model/HW và guard Ollama để chặn tự cắt context. Bổ sung số đo cho job rỗng/lỗi, cảnh báo latency và hợp đồng cloud opt-in. Lưu 12 lượt lab, 24 lượt đối chứng, canary local/cloud tại `eval/window-context-20261130.md`. 9B Pentest dành cho đánh giá riêng sau khi fallback 8/12, so với 0/12 của 7B.
