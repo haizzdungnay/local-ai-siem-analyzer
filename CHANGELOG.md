@@ -5,6 +5,7 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- `contradiction_check` (2026-11-30): sửa dương giả job #285. Khi mệnh đề trích cả rule thành công và thất bại, `find_contradictions` chỉ cắm cờ nếu nhóm rule id gần nhất (theo ký tự; cùng ngoặc hoặc dãy id liền nhau; hòa lấy nhóm sau) của từ "thành công" không bị phủ định chứa rule thất bại; mệnh đề không trích rule thành công nào giữ hành vi cũ, 40112 và id lạ không tính là thành công. Test mới `tests/test_contradiction_nearest.py` (11).
 - HANDOFF: ghi rõ issue #34 đã hoàn tất qua PR #37 và được xóa sau khi xong; PR #39 là follow-up.
 - HANDOFF: ghi kế hoạch 02/12 (thứ tự merge #41 → #39 → #38 → #42, chạy lại cửa sổ noise 01/12 trên `main`, freeze manifest trước held-out); không dùng nhánh tạm.
 - Lab 2026-12-01: gỡ `/etc/sudoers.d/99-claude-lab` (NOPASSWD ALL) trên victim; sudo nay hỏi mật khẩu qua `%sudo`. Cập nhật ghi chú trong `docs/manual-test.md` và nhật ký lab 01/12. Agent 002 Windows xác nhận Active (Disconnected lúc P4 do VM chưa chạy). Ghi kết luận lỗ phát hiện xóa group (rule 100130, PR #42) vào backlog nhật ký.
