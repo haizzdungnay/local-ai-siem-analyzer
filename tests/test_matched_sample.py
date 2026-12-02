@@ -48,18 +48,19 @@ def test_5402_matched_sample_points_to_the_one_bash_sample():
 
 
 def test_matched_sample_tie_on_yes_count_keeps_the_earliest():
-    # `cat /etc/sudoers.d/x` (S_security_change) và `/bin/bash` (S_root_shell) đều 1 tín hiệu "yes",
+    # (2026-12-01: `cat` chỉ đọc không còn khớp S_security_change nên dùng `cp` ghi vào sudoers.d)
+    # `cp /tmp/x /etc/sudoers.d/x` (S_security_change) và `/bin/bash` (S_root_shell) đều 1 tín hiệu "yes",
     # cùng nhánh B2: hòa thì giữ mẫu đến trước (mẫu 0).
-    finding = _findings(_sudo_aggregate(other="/usr/bin/cat /etc/sudoers.d/x"))[0]
+    finding = _findings(_sudo_aggregate(other="/usr/bin/cp /tmp/x /etc/sudoers.d/x"))[0]
     assert finding["samples_matched"] == 20
     assert finding["matched_sample"] == {"timestamp": "2026-11-28T10:00:00.000+0700",
-                                         "command": "/usr/bin/cat (1 args)"}
+                                         "command": "/usr/bin/cp (2 args)"}
 
 
 def test_matched_sample_prefers_sample_with_most_yes_signals():
     # `/bin/bash /etc/shadow` khớp cả S_root_shell và S_security_change (2 "yes") nên thắng mẫu đến trước.
     finding = _findings(_sudo_aggregate(special_command="/bin/bash /etc/shadow",
-                                        other="/usr/bin/cat /etc/sudoers.d/x"))[0]
+                                        other="/usr/bin/cp /tmp/x /etc/sudoers.d/x"))[0]
     assert finding["matched_sample"] == {"timestamp": "2026-11-28T10:07:00.000+0700",
                                          "command": "/bin/bash (1 args)"}
 
