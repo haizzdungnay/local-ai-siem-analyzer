@@ -10,6 +10,7 @@ Ngày cập nhật 2026-12-02
 - Next: merge #41, #39, #38, #42 theo thứ tự; chạy V1 và V2 trước (manifest + job 12:47–13:52, hai test skip), sau đó V3–V6; tìm reviewer SOC; sửa `HANDOFF.md:441` khi cập nhật trạng thái playbook window.
 - B7 live 2026-12-02 10:32 (máy bàn, cmd.exe): 6 passed, 2 skipped. `test_model_provenance_confound` skip do lỗi so khớp tag `:latest` (đã sửa trong nhánh này, thêm 5 unit test; chưa chạy lại live); `test_rag_benchmark` skip vì `set VAR=1 && …` lưu "1 " (dấu cách cuối), chạy lại với `set "SIEM_RUN_LIVE_RAG_BENCHMARK=1"`. B7 giữ TODO-LIVE. Lưu ý: 01/12 `/api/models` báo `notmythos-8b:latest` có 3.2B dù tên 8B; FAIL live của test này là finding.
 - V4 live 2026-12-02 10:44: active-ips trên pane trình duyệt đạt 4 trạng thái (có dữ liệu 24 h = 1 IP/5 alert khớp API; rỗng 5'; lỗi 502 giả lập phía trình duyệt hiện "Lỗi tải danh sách IP"; retry) → C1 PASS (UI); đếm mới PASS 1, PARTIAL 18. Lỗi nguồn thật vẫn thuộc V5.
+- V2 live 2026-12-02: `test_rag_benchmark` 6 passed (513,96 s, opt-in đúng cú pháp cmd), `test_model_provenance_confound` bản sửa tag 7 passed → B7 PASS; đếm mới PASS 2, PARTIAL 18, TODO-LIVE 1. Confound `notmythos-8b` = 3.2B vẫn ghi là phát hiện mở.
 
 ## #34 — Nghiệm thu context và latency (2026-11-30)
 
