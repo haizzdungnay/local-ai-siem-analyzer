@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Sắp xếp lại README cho GitHub, thêm ảnh dashboard từ dữ liệu minh họa, sơ đồ Mermaid và hướng dẫn chạy demo với alert mẫu.
+
 - Thêm `eval/window-context-20261202.{json,md}` cho phép so sánh 7B/9B trên GPU 16 GB. 9B đạt schema 1/12 trên đường cửa sổ khi giới hạn output ở 768 token. Chuẩn hóa artifact và đầu ra harness về LF để qua kiểm whitespace trên Linux.
 - #34 harness (2026-12-02): `eval/window_context_eval.py` thêm `--window NAME=START/END` (lặp lại, ISO-8601 UTC) để thay cửa sổ mặc định đã hết thời hạn lưu; kiểm tên duy nhất, START<END, không dùng chung canary cloud; evidence ghi `windows` và `windows_source`. Mặc định không đổi. Test mới `tests/test_window_context_eval_windows.py`.
 - #34 (2026-11-30): Thêm số đo theo chặng và kiểm ngân sách prompt cho job phân tích cửa sổ Ollama. JSON v1/v2 có `metrics.window_analysis`. Config mẫu chỉ cho chọn 3B và 7B trong khi chờ đối chứng 9B.

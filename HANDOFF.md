@@ -2,6 +2,12 @@
 
 Ngày cập nhật 2026-12-02
 
+## Tinh chỉnh README (2026-12-02)
+
+- `README.md` có mục lục nhanh, hướng dẫn riêng cho demo và lab, sơ đồ Mermaid và ảnh dashboard tại `docs/images/dashboard-preview.webp`. Ảnh chụp giao diện bằng dữ liệu giả lập.
+- Xác minh 30 liên kết trong repo, 5 liên kết mục lục, CI badge và sơ đồ. Bản xem trước cục bộ hiển thị ở 1100 px sáng và 393 px tối. Smoke CLI phân tích 10 alert mẫu với mock RAG/Ollama. Bộ kiểm giao diện và khoảng thời gian đạt 29 test.
+- Phạm vi xác minh gồm Markdown và fixture cục bộ. Bước tiếp theo sau khi xuất bản là mở README trên GitHub để đối chiếu bản render.
+
 ## #34 harness: --window cho cửa sổ còn lưu (2026-12-02)
 
 - Đã xong: `eval/window_context_eval.py` thêm `--window NAME=START/END` (lặp lại; thay toàn bộ `WINDOWS` cho lượt chạy). Cửa sổ chọn dùng cho cả dựng corpus (`lab_groups`) và vòng latency BASELINE. Evidence thêm `windows` và `windows_source` (`default`|`cli`). Không có `--window` thì hành vi như cũ. CASE_IDS, PARAMETERS, model không đổi. Ghi chú trong `docs/manual-test.md` mục 7; `eval/window-context-20261130.md` giữ nguyên làm artifact lịch sử.
