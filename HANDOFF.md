@@ -9,6 +9,7 @@ Ngày cập nhật 2026-12-02
 - Verification: `tests/test_window_context_eval_windows.py` (11 test, không gọi mạng): parse hợp lệ/không hợp lệ, trùng tên, mặc định, `windows_source`, từ chối kết hợp canary cloud. Toàn bộ suite và `git diff --check` xem mục báo cáo của lượt này.
 - Giới hạn: chưa chạy so sánh 7B/9B thật với cửa sổ mới. Hash prompt hàng RAG tắt giữ nguyên so với lượt 30/11 (ca không đổi); hàng RAG bật khác vì corpus con phụ thuộc cửa sổ. Cửa sổ ngắn hơn nên số đo latency không so trực tiếp với 16/235/554 alert cũ.
 - Next: chạy trên desktop (RTX 5070 Ti 16 GB) với `--window small=2026-12-01T06:30:00Z/2026-12-01T06:52:00Z --window medium=2026-12-01T06:10:00Z/2026-12-01T06:52:00Z --window large=2026-12-01T05:47:00Z/2026-12-01T06:52:00Z`.
+- Đã chạy trên máy bàn 2026-12-02 (RTX 5070 Ti, Ollama 0.40.19): `eval/window-context-20261202.{json,md}`. 9B schema 1/12 trên đường cửa sổ (11/12 `done_reason=length`, vượt 768 token), 7B 12/12 nhưng đúng severity 4/12, luôn đánh thấp. Smoke `analyze_alert` 72 lượt: 7B 36/36, 9B 30/36 JSON hợp lệ. Kết luận: 9B trượt G1 không phải do phần cứng; giữ 7B baseline.
 
 ## #34 — Nghiệm thu context và latency (2026-11-30)
 
