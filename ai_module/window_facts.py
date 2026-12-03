@@ -62,9 +62,30 @@ _AUTH_USER_RE = re.compile(r"(?:\bfor (?:invalid user )?|\binvalid user |\buser=
 _FROM_IP_RE = re.compile(r"\b(?:from|rhost=)\s*([0-9a-fA-F:.]{3,45})")
 _PATH_RE = re.compile(r"(?<![\w/.:-])/(?:[\w.@+%=,~-]+/?)+")
 _IP_RE = re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?![\w.])")
-_CITE_BRACKET_RE = re.compile(r"\[([^\[\]]{1,60})\]")
+_CITE_BRACKET_RE = re.compile(r"[\[(]([^\[\]()]{1,60})[\])]")      # [F2], (F2), [F2, SEQ1], (F2, F5)
 _CITE_ID_RE = re.compile(r"(SEQ|F)\s*(\d+)", re.I)
 _CITE_ONLY_RE = re.compile(r"^\s*(?:(?:SEQ|F)\s*\d+\s*[,;/ ]*)+$", re.I)
+
+# Fact ưu tiên (★): tín hiệu playbook "yes" tương ứng (nhóm đặc biệt hoặc nhánh medium+) hoặc sudo gọi shell.
+_PRIORITY_SIGNALS = ("S_root_shell", "S_security_change", "S_critical_path", "S_suspicious_diff_content",
+                     "S_suid_sgid_added", "S_full_sudo_grant")
+_MEDIUM_PLUS = frozenset({"medium", "high", "critical"})
+_PRIORITY_TEXT = {
+    "shell": {"vi": "sudo mở shell root", "en": "sudo opens a root shell"},
+    "S_root_shell": {"vi": "sudo mở shell root", "en": "sudo opens a root shell"},
+    "S_security_change": {"vi": "thay đổi cấu hình bảo mật", "en": "security configuration change"},
+    "S_critical_path": {"vi": "đường dẫn nhạy cảm", "en": "sensitive path"},
+    "S_suspicious_diff_content": {"vi": "nội dung file đáng ngờ", "en": "suspicious file content"},
+    "S_suid_sgid_added": {"vi": "thêm SUID/SGID", "en": "SUID/SGID added"},
+    "S_full_sudo_grant": {"vi": "cấp sudo toàn quyền", "en": "full sudo grant"},
+}
+_PRIORITY_LABEL = {"vi": "ưu tiên", "en": "priority"}
+_ENTITY_LINE = {
+    "vi": 'Máy (agent): {agents} — tên máy, không phải người dùng. Người dùng: {users}.',
+    "en": 'Host (agent): {agents} — a machine name, not a user. Users: {users}.',
+}
+MAX_ENTITY_USERS = 8
+MAX_ENTITY_AGENTS = 5
 
 _FACT_TEMPLATES = {
     "fim_created": {"vi": 'tạo file "{path}"', "en": 'file "{path}" created'},
@@ -458,6 +479,40 @@ def _sudo_file_sequences(facts: list[dict], findings) -> list[dict]:
     return [{"type": "sudo_file", "basis": "sudo_then_fim<=120s", "facts": [by_id[i] for i in g]} for g in groups]
 
 
+def _priority_keys(fact: dict, finding_by_key: dict, in_seq: set) -> list[str]:
+    """Lý do (khóa) để đánh dấu ★; rỗng = không ưu tiên. Sudo: tín hiệu chỉ tính khi đúng mẫu đã khớp nhánh."""
+    keys: list[str] = []
+    if fact["kind"] == "sudo_command" and _SUDO_SHELL_CMD_RE.search(" ".join(fact["entities"]["commands"])):
+        keys.append("shell")
+    for gkey in fact["group_keys"]:
+        finding = finding_by_key.get(gkey) or {}
+        signals = finding.get("signals") or {}
+        if fact["kind"] == "sudo_command":
+            pointer = (finding.get("matched_sample") or {}).get("timestamp")
+            if not pointer or not any(str(t) == str(pointer) for t in fact["atoms"]):
+                continue
+        medium = str(finding.get("branch_severity")) in _MEDIUM_PLUS
+        for sid, item in signals.items():
+            if (item or {}).get("answer") != "yes":
+                continue
+            if sid in _PRIORITY_SIGNALS:
+                key = "shell" if sid == "S_root_shell" else sid
+            elif medium:
+                key = f"signal:{_clean(sid, 40)}"
+            else:
+                continue
+            if key not in keys:
+                keys.append(key)
+    return keys
+
+
+def _priority_reason(keys: list[str], language: str) -> str:
+    lang = _lang(language)
+    parts = [(_PRIORITY_TEXT.get(k) or {"vi": f"tín hiệu playbook {k[7:]}", "en": f"playbook signal {k[7:]}"})[lang]
+             for k in keys]
+    return "; ".join(parts[:2])
+
+
 # --- Dựng bundle ---------------------------------------------------------------------------
 def _render_fact(fact: dict, language: str) -> str:
     lang = _lang(language)
@@ -505,15 +560,25 @@ def _render_seq(seq: dict, ids: dict, language: str) -> str:
 
 
 def _priority(fact: dict, branch_groups: set, in_seq: set):
-    return (bool(set(fact["group_keys"]) & branch_groups), id(fact) in in_seq, fact["level"], fact["count"])
+    return (bool(fact.get("priority_keys")), bool(set(fact["group_keys"]) & branch_groups), id(fact) in in_seq, fact["level"], fact["count"])
 
 
 def format_facts_block(bundle: dict, language: str = "vi") -> str:
     """Khối <CODE_FACTS> cho prompt; rỗng khi không có fact."""
     if not bundle or not bundle.get("facts"):
         return ""
-    lines = ["<CODE_FACTS>", _BLOCK_NOTE[_lang(language)]]
-    lines += [f"{f['id']} {_hms(f['ts'])} {f['text']}" for f in bundle["facts"]]
+    lang = _lang(language)
+    lines = ["<CODE_FACTS>", _BLOCK_NOTE[lang]]
+    if bundle.get("agents") or bundle.get("users"):
+        quote = lambda values: ", ".join(f'"{v}"' for v in values) or "?"  # noqa: E731
+        lines.append(_ENTITY_LINE[lang].format(agents=quote(bundle.get("agents", [])),
+                                               users=quote(bundle.get("users", []))))
+    for f in bundle["facts"]:
+        if f.get("priority"):
+            tail = f" [{_PRIORITY_LABEL[lang]}: {f['priority_reason']}]" if f.get("priority_reason") else ""
+            lines.append(f"{f['id']} ★ {_hms(f['ts'])} {f['text']}{tail}")
+        else:
+            lines.append(f"{f['id']} {_hms(f['ts'])} {f['text']}")
     lines += [f"{s['id']} {s['text']}" for s in bundle.get("sequences", [])]
     if bundle.get("omitted_text"):
         lines.append(bundle["omitted_text"])
@@ -540,6 +605,11 @@ def build_window_facts(aggregate: dict, findings: list[dict] | None, mitre_mappi
     facts.sort(key=lambda f: (_dt(f["start"]) or far, f["kind"]))
     sequences = _mitre_sequences(facts, mitre_mapping) + _sudo_file_sequences(facts, findings or [])
     in_seq = {id(f) for s in sequences for f in s["facts"]}
+    finding_by_key = {str(f.get("group_key")): f for f in findings or [] if isinstance(f, dict) and f.get("group_key")}
+    for fact in facts:
+        fact["priority_keys"] = _priority_keys(fact, finding_by_key, in_seq)
+    agents = [a for a in dict.fromkeys(_clean(g.get("agent"), 40) for g in aggregate.get("groups", [])
+                                         if isinstance(g, dict)) if a][:MAX_ENTITY_AGENTS]
     alerts_semantic = sum(int(g.get("count") or 0) for g in aggregate.get("groups", [])
                           if isinstance(g, dict) and str(g.get("group_key", "")) in semantic_groups)
 
@@ -564,6 +634,8 @@ def build_window_facts(aggregate: dict, findings: list[dict] | None, mitre_mappi
             "version": WINDOW_FACTS_VERSION,
             "facts": [{"id": ids[id(f)], "ts": str(f["start"] or ""), "kind": f["kind"],
                        "text": _render_fact(f, language), "group_keys": f["group_keys"][:20],
+                       "priority": bool(f["priority_keys"]),
+                       "priority_reason": _priority_reason(f["priority_keys"], language),
                        "rule_ids": sorted(f["rule_ids"]), "entities": f["entities"], "count": f["count"]}
                       for f in order],
             "sequences": [{"id": seq_ids[id(s)], "fact_ids": [ids[id(f)] for f in sorted(
@@ -571,6 +643,9 @@ def build_window_facts(aggregate: dict, findings: list[dict] | None, mitre_mappi
                 "basis": s["basis"]} for s in seqs],
             "coverage": {"alerts_total": total, "alerts_semantic": alerts_semantic,
                          "facts_truncated": omitted > 0},
+            "agents": agents,
+            "users": list(dict.fromkeys(u for f in order for u in f["entities"]["users"] if u and u != "?"))
+            [:MAX_ENTITY_USERS],
         }
         if omitted:
             bundle["omitted_text"] = _OMITTED[language].format(n=omitted)
@@ -578,6 +653,11 @@ def build_window_facts(aggregate: dict, findings: list[dict] | None, mitre_mappi
             return bundle
         droppable = [f for f in reversed(ranked) if f in kept]
         kept.remove(droppable[0])
+
+
+def citation_ids(bundle: dict) -> list[str]:
+    """ID hợp lệ (F*, SEQ*) của cửa sổ → enum của schema constrained."""
+    return [x["id"] for x in (bundle or {}).get("facts", [])] + [x["id"] for x in (bundle or {}).get("sequences", [])]
 
 
 def facts_provenance(bundle: dict) -> dict:
@@ -588,6 +668,7 @@ def facts_provenance(bundle: dict) -> dict:
         "coverage": dict(bundle.get("coverage", {})),
         "facts": [{"id": f["id"], "kind": f["kind"], "rule_ids": f["rule_ids"], "ts": f["ts"]}
                   for f in bundle.get("facts", [])],
+        "priority_ids": [f["id"] for f in bundle.get("facts", []) if f.get("priority")],
         "sequences": [{"id": s["id"], "fact_ids": s["fact_ids"], "basis": s["basis"]}
                       for s in bundle.get("sequences", [])],
     }
@@ -595,7 +676,9 @@ def facts_provenance(bundle: dict) -> dict:
 
 # --- H2: kiểm trích dẫn -----------------------------------------------------------------
 _LOGIN_WORD_RE = re.compile(r"đăng nhập|\blog[- ]?in\b|\blogged in\b|\blogin\b|\bsign(?:ed)?[- ]in\b", re.I)
-_ATTR_WORD_RE = re.compile(r"thuộc tính|\battributes?\b|\bpermissions?\b|\bquyền\b", re.I)
+# Chỉ các cách nói về thuộc tính/quyền FILE; "quyền root/quản trị", "lên quyền", "leo quyền" không khớp.
+_ATTR_WORD_RE = re.compile(r"thuộc tính|quyền truy cập|quyền\s+(?:của\s+)?(?:file|tệp)|phân quyền|chủ sở hữu|"
+                           r"\battributes?\b|\bpermissions?\b|\bchmod\b|\bchown\b|\bowner(?:ship)?\b", re.I)
 _QUOTED_RE = re.compile(r"[`\"“'‘]([^`\"”'’]{3,200})[`\"”'’]")
 _USER_WORD_RE = re.compile(r"(?:\buser\b|người dùng|tài khoản|\baccount\b)\s+[\"“'`]?([A-Za-z_][\w.-]{0,31})[\"”'`]?",
                            re.I)
@@ -641,31 +724,45 @@ def _path_known(path: str, paths: set) -> bool:
     return any(path == p or p.startswith(path.rstrip("/") + "/") for p in paths)
 
 
-def citation_check(result: dict, facts_bundle: dict | None, language: str = "vi") -> dict:
+def citation_check(result: dict, facts_bundle: dict | None, language: str = "vi",
+                   citations: dict | None = None) -> dict:
     """H2: kiểm lời kể LLM bám CODE_FACTS. Chỉ báo cáo; KHÔNG sửa text.
 
     invalid_ids: ID trích không tồn tại. uncited: key_findings/inferences không trích dẫn.
     entity_mismatch: path/IP/user/lệnh có trong fact khác nhưng không có trong fact được trích;
     unknown_entity: không có trong fact nào. term_errors: "đăng nhập/login" cho fact không phải loại login,
-    "thuộc tính/permission" cho fact chỉ đổi nội dung. status: clean | flagged | not_applicable.
+    "thuộc tính/permission" cho fact chỉ đổi nội dung, "host_as_user" khi gọi tên máy là người dùng.
+    missed_priority: fact ★ không được key_findings nào trích TRỰC TIẾP bằng ID F# (trích SEQ không đủ). status: clean | flagged | not_applicable.
+    Nhận dạng [F2], (F2), [F2, SEQ1], (F2, F5). `citations` (provenance["citations"]: {"key_findings":
+    [[ids]], "inferences": [[ids]]}) từ đường constrained được hợp với ID parse từ text.
     """
     facts = {f["id"]: f for f in (facts_bundle or {}).get("facts", [])}
     sequences = {s["id"]: s for s in (facts_bundle or {}).get("sequences", [])}
     empty = {"status": "not_applicable", "invalid_ids": [], "uncited": [], "entity_mismatch": [],
-             "unknown_entity": [], "term_errors": [],
+             "unknown_entity": [], "term_errors": [], "missed_priority": [],
              "counts": {"items": 0, "cited_items": 0, "invalid_ids": 0, "uncited": 0, "entity_mismatch": 0,
-                        "unknown_entity": 0, "term_errors": 0}}
+                        "unknown_entity": 0, "term_errors": 0, "missed_priority": 0}}
     if not facts or not isinstance(result, dict):
         return empty
     all_ents = {k: set().union(*[set(f["entities"][k]) for f in facts.values()]) for k in
                 ("paths", "users", "ips", "commands")}
     all_text = " ".join(f["text"] for f in facts.values()).lower()
     report = {**empty, "invalid_ids": [], "uncited": [], "entity_mismatch": [], "unknown_entity": [],
-              "term_errors": []}
+              "term_errors": [], "missed_priority": []}
+    agent_res = [re.compile(r"(?:người dùng|\busers?\b|tài khoản|\baccounts?\b)\s+[\"“'`]?" + re.escape(a)
+                            + r"(?![\w.-])", re.I)
+                 for a in (facts_bundle or {}).get("agents", []) if a and a != "?"]
+    structured = citations if isinstance(citations, dict) else {}
+    finding_cited: set[str] = set()
     items = cited_items = 0
     for label, text, required in _item_texts(result):
         items += 1
         ids, body = _citations(text)
+        field, _, index = label.partition("[")
+        extra = (structured.get(field) or []) if field in ("key_findings", "inferences") else []
+        position = int(index.rstrip("]")) if index.rstrip("]").isdigit() else -1
+        if 0 <= position < len(extra) and isinstance(extra[position], list):
+            ids = list(dict.fromkeys(ids + [str(i) for i in extra[position]]))
         valid = [i for i in ids if i in facts or i in sequences]
         report["invalid_ids"] += [{"field": label, "id": i} for i in ids if i not in valid]
         if valid:
@@ -674,6 +771,8 @@ def citation_check(result: dict, facts_bundle: dict | None, language: str = "vi"
             report["uncited"].append({"field": label})
         scope_ids = {i for i in valid if i in facts} | {fid for i in valid if i in sequences
                                                           for fid in sequences[i]["fact_ids"] if fid in facts}
+        if field == "key_findings":
+            finding_cited |= {i for i in valid if i in facts}      # chỉ trích TRỰC TIẾP F#; SEQ không đủ
         scope = [facts[i] for i in sorted(scope_ids)] or list(facts.values())
         scope_ents = {k: set().union(*[set(f["entities"][k]) for f in scope]) for k in all_ents}
         scope_text = " ".join(f["text"] for f in scope).lower()
@@ -702,11 +801,14 @@ def citation_check(result: dict, facts_bundle: dict | None, language: str = "vi"
                   core in all_text or quoted.lower() in all_text)
         if _LOGIN_WORD_RE.search(body) and not any(f["kind"] in LOGIN_KINDS for f in scope):
             report["term_errors"].append({"field": label, "term": "login", "cited": sorted(scope_ids)})
+        if any(rx.search(body) for rx in agent_res):
+            report["term_errors"].append({"field": label, "term": "host_as_user", "cited": sorted(scope_ids)})
         if _ATTR_WORD_RE.search(body):
             fim = [f for f in scope if f["kind"] in _FIM_KINDS]
             if fim and not any(f["kind"] in _PERM_KINDS for f in fim):
                 report["term_errors"].append({"field": label, "term": "attribute", "cited": sorted(scope_ids)})
-    keys = ("invalid_ids", "uncited", "entity_mismatch", "unknown_entity", "term_errors")
+    report["missed_priority"] = [i for i, f in facts.items() if f.get("priority") and i not in finding_cited]
+    keys = ("invalid_ids", "uncited", "entity_mismatch", "unknown_entity", "term_errors", "missed_priority")
     report["counts"] = {"items": items, "cited_items": cited_items, **{k: len(report[k]) for k in keys}}
     report["status"] = "flagged" if any(report[k] for k in keys) else "clean"
     return report

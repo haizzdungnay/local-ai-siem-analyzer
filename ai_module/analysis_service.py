@@ -1010,7 +1010,8 @@ class AnalysisService:
             trusted_evidence=trusted_evidence,
             keep_alive=DASHBOARD_MODEL_KEEP_ALIVE,
             fit_prompt=fit_prompt,
-            **({"citation_rules": True} if facts_block else {}),
+            **({"citation_rules": True, "citation_ids": window_facts.citation_ids(facts_bundle)}
+               if facts_block else {}),
         )
         result, echo_redaction_count = _redact_exact_sample_log_echoes(
             result, _sample_log_redactors(aggregate),
@@ -1072,7 +1073,7 @@ class AnalysisService:
         if facts_bundle is not None:
             provenance["window_facts"] = window_facts.facts_provenance(facts_bundle)
             provenance["citation_check"] = (
-                window_facts.citation_check(result, facts_bundle, language) if facts_block
+                window_facts.citation_check(result, facts_bundle, language, provenance.get("citations")) if facts_block
                 else {"status": "not_applicable", "counts": {}})
         provenance["overclaim_check"] = overclaim_check(result, findings, aggregate)
         provenance["contradiction_check"] = contradiction_check(result, aggregate)

@@ -2,6 +2,14 @@
 
 Ngày cập nhật 2026-12-03
 
+## Trích dẫn constrained + fact ưu tiên + sửa hộp batch (2026-12-03)
+
+- Đã xong (chưa commit, trên main): schema động `cites` enum cho Ollama `format=`, flatten về `"<text> [F3, SEQ1]"` (UI/store/export không đổi), `provenance.citations`; fact ★ + dòng entity máy/người dùng trong CODE_FACTS; `citation_check` thêm `missed_priority`, `host_as_user`, nhận `(F2, F5)`; sửa FP term "attribute"; sửa `openBatchDetails` (`ai_module/web/app.js`). Chi tiết ở `CHANGELOG.md` Unreleased.
+- Verification: `python -m pytest -q` toàn bộ pass (xem số ở lần chạy cuối trong báo cáo), `node --check ai_module/web/app.js` OK. Chưa chạy Ollama thật: việc ép `enum` bằng constrained decoding trên `qwen2.5:7b` CHƯA đo live. Không chạy `eval/build_dataset.py`, không đụng `eval/cases|expected`.
+- Giới hạn: ★ chỉ gồm sudo gọi shell và tín hiệu playbook yes (không tính thuộc SEQ); fixture cron ★ = F3, F5. `missed_priority` đòi trích trực tiếp F# trong key_findings (SEQ không đủ). `host_as_user` chỉ bắt mẫu "người dùng/user/tài khoản/account <tên máy>". Ép `cites` không bảo đảm model chọn ID ĐÚNG (chỉ bảo đảm có và hợp lệ); entity/term check vẫn là lớp kiểm nội dung. Schema dài hơn (~+0.5k ký tự) đã tính vào `schema_chars`/budget. Test UI JS chỉ là assert chuỗi (repo không có runner JS).
+- Prompt hash/schema hash đổi khi bật citations; manifest freeze `manifest-20261202T123102Z` không đổi vì mặc định tắt, nhưng code đổi sau freeze: freeze lại trước held-out.
+- Next: chạy lại cửa sổ cron 11:58–12:02 live 3 lần (`qwen2.5:7b`; `python eval/narrative_eval.py ... --repeat 3`), xem `provenance.citations`, `citation_check` (uncited/missed_priority/term_errors/host_as_user), xem model có còn bỏ F5 hay không; rồi freeze lại manifest.
+
 ## Dữ kiện cửa sổ do code dựng + kiểm trích dẫn (2026-12-03)
 
 - Đã xong (chưa commit, trên main): `ai_module/window_facts.py` (H1 facts/sequences, H2 `citation_check`), nối vào `analysis_service.analyze_aggregate`/`format_window_for_llm`, quy tắc trích dẫn trong system prompt window (`citations=True`), warning `citation_flagged` ở `dashboard_worker`, dòng provenance ở `web/app.js`, `eval/narrative_eval.py`, `tests/test_window_facts.py` (17 test). Chi tiết ở `CHANGELOG.md` Unreleased.

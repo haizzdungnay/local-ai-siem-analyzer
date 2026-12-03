@@ -283,12 +283,21 @@ async function openBatchDetails(job, opener = null) {
   text($('batch-details-title'), `Batch #${job.id}`);
   const meta = $('batch-details-meta');
   meta.replaceChildren();
-  [['Status', job.status], ['Window', `${localIso(job.window_start)} -> ${localIso(job.window_end)}`], ['Alerts', job.alert_count], ['Max level', job.max_level], ['Review', reviewStatus(job)]].forEach(([label, value]) => {
+  // API danh sách có ai_summary/alert_count/max_level; API chi tiết chỉ có results[0].result và metrics.
+  const batchResult = job.results?.[0]?.result;
+  const batchSummary = job.ai_summary ?? batchResult?.summary;
+  const batchAlerts = job.alert_count ?? job.metrics?.total_alerts;
+  const batchMaxLevel = job.max_level ?? job.metrics?.max_level;
+  const batchSeverity = job.severity ?? batchResult?.severity;
+  const metaRows = [['Status', job.status], ['Window', `${localIso(job.window_start)} -> ${localIso(job.window_end)}`], ['Alerts', batchAlerts], ['Max level', batchMaxLevel]];
+  if (batchSeverity) metaRows.push(['Severity', batchSeverity]);
+  metaRows.push(['Review', reviewStatus(job)]);
+  metaRows.forEach(([label, value]) => {
     const item = document.createElement('span');
     text(item, `${label}: ${value ?? '-'}`);
     meta.append(item);
   });
-  text($('batch-details-summary'), job.ai_summary || 'Chưa có tóm tắt AI.');
+  text($('batch-details-summary'), batchSummary || 'Chưa có tóm tắt AI.');
   const rules = $('batch-details-rules');
   rules.replaceChildren();
   (Array.isArray(job.groups) ? job.groups : []).forEach(group => {

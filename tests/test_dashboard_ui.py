@@ -482,3 +482,12 @@ def test_dashboard_exposes_ip_investigation_and_attack_chain_controls():
     assert ".ip-analysis-overview" in css
     # Assets must stay cache-busted; the exact token changes on each UI bump.
     assert len(set(re.findall(r"/assets/\w+\.(?:css|js)\?v=([\w-]+)", html))) == 1
+
+
+def test_batch_details_dialog_falls_back_to_detail_api_fields():
+    javascript = JS_PATH.read_text(encoding="utf-8")
+    # API chi tiết /api/jobs/<id> không có ai_summary/alert_count/max_level → fallback results/metrics
+    assert "job.ai_summary ?? batchResult?.summary" in javascript
+    assert "job.alert_count ?? job.metrics?.total_alerts" in javascript
+    assert "job.max_level ?? job.metrics?.max_level" in javascript
+    assert "job.results?.[0]?.result" in javascript

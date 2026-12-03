@@ -92,13 +92,13 @@ def measure(output):
     analysis, prov = output["analysis"], output["provenance"]
     check = prov.get("citation_check") or {}
     findings = analysis.get("key_findings") or []
-    cited = sum(bool(re.search(r"\[(?:F|SEQ)\d+\]", item)) for item in findings)
+    cited = sum(bool(re.search(r"[\[(](?:F|SEQ)\d+[^\])]*[\])]", item)) for item in findings)
     text = json.dumps(analysis, ensure_ascii=False)
     return {
         "citation_status": check.get("status"), "citation_counts": check.get("counts"),
         "term_errors": check.get("term_errors", []),
         "findings": len(findings), "findings_cited": cited,
-        "mentions_seq": bool(re.search(r"\[SEQ\d+\]", text)),
+        "mentions_seq": bool(re.search(r"SEQ\d+", text)),
         "model_severity": (prov.get("window_severity") or {}).get("model_severity"),
         "final_severity": analysis.get("severity"),
         "fact_count": (prov.get("window_facts") or {}).get("fact_count"),

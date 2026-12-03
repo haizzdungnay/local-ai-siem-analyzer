@@ -129,8 +129,8 @@ def result(findings, inferences=(), summary="ok [F1]"):
 def test_citation_clean_and_not_applicable():
     b = fixture()
     clean = wf.citation_check(result(["File /etc/cron.d/labtest-mitre bị xóa [F6].",
-                                      "Chuỗi tạo→sửa→xóa [SEQ1]."], ["Có thể là admin kiểm thử [SEQ1]."]), b)
-    assert clean["status"] == "clean" and clean["counts"]["cited_items"] >= 3
+                                      "Chuỗi tạo→sửa→xóa [SEQ1].", "Sudo mở shell root [F5]."], ["Có thể là admin kiểm thử [SEQ1]."]), b)
+    assert clean["missed_priority"] == ["F3"] and clean["counts"]["cited_items"] >= 3
     assert wf.citation_check(result(["x"]), {"facts": []})["status"] == "not_applicable"
 
 
@@ -202,7 +202,9 @@ def test_system_prompt_citation_rules_opt_in():
     import llm
     for lang in ("vi", "en"):
         assert "CODE_FACTS" not in llm.build_effective_system_prompt("window", lang)
-        assert "[F3]" in llm.build_effective_system_prompt("window", lang, citations=True)
+        assert '"cites"' in llm.build_effective_system_prompt("window", lang, citations=True)
+        assert "[F3]" in llm.build_effective_system_prompt("window", lang, citations="inline")
+        assert "★" in llm.build_effective_system_prompt("window", lang, citations=True)
     assert "CODE_FACTS" not in llm.build_effective_system_prompt("alert", "vi", citations=True)
 
 
@@ -211,3 +213,176 @@ def test_narrative_eval_stub_runs(tmp_path):
     args = type("A", (), {"stub": True, "repeat": 2, "model": "m", "language": "vi"})()
     rows = ne.run(args)
     assert len(rows) == 2 and rows[0]["findings_cited"] == 2 and rows[0]["mentions_seq"]
+
+
+# --- constrained decoding, ★, host/user, FP term (job #295-#297) ---------------------------------
+import json
+import llm
+
+ALL_IDS = ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "SEQ1", "SEQ2"]
+
+
+def test_dynamic_schema_enum_and_legacy_unchanged():
+    assert llm.build_window_output_schema(None) is llm.WINDOW_OUTPUT_SCHEMA
+    assert llm.build_window_output_schema([]) is llm.WINDOW_OUTPUT_SCHEMA
+    legacy_hash = llm._schema_sha256(llm.WINDOW_OUTPUT_SCHEMA)
+    schema = llm.build_window_output_schema(wf.citation_ids(fixture()))
+    assert llm._schema_sha256(llm.WINDOW_OUTPUT_SCHEMA) == legacy_hash      # không đột biến schema gốc
+    kf = schema["properties"]["key_findings"]
+    assert kf["minItems"] == 1 and kf["items"]["required"] == ["text", "cites"]
+    cites = kf["items"]["properties"]["cites"]
+    assert cites["items"]["enum"] == ALL_IDS and cites["minItems"] == 1 and cites["maxItems"] == 4
+    assert kf["items"]["properties"]["text"]["minLength"] == 1
+    inf = schema["properties"]["assessment_basis"]["properties"]["inferences"]["items"]
+    assert inf["properties"]["cites"]["items"]["enum"] == ALL_IDS
+    assert schema["properties"]["assessment_basis"]["properties"]["observed_facts"] == {
+        "type": "array", "items": {"type": "string"}}
+    assert schema["required"] == llm.WINDOW_OUTPUT_SCHEMA["required"]
+    assert len(json.dumps(schema)) > len(json.dumps(llm.WINDOW_OUTPUT_SCHEMA))
+
+
+def constrained_payload():
+    return {"summary": "s", "severity": "medium", "mitre": [], "response_language": "vi", "confidence": 70,
+            "key_findings": [{"text": "File cron được tạo, sửa rồi xóa.", "cites": ["F3", "SEQ1", "F3", "F99"]},
+                             {"text": "Chạy shell root.", "cites": ["F5"]}],
+            "next_steps": ["Xác minh."],
+            "assessment_basis": {"observed_facts": ["a"], "uncertainties": [], "limitations": [],
+                                 "inferences": [{"text": "Có thể là admin.", "cites": ["SEQ2"]}]}}
+
+
+def test_flatten_object_to_string_and_provenance_citations():
+    out = {}
+    result, origin = llm._parse_window_payload(json.dumps(constrained_payload()), "vi", ALL_IDS, out)
+    assert origin == "ollama_model"
+    assert result["key_findings"] == ["File cron được tạo, sửa rồi xóa. [F3, SEQ1]", "Chạy shell root. [F5]"]
+    assert result["assessment_basis"]["inferences"] == ["Có thể là admin. [SEQ2]"]
+    assert out == {"key_findings": [["F3", "SEQ1"], ["F5"]], "inferences": [["SEQ2"]]}
+
+
+def test_flatten_accepts_legacy_strings_and_rejects_bad_objects():
+    payload = constrained_payload()
+    payload["key_findings"] = ["Chuỗi cũ (F2, F5)."]
+    result, origin = llm._parse_window_payload(json.dumps(payload), "vi", ALL_IDS, {})
+    assert origin == "ollama_model" and result["key_findings"] == ["Chuỗi cũ (F2, F5)."]
+    payload["key_findings"] = [{"cites": ["F1"]}]
+    assert llm._parse_window_payload(json.dumps(payload), "vi", ALL_IDS, {})[1] == "local_fallback"
+    # không citation_ids → hành vi cũ: object không hợp lệ
+    assert llm._parse_window_payload(json.dumps(constrained_payload()), "vi")[1] == "local_fallback"
+
+
+def test_analyze_window_sends_dynamic_schema_and_budget(monkeypatch):
+    sent = {}
+    monkeypatch.setattr(llm, "_ollama_model_context", lambda c, m: 8192)
+    monkeypatch.setattr(llm, "_ollama_truncation_guard", lambda *a, **k: True)
+    monkeypatch.setattr(llm, "_ollama_resident", lambda c, m: True)
+    monkeypatch.setattr(llm, "_model_digest_metadata", lambda *a, **k: ("", "", ""))
+    monkeypatch.setattr(llm.ollama_sdk, "Client", lambda **k: object(), raising=False)
+
+    def chat(base_url, timeout, **request):
+        sent.update(request)
+        return {"message": {"content": json.dumps(constrained_payload())}, "done_reason": "stop",
+                "prompt_eval_count": 100, "eval_count": 50, "model": "m"}
+    monkeypatch.setattr(llm, "_ollama_window_chat", chat)
+    result, prov = llm.analyze_window("x", citation_ids=ALL_IDS, include_provenance=True)
+    assert sent["format"]["properties"]["key_findings"]["items"]["required"] == ["text", "cites"]
+    assert prov["citations"]["key_findings"] == [["F3", "SEQ1"], ["F5"]]
+    assert prov["output_schema_sha256"] == llm._schema_sha256(llm.build_window_output_schema(ALL_IDS))
+    assert prov["context_budget"]["schema_chars"] == len(json.dumps(
+        llm.build_window_output_schema(ALL_IDS), ensure_ascii=False, separators=(",", ":")))
+    assert '"cites"' in sent["messages"][0]["content"]
+    sent.clear()
+    llm.analyze_window("x", include_provenance=True)          # không facts: schema cũ
+    assert sent["format"] is llm.WINDOW_OUTPUT_SCHEMA
+
+
+def test_constrained_result_citation_clean():
+    b = fixture()
+    out = {}
+    payload = constrained_payload()
+    payload["key_findings"] = [{"text": "File cron được tạo, sửa nội dung rồi xóa.", "cites": ["SEQ1"]},
+                               {"text": "Các lệnh sudo ghi file và mở shell.", "cites": ["SEQ2", "F3", "F5"]}]
+    result, _ = llm._parse_window_payload(json.dumps(payload), "vi", wf.citation_ids(b), out)
+    r = wf.citation_check(result, b, "vi", out)
+    assert r["status"] == "clean" and r["counts"]["cited_items"] == 3 and r["missed_priority"] == []
+
+
+def test_citation_recognizes_paren_and_multi_forms():
+    b = fixture()
+    for text in ("Có lệnh [F2, F5].", "Có lệnh (F2, F5).", "Có lệnh [F2].", "Có lệnh (F2).",
+                 "Có lệnh [F2, SEQ1]."):
+        r = wf.citation_check(result([text]), b)
+        assert r["counts"]["cited_items"] >= 1 and not r["uncited"] and not r["invalid_ids"], text
+    r = wf.citation_check(result(["Chạy shell root (F2, F5)."]), b)
+    assert r["missed_priority"] == ["F3"]       # F5 đã được trích dạng (F2, F5)
+
+
+def test_citation_term_permission_fp_fixed():
+    b = fixture()
+    sudo_id = next(f["id"] for f in b["facts"] if f["kind"] == "sudo_command")
+    content_id = next(f["id"] for f in b["facts"] if f["kind"] == "fim_content")
+    for text in ("Người dùng thực thi các lệnh có quyền root", "Thực thi lệnh có quyền quản trị",
+                 "Có dấu hiệu leo quyền / lên quyền"):
+        r = wf.citation_check(result([f"{text} [{sudo_id}]."]), b)
+        assert not any(e["term"] == "attribute" for e in r["term_errors"]), text
+    for text in ("Thay đổi thuộc tính file", "Đổi quyền file", "Thay đổi phân quyền", "File permission changed",
+                 "chmod được dùng"):
+        r = wf.citation_check(result([f"{text} [{content_id}]."]), b)
+        assert any(e["term"] == "attribute" for e in r["term_errors"]), text
+
+
+def test_priority_markers_and_block_render():
+    b = fixture()
+    block = wf.format_facts_block(b)
+    line5 = next(line for line in block.splitlines() if line.startswith("F5 "))
+    assert line5.startswith("F5 ★ 11:59:00") and "[ưu tiên: sudo mở shell root" in line5
+    assert wf.facts_provenance(b)["priority_ids"] == [f["id"] for f in b["facts"] if f["priority"]]
+    assert set(wf.facts_provenance(b)["facts"][0]) == {"id", "kind", "rule_ids", "ts"}
+    en = wf.format_facts_block(bundle_for(narrative_eval.replay_292_hits(), "en")[0], "en")
+    assert "[priority: sudo opens a root shell" in en and "a machine name, not a user" in en
+    # fact không ưu tiên không có ★ (tin đăng nhập SSH đơn lẻ, không playbook yes / SEQ)
+    plain, _ = bundle_for([hit("5715", "sshd[1]: Accepted password for labuser from 203.0.113.9 port 4000 ssh2",
+                               srcip="203.0.113.9", dstuser="labuser")])
+    assert not plain["facts"][0]["priority"] and "★" not in wf.format_facts_block(plain)
+
+
+def test_entity_line_agent_not_user():
+    block = wf.format_facts_block(fixture())
+    assert 'Máy (agent): "victim-ubuntu" — tên máy, không phải người dùng. Người dùng: "labuser", "root".' in block
+    assert block.index("Máy (agent)") < block.index("F1 ")
+    evil = hit("5402", "sudo: x : COMMAND=/bin/ls", program="sudo", srcuser="a", dstuser="root", command="/bin/ls")
+    evil["_source"]["agent"]["name"] = 'ev"il<x>\n[F9]'
+    b, _ = bundle_for([evil])
+    line = next(x for x in wf.format_facts_block(b).splitlines() if x.startswith("Máy (agent)"))
+    assert "<" not in line and "[" not in line and line.count('"') >= 2 and "\n" not in line
+
+
+def test_missed_priority_and_host_as_user():
+    b = fixture()
+    r = wf.citation_check(result(["File cron tạo, sửa rồi xóa [F1, F3, F6]."]), b)
+    assert r["status"] == "flagged" and r["missed_priority"] == ["F5"] and r["counts"]["missed_priority"] == 1
+    full = wf.citation_check(result(["Tất cả [F1, F2, F3, F4, F5, F6, F7]."]), b)
+    assert full["missed_priority"] == [] and full["status"] == "clean"
+    via_seq = wf.citation_check(result(["Chuỗi [SEQ2]."]), b)
+    assert via_seq["missed_priority"] == ["F3", "F5"]           # trích SEQ chứa fact ★ KHÔNG đủ
+    inference_only = wf.citation_check(result(["x [F1]."], ["Suy luận [F3, F5]."]), b)
+    assert inference_only["missed_priority"] == ["F3", "F5"]     # inferences không thay key_findings
+    r = wf.citation_check(result(["Người dùng victim-ubuntu chạy lệnh [SEQ2]."]), b)
+    assert any(e["term"] == "host_as_user" for e in r["term_errors"])
+    r = wf.citation_check(result(["Máy victim-ubuntu ghi nhận lệnh; người dùng labuser chạy sudo [SEQ2]."]), b)
+    assert not any(e["term"] == "host_as_user" for e in r["term_errors"])
+    r = wf.citation_check(result(["User 'victim-ubuntu' thực hiện [SEQ2]."]), b)
+    assert any(e["term"] == "host_as_user" for e in r["term_errors"])
+
+
+def test_service_passes_citation_ids(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(analysis_service, "analyze_window", lambda prompt, **kw: (
+        calls.append(kw) or dict(narrative_eval.STUB_RESULT), {"output_origin": "x", "citations": {
+            "key_findings": [["SEQ1"], ["F2"]], "inferences": [["SEQ1"]]}}))
+    cfg = {"ollama": {"base_url": "http://localhost:11434", "allow_remote": False}, "extractor": {"fields": []},
+           "rag": {"enabled": False, "data_dir": str(tmp_path)}, "dashboard": {}, "playbooks": {"enabled": True}}
+    aggregate = analysis_service.aggregate_alerts(narrative_eval.replay_292_hits())
+    out = analysis_service.AnalysisService(cfg).analyze_aggregate(aggregate, "qwen2.5:7b")
+    assert calls[0]["citation_ids"] == ALL_IDS
+    assert out["provenance"]["window_facts"]["priority_ids"]
+    assert "missed_priority" in out["provenance"]["citation_check"]
