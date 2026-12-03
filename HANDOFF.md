@@ -2,17 +2,13 @@
 
 Ngày cập nhật 2026-12-03
 
-## Gán nhãn MITRE bằng code — nhánh `feat/mitre-evidence-mapping` (2026-12-03)
+## Gán nhãn MITRE bằng code + sàn severity cửa sổ — trên main (2026-12-03)
 
-- Đã xong: `ai_module/mitre_mapper.py` quyết định nhãn MITRE từ field + chuỗi hành vi; LLM không còn quyết định nhãn. Tích hợp `analysis_service.py` (cửa sổ, `analyze_one`, IP profile), `main.py`, prompt cửa sổ (`mitre=` = nhãn đã map), hiển thị `web/app.js`/Gmail/PDF. Script `eval/mitre_mapping_eval.py` → `eval/mitre-mapping-20261203.{json,md}`.
-- Verification: `python -m pytest -q` **963 passed, 3 skipped** (không test cũ nào phải sửa). Replay fixture job #292 trong `tests/test_mitre_mapper.py`: techniques = T1053.003, T1070.004, T1059.004 (evidence), T1548.003 (hypothesis); T1485/T1078/T1565.001 vào `suppressed`. Eval 33 ca (1 alert/ca): mapper P 0.789 / R 0.714 / exact 24/33; nhãn tĩnh Wazuh P 0.724 / R 1.0 / exact 27/33. Chưa chạy live với Ollama/Indexer.
-- Giới hạn: expected `mitre_ids` phần lớn chép nhãn tĩnh nên bất đồng (T1070.004/T1485 ở fim-553-01, T1021.004 ở 5710/5760, T1021.004 thêm ở 40112, T1059.007 ở 31105, expected rỗng ở ssh-5710-02) chưa tự là lỗi mapper; luật chuỗi nhiều alert chỉ đo được ở đường cửa sổ. Cửa sổ security-test không qua mapper. 40112 chỉ thêm T1021.004 khi description/log nhắc SSH. SUID cần `perm_before` không có `s` (550) hoặc 554 có `s`.
-- Lab #293 (02-03/12, cửa sổ tạo `/etc/cron.d/x` 554 → sửa 550 B2_unverified_config_modification medium → `sudo /bin/bash -c id` 5402 B2_unusual_sudo_command_or_context medium, S_root_shell=yes → xóa 553) xác nhận mapper đúng trên dữ liệu thật: mitre cuối [T1053.003 evidence, T1059.004 evidence, T1070.004 evidence, T1548.003 hypothesis], suppressed T1565.001/T1485/T1078. Nhãn LLM gốc (`mitre_model_raw`) vẫn chép nhãn tĩnh.
-- Phát hiện: qwen2.5:7b trả severity `low` dù có 2 nhánh B2 medium (đường cửa sổ không có sàn code, khác đường 1 alert `apply_severity_floor`). Đã thêm sàn cửa sổ (chỉ nâng; `provenance.window_severity`; xem CHANGELOG). Overclaim FP "Sudo thành công để thực thi lệnh root" (mô tả đúng rule 5402) → đã sửa; câu có từ leo thang vẫn bị cờ. Verification: `python -m pytest -q` 971 passed, 3 skipped; 5 test cũ đổi kỳ vọng severity (nêu trong CHANGELOG).
-- Giới hạn/TODO: `analyze_ip_profile_aggregate` (schema khác) và Gmail/Telegram PDF chưa hiện "severity nâng bởi playbook"; chỉ `web/app.js`. Nhánh playbook vẫn là giả thuyết chưa xác minh nên sàn có thể nâng quá tay với ca benign; cần đo trên held-out.
-- Next: chạy lại job #293 live để xác nhận severity ≥ medium; freeze lại manifest (code đã đổi sau `dc6d8c6`).
-- Code phân tích đã đổi sau freeze `dc6d8c6`: manifest 02/12 không còn khớp, phải freeze lại trước held-out.
-- Next: (1) Dương phân xử bảng bất đồng trong `eval/mitre-mapping-20261203.md`; (2) chạy lại job #292 live để xem `mitre_details`; (3) `scripts/freeze_manifest.py` lại trước held-out (#27, #40).
+- Đã xong (`29bcf85`, `09d6ac8`): `ai_module/mitre_mapper.py` quyết định nhãn MITRE từ field + chuỗi hành vi (LLM không còn quyết định nhãn; nhãn LLM gốc ở `provenance.mitre_model_raw`). Sàn severity cửa sổ = max(LLM, nhánh playbook, high nếu level ≥12), chỉ nâng (`provenance.window_severity`). Overclaim bỏ qua mệnh đề mô tả sudo khi cửa sổ có 5402/5403/5407.
+- Verification: `python -m pytest -q` 971 passed, 3 skipped. Eval 33 ca (1 alert/ca, `eval/mitre-mapping-20261203.md`): mapper P 0.789 / R 0.714 / exact 24/33; nhãn tĩnh P 0.724 / R 1.0 / exact 27/33 (expected phần lớn chép nhãn tĩnh). Lab #292–#294 (`docs/lab-run-2026-12-03-mitre.md`): MITRE cuối [T1053.003 E, T1059.004 E, T1070.004 E, T1548.003 H], chặn T1485/T1078/T1565.001; #294 severity medium, overclaim clean.
+- Phát hiện: severity LLM không tái lập ở temperature 0 (#293 low vs #294 medium, cùng `request_data_sha256`); LLM vẫn chép nhãn tĩnh dù prompt đổi.
+- Giới hạn/TODO: nhãn đúng do tác giả mapper đặt theo định nghĩa ATT&CK (phân xử bảng bất đồng: Nguyên, ghi căn cứ ATT&CK). `analyze_ip_profile_aggregate` chưa có sàn; Gmail/PDF chưa hiện dòng "severity nâng bởi playbook". Sàn B2 có thể nâng ca benign (vd. `sudo -i`) — đo trên held-out. Diễn giải LLM chưa dựng trình tự tạo→sửa→xóa.
+- Next: phân xử bất đồng MITRE; freeze lại manifest (code đổi sau `dc6d8c6`) trước held-out (#27, #40).
 
 ## Merge vào main 02/12 — bước tiếp theo là freeze (2026-12-02)
 

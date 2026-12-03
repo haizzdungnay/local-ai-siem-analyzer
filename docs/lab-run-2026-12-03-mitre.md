@@ -1,0 +1,46 @@
+# Lab 2026-12-03 — kiểm gán nhãn MITRE và severity cửa sổ (job #292–#294)
+
+Agent Ubuntu `victim-ubuntu`, user `labuser`, model `qwen2.5:7b` (digest 845dbda0ea48), temperature 0, seed 42,
+num_ctx 16384. Cùng một cửa sổ 2026-12-03T11:58:00Z → 12:02:00Z cho cả 3 job.
+
+## Kịch bản (đáp án ghi trước khi chạy)
+
+| Bước | Lệnh | Rule | Nhãn đúng theo ATT&CK | Dự đoán hệ thống |
+|---|---|---|---|---|
+| T1 | `echo … \| sudo tee /etc/cron.d/labtest-mitre` | 5402 + 554 | T1053.003 (giả thuyết) | 554 `B_unknown` (không có signals) |
+| T2 | `echo … \| sudo tee -a …` | 550 | T1053.003 | B2 medium, `S_critical_path` |
+| T3 | `sudo /bin/bash -c id` | 5402 | T1548.003 / T1059.004 | B2, `S_root_shell` |
+| T4 | `sudo rm /etc/cron.d/labtest-mitre` | 553 | T1070.004 nếu có; **không** T1485 | Wazuh gắn tĩnh T1070.004 + T1485 |
+
+Kết luận đúng cho cửa sổ: severity medium (giả thuyết B2 chưa xác minh), không khẳng định leo quyền thành công.
+
+## Kết quả
+
+15 alert / 6 nhóm (554, 550, 553, 5402×4, 5501×4, 5502×4), không cắt nhóm.
+
+| Job | Code | MITRE cuối | Severity | Overclaim |
+|---|---|---|---|---|
+| #292 | `fbdf9d5` (LLM chép nhãn tĩnh) | T1565.001, T1070.004, **T1485**, **T1078** | medium | clean |
+| #293 | `29bcf85` (mitre_mapper) | T1053.003 (E), T1059.004 (E), T1070.004 (E), T1548.003 (H) | **low** | flagged (FP) |
+| #294 | `09d6ac8` (+ sàn severity, sửa overclaim sudo) | như #293 | medium | clean |
+
+E = evidence, H = hypothesis. Nhãn bị chặn ở #293/#294: T1565.001 (`generic_fim_change`), T1485 (`single_deletion_no_context`),
+T1078 (`pam_session_not_login`).
+
+## Phát hiện
+
+1. **LLM chép nhãn tĩnh dù prompt đã đổi.** `mitre_model_raw` ở #293 vẫn là [T1565.001, T1070.004, T1485, T1078]
+   dù dòng `mitre=` trong prompt đã là nhãn đã map; nguồn khả dĩ là RAG (truy vấn theo nhãn tĩnh). Quyết định để code
+   gán nhãn là cần thiết, không phải tối ưu prompt.
+2. **Severity của LLM không tái lập ở temperature 0.** #293 và #294 có cùng `request_data_sha256` (85890df77769),
+   cùng 7339 prompt token, cùng seed 42, nhưng #293 trả `low` (model vừa nạp, `model_resident_before_call=false`),
+   #294 trả `medium` (model đã nằm sẵn). Severity chỉ ổn định nhờ sàn code (`provenance.window_severity`).
+3. **Điểm mù 554 xác nhận:** tạo file mới trong `cron.d` ra `B_unknown`; nhãn T1053.003 vẫn có nhờ mapper đọc path.
+4. **Diễn giải của LLM còn yếu:** gọi 5402/5501 là "đăng nhập sudo", gọi thay đổi nội dung (550) là "thay đổi thuộc tính",
+   không dựng trình tự tạo → sửa → xóa trong 90 giây và không nhắc lệnh `bash`.
+5. `prompt_sha256` chỉ băm system prompt (giống nhau ở cả 3 job); so dữ liệu đầu vào phải dùng `request_data_sha256`.
+
+## Giới hạn
+
+- Một kịch bản, một agent; không phải số liệu đánh giá. Nhãn đúng do tác giả mapper đặt theo định nghĩa ATT&CK.
+- Status cả 3 job `partial` do `rag_context_incomplete` (RAG bị cắt theo budget).
