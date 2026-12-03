@@ -945,6 +945,11 @@ function renderProvenance(job, windowResult) {
     const by = windowSeverity.severity_source === 'rule_level_floor' ? 'rule level >= 12' : 'nhánh playbook (chưa xác minh)';
     rows.push(['Severity', `Nâng từ ${windowSeverity.model_severity || 'unknown'} bởi ${by}`]);
   }
+  const citation = provenance.citation_check;
+  if (recorded && citation && citation.status && citation.status !== 'not_applicable') {
+    const c = citation.counts || {};
+    rows.push(['Trích dẫn dữ kiện', `${citation.status} · mục ${c.cited_items ?? 0}/${c.items ?? 0} có trích dẫn · ID sai ${c.invalid_ids ?? 0} · chưa trích ${c.uncited ?? 0} · lệch thực thể ${(c.entity_mismatch ?? 0) + (c.unknown_entity ?? 0)} · sai thuật ngữ ${c.term_errors ?? 0}`]);
+  }
   rows.forEach(([label, value]) => {
     const term = document.createElement('dt');
     const description = document.createElement('dd');

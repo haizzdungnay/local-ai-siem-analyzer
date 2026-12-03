@@ -2,6 +2,14 @@
 
 Ngày cập nhật 2026-12-03
 
+## Dữ kiện cửa sổ do code dựng + kiểm trích dẫn (2026-12-03)
+
+- Đã xong (chưa commit, trên main): `ai_module/window_facts.py` (H1 facts/sequences, H2 `citation_check`), nối vào `analysis_service.analyze_aggregate`/`format_window_for_llm`, quy tắc trích dẫn trong system prompt window (`citations=True`), warning `citation_flagged` ở `dashboard_worker`, dòng provenance ở `web/app.js`, `eval/narrative_eval.py`, `tests/test_window_facts.py` (17 test). Chi tiết ở `CHANGELOG.md` Unreleased.
+- Verification: `python -m pytest -q` 988 passed, 3 skipped. `python eval/narrative_eval.py --stub --repeat 1 ...` chạy (LLM giả). Không chạy Ollama/Indexer; không đụng `eval/cases|expected`.
+- Giới hạn: phần LLM CHƯA đo live (model 7B có tuân thủ trích dẫn/giải thích lành tính hay không chưa biết). `citation_check` chỉ gắn cờ, heuristic (user/lệnh trích dẫn có thể dương giả). Mẫu sudo bị giới hạn 20 mẫu khác nhau/nhóm (`MAX_PLAYBOOK_SAMPLES_PER_GROUP`) nên số lần chạy lệnh trùng chỉ là xấp xỉ. PAM sudo gộp theo ±2s dựa trên mẫu đã khử trùng lặp, nhóm PAM được hấp thụ nguyên nhóm. Gmail/PDF chưa hiện citation_check (TODO). `analyze_ip_profile_aggregate` chưa có facts. User sudo nay có thể vào prompt cửa sổ qua CODE_FACTS (trước đây không).
+- Prompt hash đổi chỉ khi bật citations; manifest freeze `manifest-20261202T123102Z` gồm hash prompt mặc định (không đổi) nhưng code đổi sau freeze: cần freeze lại trước held-out.
+- Next: chạy lại cửa sổ cron 11:58–12:02 trên dashboard (`qwen2.5:7b`) và `python eval/narrative_eval.py --config ... --ollama ... --window cron=... --repeat 3`; xem `citation_check`/term_errors; freeze lại manifest.
+
 ## Gán nhãn MITRE bằng code + sàn severity cửa sổ — trên main (2026-12-03)
 
 - Đã xong (`29bcf85`, `09d6ac8`): `ai_module/mitre_mapper.py` quyết định nhãn MITRE từ field + chuỗi hành vi (LLM không còn quyết định nhãn; nhãn LLM gốc ở `provenance.mitre_model_raw`). Sàn severity cửa sổ = max(LLM, nhánh playbook, high nếu level ≥12), chỉ nâng (`provenance.window_severity`). Overclaim bỏ qua mệnh đề mô tả sudo khi cửa sổ có 5402/5403/5407.

@@ -8,6 +8,7 @@ from time import monotonic, perf_counter
 from urllib.parse import urlsplit
 
 import mitre_mapper
+import window_facts
 from extractor import _get_nested, extract_fields, format_for_llm, normalize_mitre_ids
 from playbooks import UNKNOWN_BRANCH, has_sensitive_values, playbook_for_config, window_playbook_findings
 from overclaim import FAILURE_RULE_IDS, SUCCESS_AFTER_FAILURES_RULE_IDS, SUCCESS_RULE_IDS, contradiction_check, overclaim_check
@@ -88,6 +89,9 @@ def _playbook_sample_fields(source: dict) -> dict:
     full_log của 550 không chứa diff, diff chỉ nằm ở field riêng khi bật report_changes.
     """
     diff = str(_get_nested(source, "syscheck.diff") or "")
+    changed = _get_nested(source, "syscheck.changed_attributes")
+    if isinstance(changed, (list, tuple)):
+        changed = ",".join(str(item) for item in changed)
     return {
         "agent_id": str(_get_nested(source, "agent.id") or ""),
         "srcuser": str(_get_nested(source, "data.srcuser") or "")[:200],
@@ -100,6 +104,12 @@ def _playbook_sample_fields(source: dict) -> dict:
         "perm_before": str(_get_nested(source, "syscheck.perm_before") or "")[:16],
         "syscheck_diff": diff[:MAX_PLAYBOOK_DIFF_CHARS],
         "syscheck_diff_truncated": len(diff) > MAX_PLAYBOOK_DIFF_CHARS,
+        # Họ field cho window_facts (ngữ nghĩa FIM/PAM/xác thực theo field, không theo rule id).
+        "syscheck_event": str(_get_nested(source, "syscheck.event") or "")[:16],
+        "syscheck_changed": str(changed or "")[:120],
+        "program_name": str(_get_nested(source, "predecoder.program_name") or "")[:64],
+        "decoder_name": str(_get_nested(source, "decoder.name") or "")[:64],
+        "srcip": str(_get_nested(source, "data.srcip") or "")[:64],
     }
 
 
@@ -299,6 +309,7 @@ def format_window_for_llm(
     max_groups: int = 20,
     max_chars: int = 24000,
     mitre_labels: dict | None = None,
+    facts_block: str = "",
 ) -> tuple[str, dict]:
     """Build a bounded, auditable prompt and return explicit coverage metadata.
 
@@ -322,6 +333,8 @@ def format_window_for_llm(
         f"Unique agents{count_label}: {aggregate['unique_agents']}",
         f"Unique source IPs{count_label}: {aggregate['unique_source_ips']}",
     ]
+    if facts_block:      # dữ kiện do code dựng đứng TRƯỚC danh sách Group; luôn giữ khi fit_prompt giảm nhóm/RAG
+        lines.append("\n" + facts_block)
     included = 0
     represented = 0
     current_chars = sum(map(len, lines)) + len(lines) - 1
@@ -910,11 +923,23 @@ class AnalysisService:
         mitre_mapping = None if aggregate.get("security_test_correlation") else \
             mitre_mapper.map_window_mitre(aggregate, findings)
         mitre_labels = mitre_mapper.group_mitre_labels(mitre_mapping) if mitre_mapping else None
+        # H1: dữ kiện do code dựng (security-test giữ hợp đồng cũ, không thêm). Lỗi dựng không được làm hỏng job.
+        facts_bundle = None
+        if not aggregate.get("security_test_correlation"):
+            try:
+                facts_bundle = window_facts.build_window_facts(aggregate, findings, mitre_mapping, language)
+            except Exception:  # noqa: BLE001
+                facts_bundle = None
+        # Cửa sổ chỉ có fact chung (không luật ngữ nghĩa nào phủ) không thêm giá trị so với danh sách Group:
+        # bỏ khối khỏi prompt và bỏ yêu cầu trích dẫn (prompt như cũ).
+        has_semantic = bool(facts_bundle) and any(f["kind"] != "other" for f in facts_bundle["facts"])
+        facts_block = window_facts.format_facts_block(facts_bundle, language) if has_semantic else ""
         prompt, coverage = format_window_for_llm(
             aggregate,
             max_groups=dashboard_cfg.get("max_groups_in_prompt", 20),
             max_chars=max_chars,
             mitre_labels=mitre_labels,
+            facts_block=facts_block,
         )
         initial_groups = coverage["included_groups"]
         rag_rows = []
@@ -946,14 +971,15 @@ class AnalysisService:
             # Keep the highest-priority group, then drop complete RAG chunks from the end.
             for group_count in range(initial_groups - 1, 0, -1):
                 base, candidate_coverage = format_window_for_llm(
-                    aggregate, max_groups=group_count, max_chars=max_chars, mitre_labels=mitre_labels)
+                    aggregate, max_groups=group_count, max_chars=max_chars, mitre_labels=mitre_labels,
+                    facts_block=facts_block)
                 candidate = render_window(base, group_count, rag_context, rag_provenance)
                 if fits(candidate):
                     coverage = candidate_coverage
                     return candidate
             base, candidate_coverage = format_window_for_llm(
                 aggregate, max_groups=min(1, initial_groups), max_chars=max_chars,
-                mitre_labels=mitre_labels,
+                mitre_labels=mitre_labels, facts_block=facts_block,
             )
             for kept in range(len(rag_rows) - 1, -1, -1):
                 context = "\n".join(row for row, _ in rag_rows[:kept])
@@ -984,6 +1010,7 @@ class AnalysisService:
             trusted_evidence=trusted_evidence,
             keep_alive=DASHBOARD_MODEL_KEEP_ALIVE,
             fit_prompt=fit_prompt,
+            **({"citation_rules": True} if facts_block else {}),
         )
         result, echo_redaction_count = _redact_exact_sample_log_echoes(
             result, _sample_log_redactors(aggregate),
@@ -1040,6 +1067,13 @@ class AnalysisService:
         # báo cáo nhất quán; hai check đó chỉ đọc text nên thứ tự không đổi kết quả của chúng.
         result, provenance["window_severity"] = _apply_window_severity_floor(result, findings, aggregate)
         # Chỉ cảnh báo trong provenance; không sửa summary (chạy trên result đã redact).
+        # H2: kiểm trích dẫn; chỉ ghi provenance (không sửa text). facts lưu gọn: id/kind/rule_ids/ts,
+        # vì text fact chứa lệnh/path thô từ log và sẽ làm phình DB.
+        if facts_bundle is not None:
+            provenance["window_facts"] = window_facts.facts_provenance(facts_bundle)
+            provenance["citation_check"] = (
+                window_facts.citation_check(result, facts_bundle, language) if facts_block
+                else {"status": "not_applicable", "counts": {}})
         provenance["overclaim_check"] = overclaim_check(result, findings, aggregate)
         provenance["contradiction_check"] = contradiction_check(result, aggregate)
         warning = (

@@ -124,7 +124,8 @@ def test_analyze_aggregate_attaches_playbooks_without_extra_llm_call(monkeypatch
     assert output["analysis"]["severity"] == "medium"         # sàn nhánh B2 medium nâng từ low
     assert output["analysis"]["playbooks"][0]["branch_id"] == "B2_unusual_sudo_command_or_context"
     assert output["provenance"]["playbooks"][0]["rule_id"] == "5402"
-    assert "deploy" not in calls[0].split("sample_log=")[0]   # user không vào prompt cửa sổ
+    # user không vào danh sách Group/playbook; chỉ xuất hiện trong khối CODE_FACTS (window-facts-v1, cố ý)
+    assert "deploy" not in calls[0].split("</CODE_FACTS>")[-1].split("sample_log=")[0]
 
     cfg["playbooks"]["enabled"] = False
     output = analysis_service.AnalysisService(cfg).analyze_aggregate(aggregate, "qwen2.5:7b")
