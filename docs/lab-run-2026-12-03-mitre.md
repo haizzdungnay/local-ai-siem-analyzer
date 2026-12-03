@@ -44,3 +44,17 @@ T1078 (`pam_session_not_login`).
 
 - Một kịch bản, một agent; không phải số liệu đánh giá. Nhãn đúng do tác giả mapper đặt theo định nghĩa ATT&CK.
 - Status cả 3 job `partial` do `rag_context_incomplete` (RAG bị cắt theo budget).
+
+## Diễn giải: CODE_FACTS + trích dẫn (job #294 → #300, cùng cửa sổ)
+
+| Job | Code | Kể chuỗi tạo→sửa→xóa | Nhắc `/bin/bash` (F5) | Lỗi thuật ngữ | Mục có trích dẫn | citation_check |
+|---|---|---|---|---|---|---|
+| #294 | `09d6ac8` (chưa có facts) | ✗ | ✗ | "đăng nhập sudo", "thuộc tính" | — | — |
+| #295–#297 | `64c614c` (facts, trích dẫn bằng chỉ dẫn) | ✓ 3/3 | ✗ 0/3 | "thuộc tính" 1/3 | 0/9 (7B bỏ qua chỉ dẫn hoặc viết "(F2)") | flagged |
+| #298–#300 | `9822c71` (schema enum `cites`, fact ★) | ✓ 3/3 | ✓ 3/3 ("mở shell root" [F5]) | 0/3 | 10/11 (`uncited` 0) | flagged: `entity_mismatch` 3–4 |
+
+- `missed_priority` = 0 ở cả 3 lần (★ = F3, F5). Tên máy được gọi là "máy", người dùng là "người dùng" (không còn `host_as_user`).
+- `entity_mismatch` còn lại: "Người dùng labuser đã tạo file … [F1, F3]" — fact FIM không có actor (whodata tắt); quy kết người
+  tạo file đến từ tương quan với sudo `tee` (F2), model không trích F2. Bộ kiểm bắt đúng: quy kết actor phải trích fact có actor.
+- #299 và #300 cho output giống hệt; #298 khác (lần đầu sau khi nạp lại). Severity medium do model ở cả 3 lần.
+- Hộp chi tiết batch hiện đúng Alerts/Max level/Severity/tóm tắt AI.

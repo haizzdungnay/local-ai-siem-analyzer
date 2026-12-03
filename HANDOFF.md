@@ -2,6 +2,8 @@
 
 Ngày cập nhật 2026-12-03
 
+- Lab #298–#300 (`9822c71`, live): trích dẫn 10/11, F5 nhắc 3/3, 0 term_errors, missed_priority 0; còn entity_mismatch quy kết actor cho fact FIM (cần trích F2). Next: freeze lại manifest.
+
 ## Trích dẫn constrained + fact ưu tiên + sửa hộp batch (2026-12-03)
 
 - Đã xong (chưa commit, trên main): schema động `cites` enum cho Ollama `format=`, flatten về `"<text> [F3, SEQ1]"` (UI/store/export không đổi), `provenance.citations`; fact ★ + dòng entity máy/người dùng trong CODE_FACTS; `citation_check` thêm `missed_priority`, `host_as_user`, nhận `(F2, F5)`; sửa FP term "attribute"; sửa `openBatchDetails` (`ai_module/web/app.js`). Chi tiết ở `CHANGELOG.md` Unreleased.
