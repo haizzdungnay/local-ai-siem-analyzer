@@ -54,7 +54,7 @@ MANIFEST_PUBLICATION_FILES = {"CHANGELOG.md", "HANDOFF.md"}
 SOURCE_FILES = (
     "ai_module/llm.py", "ai_module/playbooks.py", "ai_module/rag.py", "ai_module/extractor.py",
     "ai_module/overclaim.py", "ai_module/context_budget.py", "ai_module/analysis_service.py",
-    "ai_module/reader.py", "ai_module/config.example.yaml",
+    "ai_module/reader.py", "ai_module/mitre_mapper.py", "ai_module/config.example.yaml",
 )
 KB_GLOBS = ("ai_module/rag_data/*.json", "ai_module/rag_data_full/*.json")
 PLAYBOOK_FILE = "ai_module/rag_data/playbooks.yaml"
@@ -172,6 +172,19 @@ def _git(root: Path, *args: str) -> str | None:
     except (OSError, subprocess.SubprocessError):
         return None
     return done.stdout.decode("utf-8", "replace").rstrip()
+
+
+def _git_is_ancestor(root: Path, ancestor: str, descendant: str) -> bool:
+    try:
+        done = subprocess.run(
+            ["git", "-C", str(root), "merge-base", "--is-ancestor", ancestor, descendant],
+            capture_output=True,
+            check=False,
+            timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return done.returncode == 0
 
 
 def collect_git(root: Path) -> dict:
@@ -499,7 +512,13 @@ def verify_manifest(manifest: dict, root: Path = ROOT, *, check_services: bool =
                     allowed = {*MANIFEST_PUBLICATION_FILES, rel_manifest}
             changed = _git(root, "diff", "--name-only", f"{git['head']}..{now_git.get('head')}")
             changed_paths = {line.strip() for line in (changed or "").splitlines() if line.strip()}
-            if not allowed or not changed_paths or not changed_paths.issubset(allowed) or rel_manifest not in changed_paths:
+            if (
+                not _git_is_ancestor(root, git["head"], str(now_git.get("head")))
+                or not allowed
+                or not changed_paths
+                or not changed_paths.issubset(allowed)
+                or rel_manifest not in changed_paths
+            ):
                 drift.append(f"git.head: {git['head'][:12]} -> {str(now_git.get('head'))[:12]}")
             else:
                 notes.append("git.head: chấp nhận publication commit chỉ gồm manifest và ledger")
@@ -538,16 +557,49 @@ def verify_manifest(manifest: dict, root: Path = ROOT, *, check_services: bool =
                 drift.append(f"prompts.{key}: khác manifest")
     if check_services:
         cfg, _, _ = load_config_raw(config_path, root)
+        recorded_ollama = manifest.get("ollama") or {}
+        recorded_version = recorded_ollama.get("version")
         recorded = (manifest.get("ollama") or {}).get("models") or {}
         live = collect_ollama(_ollama_base_url(cfg), list(recorded))
-        if isinstance(live.get("version"), dict):
-            notes.append("ollama: không truy cập được, bỏ qua kiểm digest")
+        live_version = live.get("version")
+        if isinstance(recorded_version, str):
+            if isinstance(live_version, dict):
+                drift.append(f"ollama.version: unavailable ({live_version.get('reason', 'unknown')})")
+            elif live_version != recorded_version:
+                drift.append(f"ollama.version: {recorded_version} -> {live_version}")
+        elif isinstance(recorded_version, dict) and recorded_version.get("status") == "unavailable":
+            drift.append("ollama.version: manifest ghi unavailable")
+        elif recorded_version is not None:
+            drift.append("ollama.version: manifest có giá trị không hợp lệ")
+        if isinstance(live_version, dict):
+            notes.append("ollama: không truy cập được, bỏ qua kiểm digest model")
         else:
             for name, spec in recorded.items():
-                if isinstance(spec, dict) and spec.get("digest"):
+                if isinstance(spec, dict) and spec.get("status") == "unavailable":
+                    drift.append(f"ollama.models.{name}: manifest ghi unavailable")
+                elif isinstance(spec, dict) and spec.get("digest"):
                     now_spec = (live.get("models") or {}).get(name) or {}
                     if now_spec.get("digest") != spec["digest"]:
                         drift.append(f"ollama.models.{name}.digest: {str(spec['digest'])[:12]} -> {str(now_spec.get('digest'))[:12]}")
+        recorded_indexer = manifest.get("indexer") or {}
+        live_indexer = collect_indexer(cfg)
+        if isinstance(recorded_indexer.get("version"), str):
+            if live_indexer.get("status") == "unavailable":
+                drift.append(f"indexer: unavailable ({live_indexer.get('reason', 'unknown')})")
+            elif live_indexer.get("version") != recorded_indexer["version"]:
+                drift.append(f"indexer.version: {recorded_indexer['version']} -> {live_indexer.get('version')}")
+        elif recorded_indexer.get("status") == "unavailable":
+            drift.append("indexer: manifest ghi unavailable")
+        recorded_mapping = recorded_indexer.get("timestamp_mapping")
+        if isinstance(recorded_mapping, dict) and isinstance(recorded_mapping.get("sha256"), str):
+            live_mapping = live_indexer.get("timestamp_mapping") if isinstance(live_indexer, dict) else None
+            if not isinstance(live_mapping, dict) or not isinstance(live_mapping.get("sha256"), str):
+                drift.append("indexer.timestamp_mapping: unavailable")
+            elif live_mapping.get("sha256") != recorded_mapping["sha256"]:
+                drift.append(
+                    "indexer.timestamp_mapping.sha256: "
+                    f"{recorded_mapping['sha256'][:12]} -> {str(live_mapping.get('sha256'))[:12]}"
+                )
     return drift, notes
 
 

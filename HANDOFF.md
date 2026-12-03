@@ -19,6 +19,12 @@ Ngày cập nhật 2026-12-03
 - Giới hạn: phần LLM CHƯA đo live (model 7B có tuân thủ trích dẫn/giải thích lành tính hay không chưa biết). `citation_check` chỉ gắn cờ, heuristic (user/lệnh trích dẫn có thể dương giả). Mẫu sudo bị giới hạn 20 mẫu khác nhau/nhóm (`MAX_PLAYBOOK_SAMPLES_PER_GROUP`) nên số lần chạy lệnh trùng chỉ là xấp xỉ. PAM sudo gộp theo ±2s dựa trên mẫu đã khử trùng lặp, nhóm PAM được hấp thụ nguyên nhóm. Gmail/PDF chưa hiện citation_check (TODO). `analyze_ip_profile_aggregate` chưa có facts. User sudo nay có thể vào prompt cửa sổ qua CODE_FACTS (trước đây không).
 - Prompt hash đổi chỉ khi bật citations; manifest freeze `manifest-20261202T123102Z` gồm hash prompt mặc định (không đổi) nhưng code đổi sau freeze: cần freeze lại trước held-out.
 - Next: chạy lại cửa sổ cron 11:58–12:02 trên dashboard (`qwen2.5:7b`) và `python eval/narrative_eval.py --config ... --ollama ... --window cron=... --repeat 3`; xem `citation_check`/term_errors; freeze lại manifest.
+## #40 verifier sau đồng bộ main mới nhất (2026-12-03)
+
+- Đã rebase nhánh lên `origin/main@ddab4a2`, gồm MITRE mapper và sàn severity cửa sổ. `SOURCE_FILES` của manifest hash thêm `ai_module/mitre_mapper.py`.
+- `--check-services` hiện so version Ollama, digest model, version Indexer và hash mapping timestamp; dịch vụ unavailable tạo drift. Publication commit yêu cầu recorded SHA là ancestor của HEAD và diff phải có manifest cùng hai ledger.
+- Regression `tests/test_freeze_manifest.py`: **23 passed**. Full suite: **982 passed, 2 skipped**. Skip do thiếu `CyberCrew/notmythos-8b` và benchmark RAG live chưa opt-in.
+- Runtime/config vẫn blocker: Indexer :9200 chưa reachable; config local không khớp baseline 7B/playbook/extractor của manifest 02/12. Không sửa `ai_module/config.yaml`, không chạm worktree Nguyên.
 
 ## Gán nhãn MITRE bằng code + sàn severity cửa sổ — trên main (2026-12-03)
 
@@ -30,14 +36,14 @@ Ngày cập nhật 2026-12-03
 
 ## Đồng bộ main và rà issue agent (2026-12-03)
 
-- `main` fast-forward từ `d476cfe` lên `fbdf9d5`, hiện trùng `origin/main`. Chỉ giữ sửa cục bộ trong `CHANGELOG.md` và `HANDOFF.md`. Không đổi code hoặc các worktree riêng của Nguyên.
+- Nhánh audit đã rebase lên `origin/main@ddab4a2`; local ref `main` vẫn ở `fbdf9d5`. Chỉ sửa verifier và ledger trên nhánh audit. Không đổi code hoặc các worktree riêng của Nguyên.
 - Issue chính của Dương là [#40](https://github.com/haizzdungnay/local-ai-siem-analyzer/issues/40), vẫn mở và đã hoàn tất phần merge #39/#38/#41–#44 cùng freeze manifest. Việc còn lại là held-out theo [#27](https://github.com/haizzdungnay/local-ai-siem-analyzer/issues/27), soạn và gán nhãn trước khi chạy, kiểm manifest trước/sau và không sửa playbook, prompt hoặc model trong vòng held-out.
 - [#32](https://github.com/haizzdungnay/local-ai-siem-analyzer/issues/32) vẫn là gate nghiệm thu R0, còn các mục PARTIAL/BLOCKED theo bảng ngày 02/12. [#14](https://github.com/haizzdungnay/local-ai-siem-analyzer/issues/14) và [#15](https://github.com/haizzdungnay/local-ai-siem-analyzer/issues/15) là bước R1 sau gate này. [#23](https://github.com/haizzdungnay/local-ai-siem-analyzer/issues/23) là phần phối hợp playbook của Nguyên, không chạm vào.
 - GitHub hiện không resolve #13 và #34. #14 còn tham chiếu #13 trong body, trong khi code RAG đã ở PR #33 và context ở PR #37. Cần sửa liên kết issue khi có lượt tài liệu phù hợp.
-- Verification: `python -m pytest -q -p no:cacheprovider --tb=short -rs` đạt **953 passed, 2 skipped**. Hai skip do Ollama localhost chưa chạy và benchmark RAG live chưa opt-in. `git diff --check` sạch.
-- Verification blocker: `python scripts/freeze_manifest.py --verify eval/manifests/manifest-20261202T123102Z.json` trả exit 1 với 3 drift. Manifest ghi `git.head=dc6d8c6` trong khi HEAD là `fbdf9d5`, worktree có `CHANGELOG.md` và `HANDOFF.md` cục bộ, và manifest tham chiếu `ai_module/rag_data/elastic_playbooks.json` bị ignore nhưng không tồn tại. Chưa coi freeze hợp lệ.
+- Verification: `python -m pytest -q -p no:cacheprovider --tb=short -rs` đạt **982 passed, 2 skipped**. `git diff --check` sạch.
+- Verification blocker: manifest 02/12 không còn là baseline sau `main@ddab4a2`; verify hiện bắt đúng drift code, Ollama version và Indexer unavailable. Chưa coi freeze hợp lệ.
 - Đã sửa cục bộ `scripts/freeze_manifest.py`: bỏ file Elastic generated bị ignore khỏi manifest mới, tương thích manifest cũ thiếu file này, giữ đúng tên file từ Git porcelain status và chỉ chấp nhận publication commit gồm manifest cùng hai ledger. Regression freeze đạt 19 pass.
-- Commit `fe5e7d5` đã ghi fix. Manifest thử `eval/manifests/manifest-20261203T125104Z.json` có `git.dirty=false` và verify cấu trúc PASS, nhưng `indexer` là `unavailable` do ConnectTimeout. `--check-services` cũng xác nhận Ollama local đang ở phiên bản 0.35.1, khác evidence 0.40.19 trong manifest cũ. Artifact thử chưa commit.
+- Commit cũ `fe5e7d5` đã ghi fix trước khi đồng bộ `main` mới. Manifest thử `eval/manifests/manifest-20261203T125104Z.json` có `git.dirty=false` và verify cấu trúc PASS, nhưng `indexer` là `unavailable` do ConnectTimeout. Probe ghi Ollama local ở phiên bản 0.35.1, khác evidence 0.40.19 trong manifest cũ. Artifact thử chưa commit.
 - Blocker: SIEM remote không reachable; Docker Desktop local chưa có Linux engine và compose repo chỉ là placeholder profile `never`. Chưa chạy held-out, chưa commit manifest thử.
 - Next: khởi động đúng Wazuh lab/Indexer :9200, chạy lại manifest trên cây sạch với `qwen2.5:7b`, kiểm `indexer`/Ollama không `unavailable`, commit manifest publication rồi bắt đầu #27.
 

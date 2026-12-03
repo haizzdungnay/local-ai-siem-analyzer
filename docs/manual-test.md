@@ -841,7 +841,7 @@ python scripts/freeze_manifest.py --verify eval/manifests/manifest-<UTC>.json --
 
 - Manifest ghi Git SHA, OS/Python/package, hash prompt/schema/playbook/rule Wazuh/KB/config đã sanitize, digest model Ollama và phiên bản Indexer. Host Ollama/Indexer, IP, user, password không được ghi (`<OLLAMA_HOST>`, `<INDEXER_HOST>`).
 - Dịch vụ tắt hoặc chưa cấu hình credential thì mục đó ghi `unavailable` kèm lý do; mở lại dịch vụ rồi chạy lại trước khi chốt.
-- `--verify` thoát mã 1 nếu SHA, hash file hoặc digest model đã đổi (drift). Chạy lại sau held-out để chứng minh không có thay đổi giữa chừng.
+- `--verify` thoát mã 1 nếu SHA, hash file, version Ollama/Indexer, digest model, mapping timestamp hoặc dịch vụ bắt buộc đã đổi/không truy cập được. Chạy lại sau held-out để chứng minh không có thay đổi giữa chừng.
 
 ## 14. Cleanup và kiểm tra cuối
 

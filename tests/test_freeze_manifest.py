@@ -218,6 +218,7 @@ def test_verify_accepts_manifest_publication_commit(tmp_path, monkeypatch):
         ("diff", "--name-only", "old-head..new-head"): "CHANGELOG.md\nHANDOFF.md\neval/manifests/m.json\n",
     }
     monkeypatch.setattr(fm, "_git", lambda root, *args: values.get(args))
+    monkeypatch.setattr(fm, "_git_is_ancestor", lambda *args: True)
     drift, notes = fm.verify_manifest(manifest, root, manifest_path=root / "eval" / "manifests" / "m.json")
     assert not any(item.startswith("git.head") for item in drift)
     assert any("publication commit" in note for note in notes)
@@ -234,9 +235,29 @@ def test_verify_rejects_code_change_after_manifest(tmp_path, monkeypatch):
         ("status", "--porcelain", "-uno"): "",
         ("rev-parse", "--abbrev-ref", "HEAD"): "main",
         ("rev-parse", "origin/main"): "new-head",
-        ("diff", "--name-only", "old-head..new-head"): "CHANGELOG.md\nscripts/freeze_manifest.py\n",
+        ("diff", "--name-only", "old-head..new-head"): "CHANGELOG.md\neval/manifests/m.json\nscripts/freeze_manifest.py\n",
     }
     monkeypatch.setattr(fm, "_git", lambda root, *args: values.get(args))
+    monkeypatch.setattr(fm, "_git_is_ancestor", lambda *args: True)
+    drift, _ = fm.verify_manifest(manifest, root, manifest_path=root / "eval" / "manifests" / "m.json")
+    assert any(item.startswith("git.head") for item in drift)
+
+
+def test_verify_rejects_non_ancestor_publication_commit(tmp_path, monkeypatch):
+    root = _make_root(tmp_path)
+    monkeypatch.setattr(requests, "get", _down)
+    manifest = fm.build_manifest(root, purpose="t", now=NOW)
+    manifest["git"] = {"head": "old-head", "branch": "main", "dirty": False}
+    manifest["manifest_sha256"] = fm.manifest_digest(manifest)
+    values = {
+        ("rev-parse", "HEAD"): "new-head",
+        ("status", "--porcelain", "-uno"): "",
+        ("rev-parse", "--abbrev-ref", "HEAD"): "main",
+        ("rev-parse", "origin/main"): "new-head",
+        ("diff", "--name-only", "old-head..new-head"): "CHANGELOG.md\nHANDOFF.md\neval/manifests/m.json\n",
+    }
+    monkeypatch.setattr(fm, "_git", lambda root, *args: values.get(args))
+    monkeypatch.setattr(fm, "_git_is_ancestor", lambda *args: False)
     drift, _ = fm.verify_manifest(manifest, root, manifest_path=root / "eval" / "manifests" / "m.json")
     assert any(item.startswith("git.head") for item in drift)
 
@@ -249,6 +270,66 @@ def test_verify_ignores_legacy_missing_generated_kb(tmp_path, monkeypatch):
     drift, notes = fm.verify_manifest(manifest, root)
     assert not any("elastic_playbooks" in item for item in drift)
     assert any("generated bị ignore" in note for note in notes)
+
+
+def test_verify_ignores_legacy_present_generated_kb(tmp_path, monkeypatch):
+    root = _make_root(tmp_path)
+    generated = root / "ai_module" / "rag_data" / "elastic_playbooks.json"
+    generated.write_text("[]\n", encoding="utf-8")
+    monkeypatch.setattr(requests, "get", _down)
+    manifest = fm.build_manifest(root, purpose="t", now=NOW)
+    manifest["files"]["entries"]["ai_module/rag_data/elastic_playbooks.json"] = {"sha256": "legacy"}
+    drift, notes = fm.verify_manifest(manifest, root)
+    assert not any("elastic_playbooks" in item for item in drift)
+    assert any("bị ignore, bỏ qua kiểm hash" in note for note in notes)
+
+
+def test_verify_check_services_detects_ollama_version_and_unavailable(tmp_path, monkeypatch):
+    root = _make_root(tmp_path)
+    monkeypatch.setattr(requests, "get", _down)
+    manifest = fm.build_manifest(root, purpose="t", now=NOW)
+    manifest["ollama"] = {"version": "0.40.19", "models": {"qwen2.5:7b": {"digest": "abc"}}}
+    manifest["manifest_sha256"] = fm.manifest_digest(manifest)
+    monkeypatch.setattr(fm, "collect_ollama", lambda *args: {
+        "version": "0.35.1",
+        "models": {"qwen2.5:7b": {"digest": "abc"}},
+    })
+    drift, _ = fm.verify_manifest(manifest, root, check_services=True)
+    assert any(item.startswith("ollama.version:") for item in drift)
+    monkeypatch.setattr(fm, "collect_ollama", lambda *args: {
+        "version": {"status": "unavailable", "reason": "timeout"},
+        "models": {},
+    })
+    drift, _ = fm.verify_manifest(manifest, root, check_services=True)
+    assert any(item.startswith("ollama.version: unavailable") for item in drift)
+
+
+def test_verify_check_services_detects_indexer_version_mapping_and_unavailable(tmp_path, monkeypatch):
+    root = _make_root(tmp_path)
+    monkeypatch.setattr(requests, "get", _down)
+    manifest = fm.build_manifest(root, purpose="t", now=NOW)
+    manifest["ollama"] = {"version": "0.40.19", "models": {"qwen2.5:7b": {"digest": "abc"}}}
+    manifest["indexer"] = {
+        "version": "7.10.2", "distribution": "opensearch", "lucene_version": "9.10.0",
+        "timestamp_mapping": {"sha256": "mapping-a"},
+    }
+    manifest["manifest_sha256"] = fm.manifest_digest(manifest)
+    monkeypatch.setattr(fm, "collect_ollama", lambda *args: {
+        "version": "0.40.19", "models": {"qwen2.5:7b": {"digest": "abc"}},
+    })
+    monkeypatch.setattr(fm, "collect_indexer", lambda *args: {
+        "version": "7.10.3", "distribution": "opensearch", "lucene_version": "9.10.0",
+        "timestamp_mapping": {"sha256": "mapping-b"},
+    })
+    drift, _ = fm.verify_manifest(manifest, root, check_services=True)
+    assert any(item.startswith("indexer.version:") for item in drift)
+    assert any(item.startswith("indexer.timestamp_mapping.sha256:") for item in drift)
+    monkeypatch.setattr(fm, "collect_indexer", lambda *args: {
+        "status": "unavailable", "reason": "timeout",
+    })
+    drift, _ = fm.verify_manifest(manifest, root, check_services=True)
+    assert any(item.startswith("indexer: unavailable") for item in drift)
+    assert any(item.startswith("indexer.timestamp_mapping: unavailable") for item in drift)
 
 
 def test_verify_detects_edited_manifest_and_cli_exit_codes(tmp_path, monkeypatch, capsys):
@@ -284,5 +365,6 @@ def test_real_repo_manifest_has_no_ip_and_covers_repo_files(monkeypatch):
     text = json.dumps(manifest)
     assert not fm.IPV4_RE.search(text.replace("<IP>", ""))
     assert "ai_module/rag_data/playbooks.yaml" in manifest["files"]["entries"]
+    assert "ai_module/mitre_mapper.py" in manifest["files"]["entries"]
     assert any(k.startswith("infra/wazuh/rules/") for k in manifest["files"]["entries"])
     assert manifest["prompts"]["prompt_version"]
