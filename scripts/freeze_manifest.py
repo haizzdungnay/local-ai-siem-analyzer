@@ -48,6 +48,7 @@ INDEXER_HOST_PLACEHOLDER = "<INDEXER_HOST>"
 ALERT_INDEX_PATTERN = "wazuh-alerts-*"
 PACKAGES = ("requests", "PyYAML", "chromadb", "ollama", "Flask", "waitress", "pytest")
 TEXT_SUFFIXES = {".py", ".yaml", ".yml", ".json", ".xml", ".md", ".txt", ".csv", ".html", ".js", ".css"}
+MANIFEST_PUBLICATION_FILES = {"CHANGELOG.md", "HANDOFF.md"}
 
 # Nguồn prompt/schema/chính sách; hash từng file (đổi dòng nào cũng thành drift).
 SOURCE_FILES = (
@@ -57,6 +58,7 @@ SOURCE_FILES = (
 )
 KB_GLOBS = ("ai_module/rag_data/*.json", "ai_module/rag_data_full/*.json")
 PLAYBOOK_FILE = "ai_module/rag_data/playbooks.yaml"
+GENERATED_IGNORED_FILES = {"ai_module/rag_data/elastic_playbooks.json"}
 RULE_GLOB = "infra/wazuh/rules/*.xml"
 EVAL_FILES = ("eval/test_set_lock.json", "eval/manifest.json", "eval/blind_cases.json")
 EVAL_TREES = ("eval/cases", "eval/expected", "eval/stratified_370")
@@ -169,7 +171,7 @@ def _git(root: Path, *args: str) -> str | None:
         done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, check=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
         return None
-    return done.stdout.decode("utf-8", "replace").strip()
+    return done.stdout.decode("utf-8", "replace").rstrip()
 
 
 def collect_git(root: Path) -> dict:
@@ -177,7 +179,7 @@ def collect_git(root: Path) -> dict:
     if head is None:
         return unavailable("git không chạy được hoặc không phải repo")
     status = _git(root, "status", "--porcelain", "-uno") or ""
-    modified = sorted({line[3:].split(" -> ")[-1] for line in status.splitlines() if len(line) > 3})
+    modified = sorted({line[2:].strip().split(" -> ")[-1] for line in status.splitlines() if len(line) > 2})
     return {
         "head": head,
         "branch": _git(root, "rev-parse", "--abbrev-ref", "HEAD"),
@@ -222,7 +224,11 @@ def collect_files(root: Path, config_path: Path | None = None) -> dict:
     """Hash từng file theo đường dẫn tương đối (key sắp xếp)."""
     rels: set[str] = {PLAYBOOK_FILE, *SOURCE_FILES, *EVAL_FILES}
     for pattern in (RULE_GLOB, *KB_GLOBS):
-        rels.update(p.relative_to(root).as_posix() for p in root.glob(pattern))
+        rels.update(
+            rel
+            for p in root.glob(pattern)
+            if (rel := p.relative_to(root).as_posix()) not in GENERATED_IGNORED_FILES
+        )
     entries = {}
     for rel in sorted(rels):
         if (root / rel).exists() or rel in (PLAYBOOK_FILE,):
@@ -471,7 +477,7 @@ def build_manifest(root: Path = ROOT, *, purpose: str, operator: str | None = No
 
 
 def verify_manifest(manifest: dict, root: Path = ROOT, *, check_services: bool = False,
-                    config_path: Path | None = None) -> tuple[list[str], list[str]]:
+                    config_path: Path | None = None, manifest_path: Path | None = None) -> tuple[list[str], list[str]]:
     """Trả (drift, notes). drift rỗng nghĩa là repo khớp manifest."""
     root = Path(root)
     drift: list[str] = []
@@ -482,7 +488,21 @@ def verify_manifest(manifest: dict, root: Path = ROOT, *, check_services: bool =
     now_git = collect_git(root)
     if "head" in git:
         if now_git.get("head") != git["head"]:
-            drift.append(f"git.head: {git['head'][:12]} -> {str(now_git.get('head'))[:12]}")
+            allowed = set()
+            rel_manifest = None
+            if manifest_path is not None:
+                try:
+                    rel_manifest = Path(manifest_path).resolve().relative_to(root.resolve()).as_posix()
+                except ValueError:
+                    rel_manifest = None
+                if rel_manifest:
+                    allowed = {*MANIFEST_PUBLICATION_FILES, rel_manifest}
+            changed = _git(root, "diff", "--name-only", f"{git['head']}..{now_git.get('head')}")
+            changed_paths = {line.strip() for line in (changed or "").splitlines() if line.strip()}
+            if not allowed or not changed_paths or not changed_paths.issubset(allowed) or rel_manifest not in changed_paths:
+                drift.append(f"git.head: {git['head'][:12]} -> {str(now_git.get('head'))[:12]}")
+            else:
+                notes.append("git.head: chấp nhận publication commit chỉ gồm manifest và ledger")
         if now_git.get("dirty") and not git.get("dirty"):
             drift.append(f"git.dirty: working tree có thay đổi {now_git.get('modified_tracked_files')}")
     else:
@@ -494,6 +514,12 @@ def verify_manifest(manifest: dict, root: Path = ROOT, *, check_services: bool =
             notes.append(f"{rel}: lúc ghi không có hash, bỏ qua")
             continue
         path = root / rel
+        if rel in GENERATED_IGNORED_FILES:
+            if path.exists():
+                notes.append(f"{rel}: file generated bị ignore, bỏ qua kiểm hash legacy")
+            else:
+                notes.append(f"{rel}: file generated bị ignore không có trong clone, bỏ qua")
+            continue
         if not path.exists():
             drift.append(f"{rel}: file không còn tồn tại")
             continue
@@ -556,7 +582,8 @@ def main(argv: list[str] | None = None) -> int:
         except (OSError, ValueError) as exc:
             print(f"Không đọc được manifest: {type(exc).__name__}", file=sys.stderr)
             return 2
-        drift, notes = verify_manifest(manifest, ROOT, check_services=args.check_services, config_path=config_path)
+        drift, notes = verify_manifest(manifest, ROOT, check_services=args.check_services,
+                                       config_path=config_path, manifest_path=Path(args.verify))
         for note in notes:
             print(f"NOTE  {note}")
         for item in drift:

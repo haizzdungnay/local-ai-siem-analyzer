@@ -832,7 +832,7 @@ Dừng app bằng `Ctrl+C`. Scheduler chỉ chạy khi process dashboard đang c
 
 ## 13b. Freeze manifest trước held-out (#27/#32)
 
-Chạy trên máy bàn sau khi merge xong các PR và trước khi bắt đầu held-out; không commit manifest nếu `git.dirty` là `true`.
+Chạy trên máy bàn sau khi merge xong các PR và trước khi bắt đầu held-out; không ghi manifest nếu `git.dirty` là `true`. Publication commit có thể thêm manifest cùng `CHANGELOG.md` và `HANDOFF.md`; `--verify` chấp nhận đúng nhóm file này.
 
 ```powershell
 python scripts/freeze_manifest.py --purpose freeze-before-heldout --operator <tên> --model qwen2.5:7b --browser "<trình duyệt + phiên bản>"

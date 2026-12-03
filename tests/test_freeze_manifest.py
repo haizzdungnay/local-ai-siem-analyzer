@@ -162,6 +162,34 @@ def test_file_entries_cover_playbook_and_rules(tmp_path, monkeypatch):
     assert "ai_module/rag_data/wazuh_rules.json" in entries
 
 
+def test_file_entries_skip_ignored_generated_playbook_kb(tmp_path, monkeypatch):
+    root = _make_root(tmp_path)
+    generated = root / "ai_module" / "rag_data" / "elastic_playbooks.json"
+    generated.write_text("[]\n", encoding="utf-8")
+    monkeypatch.setattr(requests, "get", _down)
+    entries = fm.build_manifest(root, purpose="t", now=NOW)["files"]["entries"]
+    assert "ai_module/rag_data/elastic_playbooks.json" not in entries
+
+
+def test_collect_git_keeps_first_character_of_modified_path(monkeypatch, tmp_path):
+    values = {
+        ("rev-parse", "HEAD"): "abc123",
+        ("status", "--porcelain", "-uno"): "M  CHANGELOG.md\n M HANDOFF.md\n",
+        ("rev-parse", "--abbrev-ref", "HEAD"): "main",
+        ("rev-parse", "origin/main"): "abc123",
+    }
+    monkeypatch.setattr(fm, "_git", lambda root, *args: values.get(args))
+    assert fm.collect_git(tmp_path)["modified_tracked_files"] == ["CHANGELOG.md", "HANDOFF.md"]
+
+
+def test_git_status_preserves_porcelain_prefix(monkeypatch, tmp_path):
+    class _Done:
+        stdout = b" M CHANGELOG.md\n M HANDOFF.md\n"
+
+    monkeypatch.setattr(fm.subprocess, "run", lambda *args, **kwargs: _Done())
+    assert fm._git(tmp_path, "status", "--porcelain", "-uno") == " M CHANGELOG.md\n M HANDOFF.md"
+
+
 def test_verify_detects_modified_playbook(tmp_path, monkeypatch):
     root = _make_root(tmp_path)
     monkeypatch.setattr(requests, "get", _down)
@@ -174,6 +202,53 @@ def test_verify_detects_modified_playbook(tmp_path, monkeypatch):
     (root / "infra" / "wazuh" / "rules" / "r.xml").unlink()
     drift, _ = fm.verify_manifest(manifest, root)
     assert any("r.xml: file không còn" in d for d in drift)
+
+
+def test_verify_accepts_manifest_publication_commit(tmp_path, monkeypatch):
+    root = _make_root(tmp_path)
+    monkeypatch.setattr(requests, "get", _down)
+    manifest = fm.build_manifest(root, purpose="t", now=NOW)
+    manifest["git"] = {"head": "old-head", "branch": "main", "dirty": False}
+    manifest["manifest_sha256"] = fm.manifest_digest(manifest)
+    values = {
+        ("rev-parse", "HEAD"): "new-head",
+        ("status", "--porcelain", "-uno"): "",
+        ("rev-parse", "--abbrev-ref", "HEAD"): "main",
+        ("rev-parse", "origin/main"): "new-head",
+        ("diff", "--name-only", "old-head..new-head"): "CHANGELOG.md\nHANDOFF.md\neval/manifests/m.json\n",
+    }
+    monkeypatch.setattr(fm, "_git", lambda root, *args: values.get(args))
+    drift, notes = fm.verify_manifest(manifest, root, manifest_path=root / "eval" / "manifests" / "m.json")
+    assert not any(item.startswith("git.head") for item in drift)
+    assert any("publication commit" in note for note in notes)
+
+
+def test_verify_rejects_code_change_after_manifest(tmp_path, monkeypatch):
+    root = _make_root(tmp_path)
+    monkeypatch.setattr(requests, "get", _down)
+    manifest = fm.build_manifest(root, purpose="t", now=NOW)
+    manifest["git"] = {"head": "old-head", "branch": "main", "dirty": False}
+    manifest["manifest_sha256"] = fm.manifest_digest(manifest)
+    values = {
+        ("rev-parse", "HEAD"): "new-head",
+        ("status", "--porcelain", "-uno"): "",
+        ("rev-parse", "--abbrev-ref", "HEAD"): "main",
+        ("rev-parse", "origin/main"): "new-head",
+        ("diff", "--name-only", "old-head..new-head"): "CHANGELOG.md\nscripts/freeze_manifest.py\n",
+    }
+    monkeypatch.setattr(fm, "_git", lambda root, *args: values.get(args))
+    drift, _ = fm.verify_manifest(manifest, root, manifest_path=root / "eval" / "manifests" / "m.json")
+    assert any(item.startswith("git.head") for item in drift)
+
+
+def test_verify_ignores_legacy_missing_generated_kb(tmp_path, monkeypatch):
+    root = _make_root(tmp_path)
+    monkeypatch.setattr(requests, "get", _down)
+    manifest = fm.build_manifest(root, purpose="t", now=NOW)
+    manifest["files"]["entries"]["ai_module/rag_data/elastic_playbooks.json"] = {"sha256": "legacy"}
+    drift, notes = fm.verify_manifest(manifest, root)
+    assert not any("elastic_playbooks" in item for item in drift)
+    assert any("generated bị ignore" in note for note in notes)
 
 
 def test_verify_detects_edited_manifest_and_cli_exit_codes(tmp_path, monkeypatch, capsys):
