@@ -37,7 +37,9 @@ Ngày cập nhật 2026-12-03
 - Verification: `python -m pytest -q -p no:cacheprovider --tb=short -rs` đạt **953 passed, 2 skipped**. Hai skip do Ollama localhost chưa chạy và benchmark RAG live chưa opt-in. `git diff --check` sạch.
 - Verification blocker: `python scripts/freeze_manifest.py --verify eval/manifests/manifest-20261202T123102Z.json` trả exit 1 với 3 drift. Manifest ghi `git.head=dc6d8c6` trong khi HEAD là `fbdf9d5`, worktree có `CHANGELOG.md` và `HANDOFF.md` cục bộ, và manifest tham chiếu `ai_module/rag_data/elastic_playbooks.json` bị ignore nhưng không tồn tại. Chưa coi freeze hợp lệ.
 - Đã sửa cục bộ `scripts/freeze_manifest.py`: bỏ file Elastic generated bị ignore khỏi manifest mới, tương thích manifest cũ thiếu file này, giữ đúng tên file từ Git porcelain status và chỉ chấp nhận publication commit gồm manifest cùng hai ledger. Regression freeze đạt 19 pass.
-- Next: commit verifier, tạo manifest mới trên cây sạch, chạy verify trước khi soạn/chạy held-out theo #27/#40. Giữ artifact đã sanitize.
+- Commit `fe5e7d5` đã ghi fix. Manifest thử `eval/manifests/manifest-20261203T125104Z.json` có `git.dirty=false` và verify cấu trúc PASS, nhưng `indexer` là `unavailable` do ConnectTimeout. `--check-services` cũng xác nhận Ollama local đang ở phiên bản 0.35.1, khác evidence 0.40.19 trong manifest cũ. Artifact thử chưa commit.
+- Blocker: SIEM remote không reachable; Docker Desktop local chưa có Linux engine và compose repo chỉ là placeholder profile `never`. Chưa chạy held-out, chưa commit manifest thử.
+- Next: khởi động đúng Wazuh lab/Indexer :9200, chạy lại manifest trên cây sạch với `qwen2.5:7b`, kiểm `indexer`/Ollama không `unavailable`, commit manifest publication rồi bắt đầu #27.
 
 ## Merge vào main 02/12 — bước tiếp theo là freeze (2026-12-02)
 

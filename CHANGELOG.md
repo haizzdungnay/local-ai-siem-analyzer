@@ -14,6 +14,7 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 - Đồng bộ `main` ngày 2026-12-03 từ `d476cfe` lên `fbdf9d5`; rà các issue agent #40, #27, #32, #14, #15 và #10. Không đổi code hoặc worktree phần Nguyên. Suite hiện tại đạt 953 pass, 2 skip.
 - Verify manifest hiện chưa đạt: manifest ghi code `dc6d8c6`, HEAD là `fbdf9d5`, worktree có hai file handoff cục bộ và manifest tham chiếu `ai_module/rag_data/elastic_playbooks.json` bị ignore nhưng không tồn tại. Chưa chạy held-out.
 - #40 manifest verifier: bỏ KB Elastic generated bị ignore khỏi file hash mới, chấp nhận manifest cũ thiếu file generated này, giữ đúng tên file từ Git porcelain status và cho phép publication commit chỉ gồm manifest cùng hai ledger. Thêm regression tests.
+- #40 commit `fe5e7d5`: verifier đạt 19 test riêng và manifest mới `eval/manifests/manifest-20261203T125104Z.json` verify cấu trúc PASS. Runtime freeze chưa chốt vì Indexer connect timeout; Ollama local có model nhưng phiên bản 0.35.1 khác evidence 0.40.19 cũ.
 
 - Freeze trước held-out: thêm `eval/manifests/manifest-20261202T123102Z.json` (code `dc6d8c6`, `qwen2.5:7b` `845dbda0ea48`).
 - Nhật ký lab 01/12 và bảng nghiệm thu: thêm job #290 (Indexer lỗi thật → failed, active-ips báo lỗi) và #291 (cửa sổ noise trên `main` sau merge: 550 B2 ×7, 5402 B2, không B0).
