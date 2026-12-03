@@ -24,6 +24,7 @@ Ngày cập nhật 2026-12-03
 - Đã rebase nhánh lên `origin/main@ddab4a2`, gồm MITRE mapper và sàn severity cửa sổ. `SOURCE_FILES` của manifest hash thêm `ai_module/mitre_mapper.py`.
 - `--check-services` hiện so version Ollama, digest model, version Indexer và hash mapping timestamp; dịch vụ unavailable tạo drift. Publication commit yêu cầu recorded SHA là ancestor của HEAD và diff phải có manifest cùng hai ledger.
 - Regression `tests/test_freeze_manifest.py`: **23 passed**. Full suite: **982 passed, 2 skipped**. Skip do thiếu `CyberCrew/notmythos-8b` và benchmark RAG live chưa opt-in.
+- Commit `7d301ee` đã ghi fix. Secret scan và `git diff --check` đạt. Verify manifest cũ hiện báo đúng drift code sau `ddab4a2`, Ollama version và Indexer unavailable.
 - Runtime/config vẫn blocker: Indexer :9200 chưa reachable; config local không khớp baseline 7B/playbook/extractor của manifest 02/12. Không sửa `ai_module/config.yaml`, không chạm worktree Nguyên.
 
 ## Gán nhãn MITRE bằng code + sàn severity cửa sổ — trên main (2026-12-03)
