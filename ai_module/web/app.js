@@ -1113,7 +1113,7 @@ function renderAiReview(job, windowResult) {
       chainList.append(item);
     });
   $('ai-chain-field').classList.toggle('hidden', !chainList.children.length);
-  const mitre = Array.isArray(result.mitre) ? result.mitre : [];
+  const mitre = mitreLines(result);
   text($('ai-mitre'), mitre.length ? mitre.join(' · ') : 'Không có MITRE mapping.');
   const nextSteps = Array.isArray(result.next_steps) ? result.next_steps : [];
   (nextSteps.length ? nextSteps : ['AI không cung cấp next steps.']).forEach(value => {
@@ -1316,6 +1316,21 @@ const ipLookbackLabels = {
   2592000: '30 ngày',
 };
 
+// mitre_details (do code map): "T1053.003 Cron [bằng chứng: path]" / "T1548.003 [giả thuyết]"; thiếu thì dùng mitre cũ.
+function mitreLines(result) {
+  const details = Array.isArray(result?.mitre_details) ? result.mitre_details : null;
+  if (!details) return Array.isArray(result?.mitre) ? result.mitre : [];
+  const en = String(result.response_language || '').toLowerCase().startsWith('en');
+  return details.filter(item => item && item.id).map(item => {
+    const head = [item.id, item.name].filter(Boolean).join(' ');
+    if (item.tier === 'evidence') {
+      const label = en ? 'evidence' : 'bằng chứng';
+      return `${head} [${label}${item.evidence ? `: ${item.evidence}` : ''}]`;
+    }
+    return `${head} [${en ? 'hypothesis' : 'giả thuyết'}]`;
+  });
+}
+
 function renderIpList(id, values, emptyText) {
   const list = $(id);
   list.replaceChildren();
@@ -1341,7 +1356,7 @@ function renderIpAnalysis(data) {
   text($('ip-result-summary'), analysis.summary || 'AI không cung cấp nhận định.');
   text($('ip-result-intent'), analysis.intent || 'Chưa xác định được ý định.');
   renderIpList('ip-result-chain', analysis.kill_chain_stages, 'Chưa tái dựng được giai đoạn tấn công.');
-  renderIpList('ip-result-mitre', analysis.mitre, 'Không có ánh xạ MITRE.');
+  renderIpList('ip-result-mitre', mitreLines(analysis), 'Không có ánh xạ MITRE.');
   renderIpList('ip-result-assets', analysis.targeted_assets, 'Chưa xác định tài sản đích.');
   renderIpList('ip-result-steps', analysis.next_steps, 'Kiểm tra thủ công alert của IP trong Wazuh Indexer.');
   renderIpList('ip-result-facts', basis.observed_facts, 'Không có sự kiện quan sát có cấu trúc.');

@@ -7,6 +7,7 @@ from threading import Lock, Thread
 from time import monotonic, perf_counter
 from urllib.parse import urlsplit
 
+import mitre_mapper
 from extractor import _get_nested, extract_fields, format_for_llm, normalize_mitre_ids
 from playbooks import UNKNOWN_BRANCH, has_sensitive_values, playbook_for_config, window_playbook_findings
 from overclaim import FAILURE_RULE_IDS, SUCCESS_AFTER_FAILURES_RULE_IDS, SUCCESS_RULE_IDS, contradiction_check, overclaim_check
@@ -95,6 +96,8 @@ def _playbook_sample_fields(source: dict) -> dict:
         # data.command của sudo (5402/5403/5407): chỉ để dựng matched_sample đã rút gọn
         # (đường dẫn thực thi + số đối số); không vào prompt, không lưu SQLite.
         "command": str(_get_nested(source, "data.command") or "")[:MAX_PLAYBOOK_COMMAND_CHARS],
+        "perm_after": str(_get_nested(source, "syscheck.perm_after") or "")[:16],
+        "perm_before": str(_get_nested(source, "syscheck.perm_before") or "")[:16],
         "syscheck_diff": diff[:MAX_PLAYBOOK_DIFF_CHARS],
         "syscheck_diff_truncated": len(diff) > MAX_PLAYBOOK_DIFF_CHARS,
     }
@@ -295,13 +298,20 @@ def format_window_for_llm(
     *,
     max_groups: int = 20,
     max_chars: int = 24000,
+    mitre_labels: dict | None = None,
 ) -> tuple[str, dict]:
-    """Build a bounded, auditable prompt and return explicit coverage metadata."""
+    """Build a bounded, auditable prompt and return explicit coverage metadata.
+
+    mitre= trong prompt là nhãn đã map bằng code (mitre_mapper; "?" = hypothesis), không phải nhãn
+    tĩnh của Wazuh, để LLM không khuếch đại nhãn sai (vd. T1485 cho một lệnh rm).
+    """
     if not 0 <= max_groups <= 100:
         raise ValueError("max_groups phải nằm trong khoảng 0..100")
     if max_chars < 1000:
         raise ValueError("max_chars phải từ 1000 trở lên")
     groups = aggregate["groups"]
+    if mitre_labels is None:
+        mitre_labels = mitre_mapper.group_mitre_labels(mitre_mapper.map_window_mitre(aggregate, None))
     approximate_counts = bool(aggregate.get("unique_counts_approximate"))
     count_label = " (approximate cardinality)" if approximate_counts else ""
     lines = [
@@ -320,7 +330,7 @@ def format_window_for_llm(
             f"\nGroup {included + 1}: rule={group['rule_id']}; level={group['max_level']}; "
             f"count={group['count']}; first={group['first_seen']}; last={group['last_seen']}; "
             f"agent={group['agent']}; srcip={group['source_ip']}; path={group['syscheck_path']}; "
-            f"description={group['description']}; mitre={','.join(group['mitre'])}; "
+            f"description={group['description']}; mitre={mitre_labels.get(group.get('group_key', ''), '') or 'none'}; "
             f"sample_log={group['sample_log'] or '[not loaded in aggregate mode]'}"
         )
         if current_chars + 1 + len(block) > max_chars:
@@ -818,6 +828,9 @@ class AnalysisService:
         provenance["mitre_grounding"] = mitre_grounding(
             result.get("mitre"), extracted.get("rule.mitre.id"), rag_provenance.get("references", []),
         )
+        mapping = mitre_mapper.map_alert_mitre(extracted)
+        result, provenance["mitre_model_raw"] = mitre_mapper.apply_mapping(result, mapping)
+        provenance["mitre_mapping"] = mitre_mapper.mapping_provenance(mapping)
         provenance["rag"] = rag_provenance
         return {
             "analysis": result,
@@ -852,21 +865,26 @@ class AnalysisService:
         parameters = self.window_llm_parameters(model, llm_parameters)
         prompt_started = perf_counter()
         max_chars = dashboard_cfg.get("max_window_prompt_chars", 24000)
+        # Playbook code-only tính trước để đưa nhánh đã chọn vào prompt (giả thuyết chưa xác minh).
+        findings = window_playbook_findings(
+            aggregate, lambda rule_id: playbook_for_config(self.cfg, rule_id), language,
+            max_items=int(dashboard_cfg.get("max_playbook_groups", 20)),
+        )
+        # Nhãn MITRE do code quyết định (mọi nhóm, không chỉ nhóm vào prompt); security-test giữ hợp đồng cũ.
+        mitre_mapping = None if aggregate.get("security_test_correlation") else \
+            mitre_mapper.map_window_mitre(aggregate, findings)
+        mitre_labels = mitre_mapper.group_mitre_labels(mitre_mapping) if mitre_mapping else None
         prompt, coverage = format_window_for_llm(
             aggregate,
             max_groups=dashboard_cfg.get("max_groups_in_prompt", 20),
             max_chars=max_chars,
+            mitre_labels=mitre_labels,
         )
         initial_groups = coverage["included_groups"]
         rag_rows = []
         rag_started = perf_counter()
         rag_context, rag_provenance = self._window_rag_context(aggregate, rendered_rows=rag_rows)
         rag_elapsed = perf_counter() - rag_started
-        # Playbook code-only tính trước để đưa nhánh đã chọn vào prompt (giả thuyết chưa xác minh).
-        findings = window_playbook_findings(
-            aggregate, lambda rule_id: playbook_for_config(self.cfg, rule_id), language,
-            max_items=int(dashboard_cfg.get("max_playbook_groups", 20)),
-        )
         def lookup(rule_id):
             return playbook_for_config(self.cfg, rule_id)
 
@@ -891,13 +909,15 @@ class AnalysisService:
             original_sections = playbook_block, outcome_legend
             # Keep the highest-priority group, then drop complete RAG chunks from the end.
             for group_count in range(initial_groups - 1, 0, -1):
-                base, candidate_coverage = format_window_for_llm(aggregate, max_groups=group_count, max_chars=max_chars)
+                base, candidate_coverage = format_window_for_llm(
+                    aggregate, max_groups=group_count, max_chars=max_chars, mitre_labels=mitre_labels)
                 candidate = render_window(base, group_count, rag_context, rag_provenance)
                 if fits(candidate):
                     coverage = candidate_coverage
                     return candidate
             base, candidate_coverage = format_window_for_llm(
                 aggregate, max_groups=min(1, initial_groups), max_chars=max_chars,
+                mitre_labels=mitre_labels,
             )
             for kept in range(len(rag_rows) - 1, -1, -1):
                 context = "\n".join(row for row, _ in rag_rows[:kept])
@@ -954,11 +974,15 @@ class AnalysisService:
             timings[f"rag_{stage}"] = round(sum(values), 3) if values else None
         provenance["timings_ms"] = timings
         included_groups = aggregate["groups"][:coverage["included_groups"]]
+        # mitre_grounding tính trên nhãn LLM gốc (để so sánh); nhãn cuối cùng do mapper quyết định.
         provenance["mitre_grounding"] = mitre_grounding(
             result.get("mitre"), [mid for group in included_groups for mid in normalize_mitre_ids(group.get("mitre"))],
             rag_provenance["references"],
         )
         provenance["redacted_exact_sample_log_echoes"] = echo_redaction_count
+        if mitre_mapping is not None:
+            result, provenance["mitre_model_raw"] = mitre_mapper.apply_mapping(result, mitre_mapping)
+            provenance["mitre_mapping"] = mitre_mapper.mapping_provenance(mitre_mapping)
         # Playbook cho các nhóm đứng đầu: code-only, không gọi thêm LLM, không đổi severity
         # của phân tích cửa sổ (nhánh chỉ là hướng điều tra chưa xác minh).
         # (findings đã tính trước analyze_window.)
@@ -1013,6 +1037,15 @@ class AnalysisService:
             allow_remote=self.cfg["ollama"].get("allow_remote", False),
             llm_parameters=llm_parameters,
         )
+        # Cùng mapper như cửa sổ: nhãn do code quyết định, nhãn LLM gốc giữ trong provenance.
+        findings = window_playbook_findings(
+            aggregate, lambda rule_id: playbook_for_config(self.cfg, rule_id), language,
+            max_items=int(dashboard_cfg.get("max_playbook_groups", 20)),
+        )
+        mapping = mitre_mapper.map_window_mitre(aggregate, findings)
+        result, raw_mitre = mitre_mapper.apply_mapping(result, mapping)
+        provenance = {**(provenance if isinstance(provenance, dict) else {}), "mitre_model_raw": raw_mitre,
+                      "mitre_mapping": mitre_mapper.mapping_provenance(mapping)}
         return {
             "analysis": result,
             "coverage": coverage,

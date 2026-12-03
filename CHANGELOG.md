@@ -5,6 +5,7 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Gán nhãn MITRE bằng code (2026-12-03, nhánh `feat/mitre-evidence-mapping`): thêm `ai_module/mitre_mapper.py` (`mitre-evidence-v1`, bảng luật FIM path / chuỗi tạo→xóa / đếm thất bại xác thực / sudo theo nhánh playbook; tier evidence|hypothesis; nhãn tĩnh bị bỏ ghi vào `suppressed`, rule ngoài bảng vào `static_unmapped`). `analysis_service` (cửa sổ, 1 alert, IP profile) và `main.py` ghi đè `analysis.mitre` bằng nhãn đã map, thêm `analysis.mitre_details`, `provenance.mitre_mapping`, `provenance.mitre_model_raw`; `mitre_grounding` tính trên nhãn LLM gốc; prompt cửa sổ `mitre=` dùng nhãn đã map (`?` = hypothesis) hoặc `none`, truy vấn RAG giữ nguyên; cửa sổ security-test giữ hợp đồng cũ (không map). Nhóm/mẫu thêm `perm_after`/`perm_before`. Hiển thị `mitre_details` ở `web/app.js`, Gmail, PDF Telegram. Thêm `eval/mitre_mapping_eval.py` + `eval/mitre-mapping-20261203.{json,md}` (33 ca; không sửa `eval/cases`/`eval/expected`) và `tests/test_mitre_mapper.py` (11).
 - Freeze trước held-out: thêm `eval/manifests/manifest-20261202T123102Z.json` (code `dc6d8c6`, `qwen2.5:7b` `845dbda0ea48`).
 - Nhật ký lab 01/12 và bảng nghiệm thu: thêm job #290 (Indexer lỗi thật → failed, active-ips báo lỗi) và #291 (cửa sổ noise trên `main` sau merge: 550 B2 ×7, 5402 B2, không B0).
 - HANDOFF: ghi trạng thái sau khi merge #38/#39/#41–#44 vào `main` (952 test pass) và bỏ dòng "Ngày cập nhật" bị lặp khi ghép ledger.

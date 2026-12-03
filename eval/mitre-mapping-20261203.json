@@ -1,0 +1,1275 @@
+{
+  "mapper_version": "mitre-evidence-v1",
+  "case_count": 33,
+  "totals": {
+    "mapper": {
+      "precision": 0.789,
+      "recall": 0.714,
+      "exact_match": "24/33",
+      "exact_rate": 0.727,
+      "tp": 15,
+      "predicted": 19,
+      "expected": 21
+    },
+    "static_wazuh": {
+      "precision": 0.724,
+      "recall": 1.0,
+      "exact_match": "27/33",
+      "exact_rate": 0.818,
+      "tp": 21,
+      "predicted": 29,
+      "expected": 21
+    }
+  },
+  "cases": [
+    {
+      "case_id": "ambiguous-506-01",
+      "rule_id": "506",
+      "expected": [
+        "T1562.001"
+      ],
+      "mapper": [
+        "T1562.001"
+      ],
+      "static": [
+        "T1562.001"
+      ],
+      "tiers": {
+        "T1562.001": "hypothesis"
+      },
+      "basis": {
+        "T1562.001": "agent_stopped"
+      },
+      "suppressed": [],
+      "static_unmapped": [],
+      "mapper_scores": {
+        "tp": 1,
+        "predicted": 1,
+        "expected": 1,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      },
+      "static_scores": {
+        "tp": 1,
+        "predicted": 1,
+        "expected": 1,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      }
+    },
+    {
+      "case_id": "ambiguous-510-01",
+      "rule_id": "510",
+      "expected": [],
+      "mapper": [],
+      "static": [],
+      "tiers": {},
+      "basis": {},
+      "suppressed": [],
+      "static_unmapped": [],
+      "mapper_scores": {
+        "tp": 0,
+        "predicted": 0,
+        "expected": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      },
+      "static_scores": {
+        "tp": 0,
+        "predicted": 0,
+        "expected": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      }
+    },
+    {
+      "case_id": "benign-23502-01",
+      "rule_id": "23502",
+      "expected": [],
+      "mapper": [],
+      "static": [],
+      "tiers": {},
+      "basis": {},
+      "suppressed": [],
+      "static_unmapped": [],
+      "mapper_scores": {
+        "tp": 0,
+        "predicted": 0,
+        "expected": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      },
+      "static_scores": {
+        "tp": 0,
+        "predicted": 0,
+        "expected": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      }
+    },
+    {
+      "case_id": "benign-23502-02",
+      "rule_id": "23502",
+      "expected": [],
+      "mapper": [],
+      "static": [],
+      "tiers": {},
+      "basis": {},
+      "suppressed": [],
+      "static_unmapped": [],
+      "mapper_scores": {
+        "tp": 0,
+        "predicted": 0,
+        "expected": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      },
+      "static_scores": {
+        "tp": 0,
+        "predicted": 0,
+        "expected": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      }
+    },
+    {
+      "case_id": "benign-23502-03",
+      "rule_id": "23502",
+      "expected": [],
+      "mapper": [],
+      "static": [],
+      "tiers": {},
+      "basis": {},
+      "suppressed": [],
+      "static_unmapped": [],
+      "mapper_scores": {
+        "tp": 0,
+        "predicted": 0,
+        "expected": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      },
+      "static_scores": {
+        "tp": 0,
+        "predicted": 0,
+        "expected": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      }
+    },
+    {
+      "case_id": "benign-23502-04",
+      "rule_id": "23502",
+      "expected": [],
+      "mapper": [],
+      "static": [],
+      "tiers": {},
+      "basis": {},
+      "suppressed": [],
+      "static_unmapped": [],
+      "mapper_scores": {
+        "tp": 0,
+        "predicted": 0,
+        "expected": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      },
+      "static_scores": {
+        "tp": 0,
+        "predicted": 0,
+        "expected": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      }
+    },
+    {
+      "case_id": "benign-23502-05",
+      "rule_id": "23502",
+      "expected": [],
+      "mapper": [],
+      "static": [],
+      "tiers": {},
+      "basis": {},
+      "suppressed": [],
+      "static_unmapped": [],
+      "mapper_scores": {
+        "tp": 0,
+        "predicted": 0,
+        "expected": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      },
+      "static_scores": {
+        "tp": 0,
+        "predicted": 0,
+        "expected": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      }
+    },
+    {
+      "case_id": "benign-23502-06",
+      "rule_id": "23502",
+      "expected": [],
+      "mapper": [],
+      "static": [],
+      "tiers": {},
+      "basis": {},
+      "suppressed": [],
+      "static_unmapped": [],
+      "mapper_scores": {
+        "tp": 0,
+        "predicted": 0,
+        "expected": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      },
+      "static_scores": {
+        "tp": 0,
+        "predicted": 0,
+        "expected": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      }
+    },
+    {
+      "case_id": "benign-503-01",
+      "rule_id": "503",
+      "expected": [],
+      "mapper": [],
+      "static": [],
+      "tiers": {},
+      "basis": {},
+      "suppressed": [],
+      "static_unmapped": [],
+      "mapper_scores": {
+        "tp": 0,
+        "predicted": 0,
+        "expected": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      },
+      "static_scores": {
+        "tp": 0,
+        "predicted": 0,
+        "expected": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      }
+    },
+    {
+      "case_id": "benign-5402-01",
+      "rule_id": "5402",
+      "expected": [],
+      "mapper": [],
+      "static": [
+        "T1548.003"
+      ],
+      "tiers": {},
+      "basis": {},
+      "suppressed": [
+        {
+          "id": "T1548.003",
+          "rule_id": "5402",
+          "reason": "routine_sudo"
+        }
+      ],
+      "static_unmapped": [],
+      "mapper_scores": {
+        "tp": 0,
+        "predicted": 0,
+        "expected": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      },
+      "static_scores": {
+        "tp": 0,
+        "predicted": 1,
+        "expected": 0,
+        "precision": 0.0,
+        "recall": 1.0,
+        "exact": false
+      }
+    },
+    {
+      "case_id": "benign-5501-01",
+      "rule_id": "5501",
+      "expected": [],
+      "mapper": [],
+      "static": [
+        "T1078"
+      ],
+      "tiers": {},
+      "basis": {},
+      "suppressed": [
+        {
+          "id": "T1078",
+          "rule_id": "5501",
+          "reason": "pam_session_not_login"
+        }
+      ],
+      "static_unmapped": [],
+      "mapper_scores": {
+        "tp": 0,
+        "predicted": 0,
+        "expected": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      },
+      "static_scores": {
+        "tp": 0,
+        "predicted": 1,
+        "expected": 0,
+        "precision": 0.0,
+        "recall": 1.0,
+        "exact": false
+      }
+    },
+    {
+      "case_id": "benign-5501-02",
+      "rule_id": "5501",
+      "expected": [],
+      "mapper": [],
+      "static": [
+        "T1078"
+      ],
+      "tiers": {},
+      "basis": {},
+      "suppressed": [
+        {
+          "id": "T1078",
+          "rule_id": "5501",
+          "reason": "pam_session_not_login"
+        }
+      ],
+      "static_unmapped": [],
+      "mapper_scores": {
+        "tp": 0,
+        "predicted": 0,
+        "expected": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      },
+      "static_scores": {
+        "tp": 0,
+        "predicted": 1,
+        "expected": 0,
+        "precision": 0.0,
+        "recall": 1.0,
+        "exact": false
+      }
+    },
+    {
+      "case_id": "benign-5502-01",
+      "rule_id": "5502",
+      "expected": [],
+      "mapper": [],
+      "static": [],
+      "tiers": {},
+      "basis": {},
+      "suppressed": [],
+      "static_unmapped": [],
+      "mapper_scores": {
+        "tp": 0,
+        "predicted": 0,
+        "expected": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      },
+      "static_scores": {
+        "tp": 0,
+        "predicted": 0,
+        "expected": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      }
+    },
+    {
+      "case_id": "benign-5502-02",
+      "rule_id": "5502",
+      "expected": [],
+      "mapper": [],
+      "static": [],
+      "tiers": {},
+      "basis": {},
+      "suppressed": [],
+      "static_unmapped": [],
+      "mapper_scores": {
+        "tp": 0,
+        "predicted": 0,
+        "expected": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      },
+      "static_scores": {
+        "tp": 0,
+        "predicted": 0,
+        "expected": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      }
+    },
+    {
+      "case_id": "benign-5715-01",
+      "rule_id": "5715",
+      "expected": [],
+      "mapper": [],
+      "static": [
+        "T1021",
+        "T1078"
+      ],
+      "tiers": {},
+      "basis": {},
+      "suppressed": [
+        {
+          "id": "T1078",
+          "rule_id": "5715",
+          "reason": "login_without_attack_context"
+        },
+        {
+          "id": "T1021",
+          "rule_id": "5715",
+          "reason": "login_without_attack_context"
+        }
+      ],
+      "static_unmapped": [],
+      "mapper_scores": {
+        "tp": 0,
+        "predicted": 0,
+        "expected": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      },
+      "static_scores": {
+        "tp": 0,
+        "predicted": 2,
+        "expected": 0,
+        "precision": 0.0,
+        "recall": 1.0,
+        "exact": false
+      }
+    },
+    {
+      "case_id": "fim-553-01",
+      "rule_id": "553",
+      "expected": [
+        "T1070.004",
+        "T1485"
+      ],
+      "mapper": [],
+      "static": [
+        "T1070.004",
+        "T1485"
+      ],
+      "tiers": {},
+      "basis": {},
+      "suppressed": [
+        {
+          "id": "T1070.004",
+          "rule_id": "553",
+          "reason": "single_deletion_no_context"
+        },
+        {
+          "id": "T1485",
+          "rule_id": "553",
+          "reason": "single_deletion_no_context"
+        }
+      ],
+      "static_unmapped": [],
+      "mapper_scores": {
+        "tp": 0,
+        "predicted": 0,
+        "expected": 2,
+        "precision": 0.0,
+        "recall": 0.0,
+        "exact": false
+      },
+      "static_scores": {
+        "tp": 2,
+        "predicted": 2,
+        "expected": 2,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      }
+    },
+    {
+      "case_id": "fim-554-01",
+      "rule_id": "554",
+      "expected": [],
+      "mapper": [],
+      "static": [],
+      "tiers": {},
+      "basis": {},
+      "suppressed": [],
+      "static_unmapped": [],
+      "mapper_scores": {
+        "tp": 0,
+        "predicted": 0,
+        "expected": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      },
+      "static_scores": {
+        "tp": 0,
+        "predicted": 0,
+        "expected": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      }
+    },
+    {
+      "case_id": "fim-554-02",
+      "rule_id": "554",
+      "expected": [],
+      "mapper": [],
+      "static": [],
+      "tiers": {},
+      "basis": {},
+      "suppressed": [],
+      "static_unmapped": [],
+      "mapper_scores": {
+        "tp": 0,
+        "predicted": 0,
+        "expected": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      },
+      "static_scores": {
+        "tp": 0,
+        "predicted": 0,
+        "expected": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      }
+    },
+    {
+      "case_id": "ssh-2502-01",
+      "rule_id": "2502",
+      "expected": [
+        "T1110"
+      ],
+      "mapper": [
+        "T1110"
+      ],
+      "static": [
+        "T1110"
+      ],
+      "tiers": {
+        "T1110": "evidence"
+      },
+      "basis": {
+        "T1110": "correlation_rule:2502"
+      },
+      "suppressed": [],
+      "static_unmapped": [],
+      "mapper_scores": {
+        "tp": 1,
+        "predicted": 1,
+        "expected": 1,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      },
+      "static_scores": {
+        "tp": 1,
+        "predicted": 1,
+        "expected": 1,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      }
+    },
+    {
+      "case_id": "ssh-40112-01",
+      "rule_id": "40112",
+      "expected": [
+        "T1078",
+        "T1110"
+      ],
+      "mapper": [
+        "T1021.004",
+        "T1078",
+        "T1110"
+      ],
+      "static": [
+        "T1078",
+        "T1110"
+      ],
+      "tiers": {
+        "T1021.004": "evidence",
+        "T1110": "evidence",
+        "T1078": "hypothesis"
+      },
+      "basis": {
+        "T1021.004": "ssh_login_after_failures",
+        "T1110": "correlation_rule:40112",
+        "T1078": "success_after_bruteforce"
+      },
+      "suppressed": [],
+      "static_unmapped": [],
+      "mapper_scores": {
+        "tp": 2,
+        "predicted": 3,
+        "expected": 2,
+        "precision": 0.6666666666666666,
+        "recall": 1.0,
+        "exact": false
+      },
+      "static_scores": {
+        "tp": 2,
+        "predicted": 2,
+        "expected": 2,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      }
+    },
+    {
+      "case_id": "ssh-40112-02",
+      "rule_id": "40112",
+      "expected": [
+        "T1078",
+        "T1110"
+      ],
+      "mapper": [
+        "T1021.004",
+        "T1078",
+        "T1110"
+      ],
+      "static": [
+        "T1078",
+        "T1110"
+      ],
+      "tiers": {
+        "T1021.004": "evidence",
+        "T1110": "evidence",
+        "T1078": "hypothesis"
+      },
+      "basis": {
+        "T1021.004": "ssh_login_after_failures",
+        "T1110": "correlation_rule:40112",
+        "T1078": "success_after_bruteforce"
+      },
+      "suppressed": [],
+      "static_unmapped": [],
+      "mapper_scores": {
+        "tp": 2,
+        "predicted": 3,
+        "expected": 2,
+        "precision": 0.6666666666666666,
+        "recall": 1.0,
+        "exact": false
+      },
+      "static_scores": {
+        "tp": 2,
+        "predicted": 2,
+        "expected": 2,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      }
+    },
+    {
+      "case_id": "ssh-5503-01",
+      "rule_id": "5503",
+      "expected": [
+        "T1110.001"
+      ],
+      "mapper": [
+        "T1110.001"
+      ],
+      "static": [
+        "T1110.001"
+      ],
+      "tiers": {
+        "T1110.001": "hypothesis"
+      },
+      "basis": {
+        "T1110.001": "auth_failures<5"
+      },
+      "suppressed": [],
+      "static_unmapped": [],
+      "mapper_scores": {
+        "tp": 1,
+        "predicted": 1,
+        "expected": 1,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      },
+      "static_scores": {
+        "tp": 1,
+        "predicted": 1,
+        "expected": 1,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      }
+    },
+    {
+      "case_id": "ssh-5503-02",
+      "rule_id": "5503",
+      "expected": [
+        "T1110.001"
+      ],
+      "mapper": [
+        "T1110.001"
+      ],
+      "static": [
+        "T1110.001"
+      ],
+      "tiers": {
+        "T1110.001": "hypothesis"
+      },
+      "basis": {
+        "T1110.001": "auth_failures<5"
+      },
+      "suppressed": [],
+      "static_unmapped": [],
+      "mapper_scores": {
+        "tp": 1,
+        "predicted": 1,
+        "expected": 1,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      },
+      "static_scores": {
+        "tp": 1,
+        "predicted": 1,
+        "expected": 1,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      }
+    },
+    {
+      "case_id": "ssh-5503-03",
+      "rule_id": "5503",
+      "expected": [
+        "T1110.001"
+      ],
+      "mapper": [
+        "T1110.001"
+      ],
+      "static": [
+        "T1110.001"
+      ],
+      "tiers": {
+        "T1110.001": "hypothesis"
+      },
+      "basis": {
+        "T1110.001": "auth_failures<5"
+      },
+      "suppressed": [],
+      "static_unmapped": [],
+      "mapper_scores": {
+        "tp": 1,
+        "predicted": 1,
+        "expected": 1,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      },
+      "static_scores": {
+        "tp": 1,
+        "predicted": 1,
+        "expected": 1,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      }
+    },
+    {
+      "case_id": "ssh-5710-01",
+      "rule_id": "5710",
+      "expected": [
+        "T1021.004",
+        "T1110.001"
+      ],
+      "mapper": [
+        "T1110.001"
+      ],
+      "static": [
+        "T1021.004",
+        "T1110.001"
+      ],
+      "tiers": {
+        "T1110.001": "hypothesis"
+      },
+      "basis": {
+        "T1110.001": "auth_failures<5"
+      },
+      "suppressed": [
+        {
+          "id": "T1021.004",
+          "rule_id": "5710",
+          "reason": "failure_not_remote_service_use"
+        }
+      ],
+      "static_unmapped": [],
+      "mapper_scores": {
+        "tp": 1,
+        "predicted": 1,
+        "expected": 2,
+        "precision": 1.0,
+        "recall": 0.5,
+        "exact": false
+      },
+      "static_scores": {
+        "tp": 2,
+        "predicted": 2,
+        "expected": 2,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      }
+    },
+    {
+      "case_id": "ssh-5710-02",
+      "rule_id": "5710",
+      "expected": [],
+      "mapper": [
+        "T1110.001"
+      ],
+      "static": [
+        "T1021.004",
+        "T1110.001"
+      ],
+      "tiers": {
+        "T1110.001": "hypothesis"
+      },
+      "basis": {
+        "T1110.001": "auth_failures<5"
+      },
+      "suppressed": [
+        {
+          "id": "T1021.004",
+          "rule_id": "5710",
+          "reason": "failure_not_remote_service_use"
+        }
+      ],
+      "static_unmapped": [],
+      "mapper_scores": {
+        "tp": 0,
+        "predicted": 1,
+        "expected": 0,
+        "precision": 0.0,
+        "recall": 1.0,
+        "exact": false
+      },
+      "static_scores": {
+        "tp": 0,
+        "predicted": 2,
+        "expected": 0,
+        "precision": 0.0,
+        "recall": 1.0,
+        "exact": false
+      }
+    },
+    {
+      "case_id": "ssh-5712-01",
+      "rule_id": "5712",
+      "expected": [
+        "T1110"
+      ],
+      "mapper": [
+        "T1110"
+      ],
+      "static": [
+        "T1110"
+      ],
+      "tiers": {
+        "T1110": "evidence"
+      },
+      "basis": {
+        "T1110": "correlation_rule:5712"
+      },
+      "suppressed": [],
+      "static_unmapped": [],
+      "mapper_scores": {
+        "tp": 1,
+        "predicted": 1,
+        "expected": 1,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      },
+      "static_scores": {
+        "tp": 1,
+        "predicted": 1,
+        "expected": 1,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      }
+    },
+    {
+      "case_id": "ssh-5760-01",
+      "rule_id": "5760",
+      "expected": [
+        "T1021.004",
+        "T1110.001"
+      ],
+      "mapper": [
+        "T1110.001"
+      ],
+      "static": [
+        "T1021.004",
+        "T1110.001"
+      ],
+      "tiers": {
+        "T1110.001": "hypothesis"
+      },
+      "basis": {
+        "T1110.001": "auth_failures<5"
+      },
+      "suppressed": [
+        {
+          "id": "T1021.004",
+          "rule_id": "5760",
+          "reason": "failure_not_remote_service_use"
+        }
+      ],
+      "static_unmapped": [],
+      "mapper_scores": {
+        "tp": 1,
+        "predicted": 1,
+        "expected": 2,
+        "precision": 1.0,
+        "recall": 0.5,
+        "exact": false
+      },
+      "static_scores": {
+        "tp": 2,
+        "predicted": 2,
+        "expected": 2,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      }
+    },
+    {
+      "case_id": "ssh-5760-02",
+      "rule_id": "5760",
+      "expected": [
+        "T1021.004",
+        "T1110.001"
+      ],
+      "mapper": [
+        "T1110.001"
+      ],
+      "static": [
+        "T1021.004",
+        "T1110.001"
+      ],
+      "tiers": {
+        "T1110.001": "hypothesis"
+      },
+      "basis": {
+        "T1110.001": "auth_failures<5"
+      },
+      "suppressed": [
+        {
+          "id": "T1021.004",
+          "rule_id": "5760",
+          "reason": "failure_not_remote_service_use"
+        }
+      ],
+      "static_unmapped": [],
+      "mapper_scores": {
+        "tp": 1,
+        "predicted": 1,
+        "expected": 2,
+        "precision": 1.0,
+        "recall": 0.5,
+        "exact": false
+      },
+      "static_scores": {
+        "tp": 2,
+        "predicted": 2,
+        "expected": 2,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      }
+    },
+    {
+      "case_id": "ssh-5760-03",
+      "rule_id": "5760",
+      "expected": [
+        "T1021.004",
+        "T1110.001"
+      ],
+      "mapper": [
+        "T1110.001"
+      ],
+      "static": [
+        "T1021.004",
+        "T1110.001"
+      ],
+      "tiers": {
+        "T1110.001": "hypothesis"
+      },
+      "basis": {
+        "T1110.001": "auth_failures<5"
+      },
+      "suppressed": [
+        {
+          "id": "T1021.004",
+          "rule_id": "5760",
+          "reason": "failure_not_remote_service_use"
+        }
+      ],
+      "static_unmapped": [],
+      "mapper_scores": {
+        "tp": 1,
+        "predicted": 1,
+        "expected": 2,
+        "precision": 1.0,
+        "recall": 0.5,
+        "exact": false
+      },
+      "static_scores": {
+        "tp": 2,
+        "predicted": 2,
+        "expected": 2,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      }
+    },
+    {
+      "case_id": "web-31101-01",
+      "rule_id": "31101",
+      "expected": [],
+      "mapper": [],
+      "static": [],
+      "tiers": {},
+      "basis": {},
+      "suppressed": [],
+      "static_unmapped": [],
+      "mapper_scores": {
+        "tp": 0,
+        "predicted": 0,
+        "expected": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      },
+      "static_scores": {
+        "tp": 0,
+        "predicted": 0,
+        "expected": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      }
+    },
+    {
+      "case_id": "web-31105-01",
+      "rule_id": "31105",
+      "expected": [],
+      "mapper": [
+        "T1059.007"
+      ],
+      "static": [
+        "T1059.007"
+      ],
+      "tiers": {
+        "T1059.007": "hypothesis"
+      },
+      "basis": {
+        "T1059.007": "web_rule_static"
+      },
+      "suppressed": [],
+      "static_unmapped": [],
+      "mapper_scores": {
+        "tp": 0,
+        "predicted": 1,
+        "expected": 0,
+        "precision": 0.0,
+        "recall": 1.0,
+        "exact": false
+      },
+      "static_scores": {
+        "tp": 0,
+        "predicted": 1,
+        "expected": 0,
+        "precision": 0.0,
+        "recall": 1.0,
+        "exact": false
+      }
+    },
+    {
+      "case_id": "web-31151-01",
+      "rule_id": "31151",
+      "expected": [
+        "T1595.002"
+      ],
+      "mapper": [
+        "T1595.002"
+      ],
+      "static": [
+        "T1595.002"
+      ],
+      "tiers": {
+        "T1595.002": "hypothesis"
+      },
+      "basis": {
+        "T1595.002": "web_rule_static"
+      },
+      "suppressed": [],
+      "static_unmapped": [],
+      "mapper_scores": {
+        "tp": 1,
+        "predicted": 1,
+        "expected": 1,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      },
+      "static_scores": {
+        "tp": 1,
+        "predicted": 1,
+        "expected": 1,
+        "precision": 1.0,
+        "recall": 1.0,
+        "exact": true
+      }
+    }
+  ],
+  "disagreements": [
+    {
+      "case_id": "fim-553-01",
+      "rule_id": "553",
+      "technique": "T1070.004",
+      "kind": "mapper_thiếu",
+      "tier": "",
+      "reason": "single_deletion_no_context",
+      "in_static": true,
+      "definition": "File Deletion: xóa file để che dấu vết/dọn công cụ sau xâm nhập."
+    },
+    {
+      "case_id": "fim-553-01",
+      "rule_id": "553",
+      "technique": "T1485",
+      "kind": "mapper_thiếu",
+      "tier": "",
+      "reason": "single_deletion_no_context",
+      "in_static": true,
+      "definition": "Data Destruction: phá hủy dữ liệu/file hàng loạt làm mất khả dụng."
+    },
+    {
+      "case_id": "ssh-40112-01",
+      "rule_id": "40112",
+      "technique": "T1021.004",
+      "kind": "mapper_thêm",
+      "tier": "evidence",
+      "reason": "ssh_login_after_failures",
+      "in_static": false,
+      "definition": "SSH: dùng tài khoản hợp lệ đăng nhập qua SSH để điều khiển hệ thống từ xa."
+    },
+    {
+      "case_id": "ssh-40112-02",
+      "rule_id": "40112",
+      "technique": "T1021.004",
+      "kind": "mapper_thêm",
+      "tier": "evidence",
+      "reason": "ssh_login_after_failures",
+      "in_static": false,
+      "definition": "SSH: dùng tài khoản hợp lệ đăng nhập qua SSH để điều khiển hệ thống từ xa."
+    },
+    {
+      "case_id": "ssh-5710-01",
+      "rule_id": "5710",
+      "technique": "T1021.004",
+      "kind": "mapper_thiếu",
+      "tier": "",
+      "reason": "failure_not_remote_service_use",
+      "in_static": true,
+      "definition": "SSH: dùng tài khoản hợp lệ đăng nhập qua SSH để điều khiển hệ thống từ xa."
+    },
+    {
+      "case_id": "ssh-5710-02",
+      "rule_id": "5710",
+      "technique": "T1110.001",
+      "kind": "mapper_thêm",
+      "tier": "hypothesis",
+      "reason": "auth_failures<5",
+      "in_static": true,
+      "definition": "Password Guessing: thử nhiều mật khẩu cho tài khoản đích."
+    },
+    {
+      "case_id": "ssh-5760-01",
+      "rule_id": "5760",
+      "technique": "T1021.004",
+      "kind": "mapper_thiếu",
+      "tier": "",
+      "reason": "failure_not_remote_service_use",
+      "in_static": true,
+      "definition": "SSH: dùng tài khoản hợp lệ đăng nhập qua SSH để điều khiển hệ thống từ xa."
+    },
+    {
+      "case_id": "ssh-5760-02",
+      "rule_id": "5760",
+      "technique": "T1021.004",
+      "kind": "mapper_thiếu",
+      "tier": "",
+      "reason": "failure_not_remote_service_use",
+      "in_static": true,
+      "definition": "SSH: dùng tài khoản hợp lệ đăng nhập qua SSH để điều khiển hệ thống từ xa."
+    },
+    {
+      "case_id": "ssh-5760-03",
+      "rule_id": "5760",
+      "technique": "T1021.004",
+      "kind": "mapper_thiếu",
+      "tier": "",
+      "reason": "failure_not_remote_service_use",
+      "in_static": true,
+      "definition": "SSH: dùng tài khoản hợp lệ đăng nhập qua SSH để điều khiển hệ thống từ xa."
+    },
+    {
+      "case_id": "web-31105-01",
+      "rule_id": "31105",
+      "technique": "T1059.007",
+      "kind": "mapper_thêm",
+      "tier": "hypothesis",
+      "reason": "web_rule_static",
+      "in_static": true,
+      "definition": "JavaScript: thực thi mã JavaScript (kể cả chèn qua web)."
+    }
+  ]
+}

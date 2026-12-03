@@ -1,6 +1,14 @@
 # Handoff — local-ai-siem-analyzer
 
-Ngày cập nhật 2026-12-02
+Ngày cập nhật 2026-12-03
+
+## Gán nhãn MITRE bằng code — nhánh `feat/mitre-evidence-mapping` (2026-12-03)
+
+- Đã xong: `ai_module/mitre_mapper.py` quyết định nhãn MITRE từ field + chuỗi hành vi; LLM không còn quyết định nhãn. Tích hợp `analysis_service.py` (cửa sổ, `analyze_one`, IP profile), `main.py`, prompt cửa sổ (`mitre=` = nhãn đã map), hiển thị `web/app.js`/Gmail/PDF. Script `eval/mitre_mapping_eval.py` → `eval/mitre-mapping-20261203.{json,md}`.
+- Verification: `python -m pytest -q` **963 passed, 3 skipped** (không test cũ nào phải sửa). Replay fixture job #292 trong `tests/test_mitre_mapper.py`: techniques = T1053.003, T1070.004, T1059.004 (evidence), T1548.003 (hypothesis); T1485/T1078/T1565.001 vào `suppressed`. Eval 33 ca (1 alert/ca): mapper P 0.789 / R 0.714 / exact 24/33; nhãn tĩnh Wazuh P 0.724 / R 1.0 / exact 27/33. Chưa chạy live với Ollama/Indexer.
+- Giới hạn: expected `mitre_ids` phần lớn chép nhãn tĩnh nên bất đồng (T1070.004/T1485 ở fim-553-01, T1021.004 ở 5710/5760, T1021.004 thêm ở 40112, T1059.007 ở 31105, expected rỗng ở ssh-5710-02) chưa tự là lỗi mapper; luật chuỗi nhiều alert chỉ đo được ở đường cửa sổ. Cửa sổ security-test không qua mapper. 40112 chỉ thêm T1021.004 khi description/log nhắc SSH. SUID cần `perm_before` không có `s` (550) hoặc 554 có `s`.
+- Code phân tích đã đổi sau freeze `dc6d8c6`: manifest 02/12 không còn khớp, phải freeze lại trước held-out.
+- Next: (1) Dương phân xử bảng bất đồng trong `eval/mitre-mapping-20261203.md`; (2) chạy lại job #292 live để xem `mitre_details`; (3) `scripts/freeze_manifest.py` lại trước held-out (#27, #40).
 
 ## Merge vào main 02/12 — bước tiếp theo là freeze (2026-12-02)
 

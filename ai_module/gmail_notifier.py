@@ -21,6 +21,7 @@ from email.utils import formatdate, make_msgid
 from pathlib import Path
 from typing import Any
 
+from mitre_mapper import format_mitre_details
 from telegram_notifier import (
     _analysis_from_job,
     _restrict_file_permissions,
@@ -287,7 +288,8 @@ def render_gmail_report(job: dict[str, Any], *, max_chars: int = DEFAULT_MAX_BOD
     summary = _safe_text(analysis.get("summary", ""), 1800)
     root_cause = _safe_text(analysis.get("root_cause", ""), 1200)
     key_findings = _safe_items(analysis.get("key_findings"), max_items=12, item_limit=500)
-    mitre = _safe_items(analysis.get("mitre"), max_items=12, item_limit=300)
+    mitre = _safe_items(
+        format_mitre_details(analysis, language) or analysis.get("mitre"), max_items=12, item_limit=300)
     next_steps = _safe_items(analysis.get("next_steps"), max_items=12, item_limit=400)
     basis = analysis.get("assessment_basis") if isinstance(analysis.get("assessment_basis"), dict) else {}
     observed = _safe_items(basis.get("observed_facts"), max_items=12, item_limit=400)

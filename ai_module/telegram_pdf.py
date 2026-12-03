@@ -14,6 +14,8 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
+from mitre_mapper import format_mitre_details
+
 
 MAX_PDF_BYTES = 12 * 1024 * 1024
 PAGE_WIDTH = 1240
@@ -180,7 +182,8 @@ def build_pdf_view(job: dict[str, Any]) -> dict[str, Any]:
             ("Root cause", [root_cause] if root_cause else []),
             ("Key findings", _safe_items(analysis.get("key_findings"), max_items=12, item_limit=500)),
             ("Attack chain", chain_items),
-            ("MITRE", _safe_items(analysis.get("mitre"), max_items=12, item_limit=300)),
+            ("MITRE", _safe_items(
+                format_mitre_details(analysis, language) or analysis.get("mitre"), max_items=12, item_limit=300)),
             ("Next steps", _safe_items(analysis.get("next_steps"), max_items=12, item_limit=400)),
             ("Observed facts", _safe_items(basis.get("observed_facts"), max_items=12, item_limit=400)),
             ("Inferences", _safe_items(basis.get("inferences"), max_items=12, item_limit=400)),

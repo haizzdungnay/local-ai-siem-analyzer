@@ -12,6 +12,7 @@ import sys
 
 from extractor import extract_fields, format_for_llm, normalize_mitre_ids
 from playbooks import playbook_for_config
+import mitre_mapper
 from llm import analyze_alert, mitre_grounding
 from rag import DEFAULT_RELEVANCE_THRESHOLD, MAX_TOP_K, RuleRAG
 from reader import MODULE_DIR, fetch_alerts_api, load_config, load_sample_alerts, resolve_config_paths
@@ -223,6 +224,9 @@ def main():
             safe_provenance["mitre_grounding"] = mitre_grounding(
                 analysis.get("mitre"), extracted.get("rule.mitre.id"), alert_rag_provenance.get("references", []),
             )
+            mapping = mitre_mapper.map_alert_mitre(extracted)
+            analysis, safe_provenance["mitre_model_raw"] = mitre_mapper.apply_mapping(analysis, mapping)
+            safe_provenance["mitre_mapping"] = mitre_mapper.mapping_provenance(mapping)
             safe_provenance["rag"] = alert_rag_provenance
             result = {"analysis": analysis, "provenance": safe_provenance}
             console_result = _redact_console_value(
