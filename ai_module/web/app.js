@@ -940,6 +940,11 @@ function renderProvenance(job, windowResult) {
     ['Wall latency đã lưu', `${Number(windowResult.latency_s || 0).toFixed(3)} giây`],
     ['Thời điểm lưu', windowResult.created_at || '—'],
   ];
+  const windowSeverity = provenance.window_severity;
+  if (recorded && windowSeverity && windowSeverity.severity_source && windowSeverity.severity_source !== 'model') {
+    const by = windowSeverity.severity_source === 'rule_level_floor' ? 'rule level >= 12' : 'nhánh playbook (chưa xác minh)';
+    rows.push(['Severity', `Nâng từ ${windowSeverity.model_severity || 'unknown'} bởi ${by}`]);
+  }
   rows.forEach(([label, value]) => {
     const term = document.createElement('dt');
     const description = document.createElement('dd');

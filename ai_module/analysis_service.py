@@ -579,6 +579,42 @@ def format_outcome_legend_for_llm(aggregate) -> str:
     return text[:MAX_OUTCOME_LEGEND_CHARS]
 
 
+_SEVERITY_RANK = {"low": 1, "medium": 2, "high": 3, "critical": 4}
+WINDOW_LEVEL_FLOOR = 12  # đồng bộ floor_level của llm.apply_severity_floor
+
+
+def _apply_window_severity_floor(result: dict, findings: list, aggregate: dict) -> tuple:
+    """Sàn severity cho cửa sổ: nhánh playbook (giả thuyết chưa xác minh) hoặc rule level >= 12.
+
+    Chỉ nâng, không bao giờ hạ. Bỏ qua cửa sổ security-test (giữ hợp đồng cũ).
+    TODO: analyze_ip_profile_aggregate dùng prompt/schema khác, chưa áp sàn này.
+    """
+    model_severity = result.get("severity")
+    info = {"model_severity": model_severity, "severity_source": "model", "floor": None, "floor_basis": []}
+    if aggregate.get("security_test_correlation"):
+        return result, info
+    basis = [
+        {"rule_id": str(f.get("rule_id")), "branch_id": str(f.get("branch_id")),
+         "branch_severity": f.get("branch_severity")}
+        for f in findings or []
+        if f.get("branch_id") not in (None, UNKNOWN_BRANCH) and f.get("branch_severity") in _SEVERITY_RANK
+    ]
+    floor, source = None, "model"
+    for item in basis:
+        if floor is None or _SEVERITY_RANK[item["branch_severity"]] > _SEVERITY_RANK[floor]:
+            floor, source = item["branch_severity"], "playbook_branch_floor"
+    levels = [g.get("max_level") for g in aggregate.get("groups", []) if isinstance(g.get("max_level"), (int, float))]
+    if levels and max(levels) >= WINDOW_LEVEL_FLOOR and (floor is None or _SEVERITY_RANK[floor] < _SEVERITY_RANK["high"]):
+        floor, source = "high", "rule_level_floor"
+    info["floor"] = floor
+    info["floor_basis"] = basis
+    if floor and _SEVERITY_RANK.get(model_severity, 0) < _SEVERITY_RANK[floor]:
+        result = {**result, "severity": floor}
+        info["severity_source"] = source
+    return result, info
+
+
+
 class AnalysisService:
     """Own one process-lifetime RAG instance and expose reusable analysis methods."""
 
@@ -983,8 +1019,8 @@ class AnalysisService:
         if mitre_mapping is not None:
             result, provenance["mitre_model_raw"] = mitre_mapper.apply_mapping(result, mitre_mapping)
             provenance["mitre_mapping"] = mitre_mapper.mapping_provenance(mitre_mapping)
-        # Playbook cho các nhóm đứng đầu: code-only, không gọi thêm LLM, không đổi severity
-        # của phân tích cửa sổ (nhánh chỉ là hướng điều tra chưa xác minh).
+        # Playbook cho các nhóm đứng đầu: code-only, không gọi thêm LLM; nhánh chỉ là hướng điều tra
+        # chưa xác minh và chỉ được NÂNG severity qua _apply_window_severity_floor (không hạ).
         # (findings đã tính trước analyze_window.)
         if findings:
             result = {**result, "playbooks": findings}
@@ -1000,7 +1036,10 @@ class AnalysisService:
             {"rule_id": f["rule_id"], "branch_id": f["branch_id"], "sha256": f["sha256"],
              "version": f["version"]} for f in findings
         ]
-        # Chỉ cảnh báo trong provenance; không sửa summary/severity (chạy trên result đã redact).
+        # Sàn severity (chỉ nâng, không hạ; invariant #12) đặt trước overclaim/contradiction để
+        # báo cáo nhất quán; hai check đó chỉ đọc text nên thứ tự không đổi kết quả của chúng.
+        result, provenance["window_severity"] = _apply_window_severity_floor(result, findings, aggregate)
+        # Chỉ cảnh báo trong provenance; không sửa summary (chạy trên result đã redact).
         provenance["overclaim_check"] = overclaim_check(result, findings, aggregate)
         provenance["contradiction_check"] = contradiction_check(result, aggregate)
         warning = (

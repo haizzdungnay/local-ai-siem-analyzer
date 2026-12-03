@@ -85,9 +85,9 @@ def test_only_unknown_branches_add_no_block(monkeypatch, tmp_path):
     assert analysis_service.format_playbook_branches_for_llm(output["analysis"]["playbooks"]) == ""
 
 
-def test_severity_is_not_changed_by_playbook_branch(monkeypatch, tmp_path):
+def test_severity_is_only_raised_by_playbook_branch(monkeypatch, tmp_path):
     prompts = []
     _fake_llm(monkeypatch, prompts, severity="low")
     hit = _hit("550", SUDOERS_LOG, syscheck={"path": "/etc/sudoers.d/99-lab", "diff": SUDOERS_DIFF})
     output = _service(tmp_path).analyze_aggregate(analysis_service.aggregate_alerts([hit]), "qwen2.5:7b")
-    assert output["analysis"]["severity"] == "low"
+    assert output["analysis"]["severity"] == "high"  # sàn nhánh playbook chỉ nâng

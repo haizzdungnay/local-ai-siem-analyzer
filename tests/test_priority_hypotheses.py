@@ -68,7 +68,7 @@ def test_only_high_branch_present_even_if_llm_omits_it(monkeypatch, tmp_path):
     assert "S_local_su_sudo" in item["signals_yes"] and "S_service_actor" in item["signals_yes"]
     assert out["provenance"]["priority_hypotheses_count"] == 1
     assert out["analysis"]["summary"] == "Không nhắc gì đến su"
-    assert out["analysis"]["severity"] == "medium" and out["analysis"]["key_findings"] == ["x"]
+    assert out["analysis"]["severity"] == "high" and out["analysis"]["key_findings"] == ["x"]
     blob = str(out["analysis"]["priority_hypotheses"])
     assert FAKE_PASS not in blob and "lab_nouser" not in blob and "ruser=" not in blob
     assert "5503" in item["text"] and "B0_service_account_su (high)" in item["text"]

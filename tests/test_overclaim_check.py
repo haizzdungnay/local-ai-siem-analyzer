@@ -63,7 +63,8 @@ def test_flagged_without_changing_text_or_severity(monkeypatch, tmp_path):
     assert out["analysis"]["playbooks"][0]["branch_id"] == "B0_service_account_su"
     check = out["provenance"]["overclaim_check"]
     assert check["status"] == "flagged" and check["overclaims"]
-    assert out["analysis"]["summary"] == CLAIM and out["analysis"]["severity"] == "medium"
+    # severity: model medium bị nâng lên sàn của nhánh B0 (high); summary giữ nguyên
+    assert out["analysis"]["summary"] == CLAIM and out["analysis"]["severity"] == "high"
 
 
 def test_hedged_is_clean(monkeypatch, tmp_path):
@@ -106,3 +107,74 @@ def test_worker_adds_warning_when_flagged(tmp_path, monkeypatch):
     runtime._run_job(store.claim_next_job())
     result = store.get_job_detail(job_id)["results"][0]
     assert "overclaim_unverified_branch" in result["warnings"]
+
+
+# --- Sudo có bằng chứng (5402/5403/5407): mô tả rule không phải khẳng định leo thang ---
+@pytest.mark.parametrize("text,flagged", [
+    ("Sudo thành công để thực thi lệnh root", False),
+    ("Kẻ tấn công đã leo thang thành công lên root qua sudo", True),
+])
+def test_sudo_evidence_clause(text, flagged):
+    assert bool(find_overclaims(text, sudo_evidence=True)["overclaims"]) is flagged
+
+
+def test_sudo_clause_still_flagged_without_sudo_rule():
+    assert find_overclaims("Sudo thành công để thực thi lệnh root")["overclaims"]
+
+
+# --- Sàn severity cho cửa sổ ---
+def _fim(rule_id="550", level=7, perm_before="rw-r--r--"):
+    hit = _hit(rule_id, "File '/etc/cron.d/x' modified\nMode: realtime\n")
+    hit["_source"]["rule"]["level"] = level
+    hit["_source"]["syscheck"] = {"path": "/etc/cron.d/x", "perm_before": perm_before, "perm_after": "rwxr-xr-x"}
+    return hit
+
+
+def _floor_run(monkeypatch, tmp_path, hits, severity, aggregate_extra=None):
+    monkeypatch.setattr(analysis_service, "analyze_window", lambda prompt, **kw: (
+        {"summary": "ok", "severity": severity, "key_findings": [], "mitre": [], "next_steps": []},
+        {"output_origin": "ollama_model"}))
+    cfg = {"ollama": {"base_url": "http://localhost:11434", "allow_remote": False},
+           "extractor": {"fields": []}, "rag": {"enabled": False, "data_dir": str(tmp_path)},
+           "dashboard": {}, "playbooks": {"enabled": True}}
+    aggregate = analysis_service.aggregate_alerts(hits)
+    aggregate.update(aggregate_extra or {})
+    return analysis_service.AnalysisService(cfg).analyze_aggregate(aggregate, "qwen2.5:7b")
+
+
+def test_window_floor_raises_low_to_branch_severity(monkeypatch, tmp_path):
+    out = _floor_run(monkeypatch, tmp_path, [_fim()], "low")
+    ws = out["provenance"]["window_severity"]
+    assert ws["model_severity"] == "low" and ws["severity_source"] == "playbook_branch_floor"
+    assert out["analysis"]["severity"] == ws["floor"] == "medium"
+    assert ws["floor_basis"] and set(ws["floor_basis"][0]) == {"rule_id", "branch_id", "branch_severity"}
+
+
+def test_window_floor_never_lowers(monkeypatch, tmp_path):
+    out = _floor_run(monkeypatch, tmp_path, [_fim()], "high")
+    assert out["analysis"]["severity"] == "high"
+    assert out["provenance"]["window_severity"]["severity_source"] == "model"
+
+
+def test_window_level_floor_without_branch(monkeypatch, tmp_path):
+    assert _floor_run(monkeypatch, tmp_path, [_hit("99999", "x")], "low")["analysis"]["severity"] == "low"  # level 5
+    hit = _hit("99999", "x")
+    hit["_source"]["rule"]["level"] = 12
+    out = _floor_run(monkeypatch, tmp_path, [hit], "low")
+    assert out["analysis"]["severity"] == "high"
+    assert out["provenance"]["window_severity"]["severity_source"] == "rule_level_floor"
+
+
+def test_window_floor_ignores_unknown_branch(monkeypatch, tmp_path):
+    cups = _hit("550", "File '/etc/cups/subscriptions.conf' modified\nMode: realtime\n")
+    cups["_source"]["syscheck"] = {"path": "/etc/cups/subscriptions.conf"}
+    out = _floor_run(monkeypatch, tmp_path, [cups], "low")
+    assert out["analysis"]["severity"] == "low"
+    assert out["provenance"]["window_severity"]["floor"] is None
+
+
+def test_window_floor_skipped_for_security_test():
+    findings = [{"rule_id": "550", "branch_id": "B2_x", "branch_severity": "high"}]
+    result, info = analysis_service._apply_window_severity_floor(
+        {"severity": "low"}, findings, {"security_test_correlation": {"run_id": "r"}, "groups": [{"max_level": 14}]})
+    assert result["severity"] == "low" and info["severity_source"] == "model"

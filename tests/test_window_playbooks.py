@@ -121,7 +121,7 @@ def test_analyze_aggregate_attaches_playbooks_without_extra_llm_call(monkeypatch
     aggregate = analysis_service.aggregate_alerts([SUDO_BASH])
     output = analysis_service.AnalysisService(cfg).analyze_aggregate(aggregate, "qwen2.5:7b")
     assert len(calls) == 1                                    # chỉ một lời gọi LLM cho cả cửa sổ
-    assert output["analysis"]["severity"] == "low"            # không đổi severity của cửa sổ
+    assert output["analysis"]["severity"] == "medium"         # sàn nhánh B2 medium nâng từ low
     assert output["analysis"]["playbooks"][0]["branch_id"] == "B2_unusual_sudo_command_or_context"
     assert output["provenance"]["playbooks"][0]["rule_id"] == "5402"
     assert "deploy" not in calls[0].split("sample_log=")[0]   # user không vào prompt cửa sổ

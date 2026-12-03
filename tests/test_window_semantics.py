@@ -182,7 +182,7 @@ def test_analyze_aggregate_integration(monkeypatch, tmp_path):
     assert prov["outcome_legend_chars"] > 0
     assert "Rule outcome legend" in prompts[0]
     assert prompts[0].index("Code-selected investigation branches") < prompts[0].index("Rule outcome legend")
-    assert out["analysis"]["summary"] == text and out["analysis"]["severity"] == "medium"
+    assert out["analysis"]["summary"] == text and out["analysis"]["severity"] == "high"
 
 
 def test_analyze_aggregate_without_known_rules_has_empty_legend(monkeypatch, tmp_path):
