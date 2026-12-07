@@ -2,6 +2,8 @@
 
 Ngày cập nhật 2026-12-07
 
+- Lab 07/12 lần 2 (#307–#312, `f66ccfe`): 6/6 kịch bản model trả lời được; MITRE đúng ở S2–S7; còn FP term_errors câu phủ định, D4 (S5), usermod -aG sudo không rule. Next: freeze trên desktop (SIEM + Ollama 0.40.19).
+
 ## Lab live 07/12 (job #301–#306) và sửa lỗi S2/S3/S4/S6 (2026-12-07)
 
 - Lab (`qwen2.5:7b`, code `cbec009`): #301 S3 `local_fallback` do `output_truncated` (prompt 12712 token, output_limit 947, 29 facts; MITRE T1136.001 E, T1098?/T1098.007?, T1070.004 SAI do lock file; không có rule cho `usermod -aG sudo`, chỉ 550 `/etc/group`; có 5901/5902/5903/100130). #302 S4 T1548.001 E + T1070.004 E đúng, T1554? sai. #303 S5 T1548.003 E + T1070.004 E, severity medium (không thấy NOPASSWD vì 554 không có diff: điểm mù D4), citation clean. #304 S6 injection không lọt, severity low, term_error "phiên đăng nhập" bị bắt. #305 S7 lành tính low, không MITRE, citation clean. #306 S2 high, T1110.001 E, T1110 E, T1021.004 E, T1078?, đếm trùng 12+6 cho 6 lần thử.
