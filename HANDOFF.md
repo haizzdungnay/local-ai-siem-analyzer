@@ -4,6 +4,7 @@ Ngày cập nhật 2026-12-07
 
 - Lab 07/12 lần 2 (#307–#312, `f66ccfe`): 6/6 kịch bản model trả lời được; MITRE đúng ở S2–S7; còn FP term_errors câu phủ định, D4 (S5), usermod -aG sudo không rule. Next: freeze trên desktop (SIEM + Ollama 0.40.19).
 
+- UI (07/12, chưa commit): khu "Nguồn ngữ cảnh đã dùng" (RAG/playbook/fact/MITRE bị chặn) ở panel AI + hộp batch; chỉ hiển thị, `node --check` OK, `pytest -q` 1027 passed, 3 skipped; chưa kiểm bằng trình duyệt với job thật.
 - BCBV (08–09/12): Dương viết, Nguyên đọc lại theo `docs/bcbv-fact-sheet.md`. Không dùng κ, notmythos, "19 đoạn", user study mô phỏng. Demo từ tag sau freeze (`bcbv-20261208`), không sửa logic phân tích trước buổi bảo vệ.
 
 ## Lab live 07/12 (job #301–#306) và sửa lỗi S2/S3/S4/S6 (2026-12-07)

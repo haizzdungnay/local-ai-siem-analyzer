@@ -267,6 +267,7 @@
           <div id="ai-chain-field" class="review-field hidden"><span>Chuỗi tấn công theo thời gian</span><ol id="ai-chain" class="attack-chain"></ol></div>
           <div class="review-field"><span>MITRE</span><p id="ai-mitre"></p></div>
           <div class="review-field"><span>Next steps</span><ol id="ai-next-steps"></ol></div>
+          <section id="ai-context-sources" class="context-sources hidden" aria-label="Nguồn ngữ cảnh đã dùng"></section>
           <div id="ai-playbooks-field" class="review-field hidden"><span>Playbook theo rule (code dựng từ alert mẫu, chưa xác minh)</span><div id="ai-playbooks" class="playbook-findings"></div></div>
         </div>
       </section>
@@ -300,6 +301,7 @@
     <section><h3>AI summary</h3><p id="batch-details-summary" class="history-detail-summary"></p></section>
     <section><h3>Triggered rules</h3><ul id="batch-details-rules"></ul></section>
     <section><h3>Raw log references</h3><p class="muted">Only bounded alert references are shown; full logs remain in Wazuh Indexer.</p><ul id="batch-details-logs"></ul></section>
+    <section id="batch-details-context" class="context-sources hidden" aria-label="Context sources used"></section>
     <section><h3>RAG recommendation</h3><p id="batch-details-recommendation"></p></section>
   </dialog>
   <dialog id="telegram-settings-dialog" aria-labelledby="telegram-settings-title">

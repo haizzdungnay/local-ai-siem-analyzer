@@ -65,3 +65,11 @@ lab bên dưới vẫn gắn với commit ghi kèm.
 - [ ] Có chương giới hạn với đủ 6 mục phần 4.
 - [ ] Không có IP/hostname/username lab thật trong hình chụp màn hình.
 - [ ] Đóng góp từng người (phần 1) đúng.
+
+## 6. Đối chiếu bảng phân công (A07) — 3 chỗ cần lấp trong báo cáo
+
+| Yêu cầu | Trạng thái | Viết gì |
+|---|---|---|
+| Lý thuyết: CSDL quản lý vòng đời sự cố (Alert, Incident, Case, IOC, Audit Log) | Cài đặt một phần | Vòng đời theo NIST SP 800-61; ERD đề xuất Alert →(n:1) Incident →(n:1) Case, IOC ↔ Incident (n:n), Audit Log cho mọi đổi trạng thái (tham khảo mô hình TheHive / DFIR-IRIS). Ánh xạ đã cài: Alert = `job_alerts`; Incident ≈ `jobs` + `job_review_events` (new → acknowledged → investigating → resolved / false_positive); Audit Log = `job_review_events` (append-only, trigger chặn UPDATE) + `report_deliveries`. Case, IOC: chưa cài → hướng phát triển (ghép incident xuyên cửa sổ). |
+| Đối chứng có/không làm giàu ngữ cảnh | Số cũ (prompt v1, KB 19) không dùng | Hai lớp: (a) RAG on/off — chạy lại `eval/run_eval.py --playbooks` có/không `--no-rag` trên code đã freeze (33 ca development, so sánh tương đối); (b) CODE_FACTS on/off — lab #294 vs #298–#300 (bảng ở `docs/lab-run-2026-12-03-mitre.md`). |
+| Giao diện kèm diễn giải và trích dẫn nguồn ngữ cảnh | Đã có (07/12) | Diễn giải có trích dẫn `[F#]/[SEQ#]`; khu "Nguồn ngữ cảnh đã dùng": tài liệu RAG (reference_id + lookup_basis, corpus version), nhánh playbook, số fact/chuỗi và ★, nhãn MITRE bị chặn kèm lý do. Chụp màn hình job cron (#300 hoặc mới hơn), che hostname/IP. |

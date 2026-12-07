@@ -318,6 +318,7 @@ async function openBatchDetails(job, opener = null) {
   const recommendation = $('batch-details-recommendation');
   const result = (job.results || []).find(row => row.scope === 'window' && row.scope_key !== 'attack_chain')?.result || {};
   text(recommendation, result.recommendation || (Array.isArray(result.next_steps) ? result.next_steps.join(' · ') : '') || 'Chưa có khuyến nghị RAG.');
+  renderContextSources($('batch-details-context'), (job.results || []).find(row => row.scope === 'window' && row.scope_key !== 'attack_chain'), job);
   dialog.dataset.jobId = job.id;
   if (typeof dialog.showModal === 'function') dialog.showModal(); else dialog.setAttribute('open', '');
   // Put focus on the named close control and keep keyboard focus inside the modal.
@@ -969,6 +970,95 @@ function renderProvenance(job, windowResult) {
   panel.classList.remove('hidden');
 }
 
+// "Nguồn ngữ cảnh đã dùng": chỉ đọc provenance đã lưu (RAG, playbook, fact do code dựng, nhãn MITRE bị chặn).
+// Chỉ dùng textContent/createElement; thiếu field thì bỏ qua mục đó; không hiển thị log thô.
+const CONTEXT_SOURCES_MAX_ITEMS = 15;
+function contextSourcesLabels(windowResult, job) {
+  const lang = windowResult?.result?.response_language || job?.language || 'vi';
+  const en = String(lang).toLowerCase().startsWith('en');
+  return en ? {
+    title: 'Context sources used', rag: 'RAG', playbook: 'Playbook', facts: 'Code-built facts', mitre: 'MITRE suppressed',
+    corpus: 'corpus', docs: 'documents', chunks: 'chunks in prompt', truncated: 'truncated', more: n => `… and ${n} more`,
+    unverified: 'unverified hypothesis', facts_n: n => `${n} facts`, seq_n: n => `${n} sequences`, priority: 'priority',
+  } : {
+    title: 'Nguồn ngữ cảnh đã dùng', rag: 'RAG', playbook: 'Playbook', facts: 'Dữ kiện do code dựng', mitre: 'Nhãn MITRE bị chặn',
+    corpus: 'corpus', docs: 'tài liệu', chunks: 'chunk đã đưa vào prompt', truncated: 'bị cắt', more: n => `… và ${n} mục khác`,
+    unverified: 'giả thuyết chưa xác minh', facts_n: n => `${n} fact`, seq_n: n => `${n} chuỗi`, priority: 'ưu tiên',
+  };
+}
+
+function contextSourcesRows(windowResult, job) {
+  const L = contextSourcesLabels(windowResult, job);
+  const provenance = windowResult?.provenance;
+  if (!provenance || typeof provenance !== 'object') return { L, rows: [] };
+  const rows = [];
+  const limited = (values, render) => {
+    const shown = values.slice(0, CONTEXT_SOURCES_MAX_ITEMS).map(render);
+    if (values.length > CONTEXT_SOURCES_MAX_ITEMS) shown.push(L.more(values.length - CONTEXT_SOURCES_MAX_ITEMS));
+    return shown;
+  };
+  const rag = provenance.rag;
+  if (rag && typeof rag === 'object') {
+    const head = [];
+    if (rag.status) head.push(String(rag.status));
+    const index = rag.index && typeof rag.index === 'object' ? rag.index : null;
+    if (index && index.corpus_version) head.push(`${L.corpus} ${index.corpus_version}${index.document_count != null ? ` (${index.document_count} ${L.docs})` : ''}`);
+    const chunks = rag.submitted_chunks ?? rag.match_count;
+    if (chunks != null) head.push(`${chunks} ${L.chunks}${rag.context_truncated ? ` (${L.truncated})` : ''}`);
+    const refs = (Array.isArray(rag.references) ? rag.references : [])
+      .filter(ref => ref && typeof ref === 'object' && ref.reference_id);
+    const items = limited(refs, ref => `${ref.reference_id}${ref.lookup_basis ? ` — ${ref.lookup_basis}` : ''}`);
+    if (head.length || items.length) rows.push({ label: L.rag, summary: head.join(' · '), items });
+  }
+  const playbooks = (Array.isArray(provenance.playbooks) ? provenance.playbooks : [])
+    .filter(item => item && typeof item === 'object' && item.rule_id);
+  if (playbooks.length) {
+    rows.push({
+      label: L.playbook, summary: L.unverified,
+      items: limited(playbooks, item => `${item.rule_id} → ${item.branch_id || '—'}`),
+    });
+  }
+  const facts = provenance.window_facts;
+  if (facts && typeof facts === 'object' && (facts.fact_count != null || facts.sequence_count != null)) {
+    const priority = (Array.isArray(facts.priority_ids) ? facts.priority_ids : []).filter(Boolean);
+    const summary = [L.facts_n(facts.fact_count ?? 0), L.seq_n(facts.sequence_count ?? 0)].join(' · ');
+    rows.push({ label: L.facts, summary, items: priority.length ? [`★ ${L.priority}: ${priority.join(', ')}`] : [] });
+  }
+  const suppressed = (Array.isArray(provenance.mitre_mapping?.suppressed) ? provenance.mitre_mapping.suppressed : [])
+    .filter(item => item && typeof item === 'object' && item.id);
+  if (suppressed.length) {
+    rows.push({
+      label: L.mitre, summary: '',
+      items: limited(suppressed, item => `${item.id}${item.rule_id ? ` (rule ${item.rule_id})` : ''} — ${item.reason || '—'}`),
+    });
+  }
+  return { L, rows };
+}
+
+function renderContextSources(container, windowResult, job) {
+  if (!container) return;
+  container.replaceChildren();
+  const { L, rows } = contextSourcesRows(windowResult, job);
+  if (!rows.length) { container.classList.add('hidden'); return; }
+  const title = document.createElement('h4');
+  text(title, L.title);
+  container.append(title);
+  rows.forEach(row => {
+    const block = document.createElement('div');
+    block.className = 'context-source';
+    const label = document.createElement('strong');
+    text(label, row.summary ? `${row.label}: ${row.summary}` : row.label);
+    block.append(label);
+    if (row.items.length) {
+      const list = document.createElement('ul');
+      row.items.forEach(value => { const item = document.createElement('li'); text(item, value); list.append(item); });
+      block.append(list);
+    }
+    container.append(block);
+  });
+  container.classList.remove('hidden');
+}
+
 function traceValues(value) {
   if (Array.isArray(value)) return value.filter(item => typeof item === 'string' && item.trim());
   return typeof value === 'string' && value.trim() ? [value] : [];
@@ -1099,6 +1189,7 @@ function renderAiReview(job, windowResult) {
     text($('ai-summary'), '');
     text($('ai-root-cause'), '');
     text($('ai-mitre'), '');
+    renderContextSources($('ai-context-sources'), null, job);
     empty.classList.toggle('hidden', !message);
     content.classList.add('hidden');
     return;
@@ -1141,6 +1232,7 @@ function renderAiReview(job, windowResult) {
     steps.append(item);
   });
   renderPlaybookFindings(result.playbooks);
+  renderContextSources($('ai-context-sources'), windowResult, job);
   empty.classList.add('hidden');
   content.classList.remove('hidden');
 }

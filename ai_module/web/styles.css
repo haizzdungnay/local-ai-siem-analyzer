@@ -739,3 +739,8 @@ summary:focus-visible {
 }
 
 .chain-window { min-width: 150px; }
+
+.context-sources { border: 1px solid var(--line); border-radius: 6px; padding: 0.6rem 0.8rem; margin: 0.6rem 0; }
+.context-sources h4 { margin: 0 0 0.4rem; }
+.context-sources .context-source { margin: 0.3rem 0; overflow-wrap: anywhere; }
+.context-sources ul { margin: 0.2rem 0 0; padding-left: 1.2rem; }

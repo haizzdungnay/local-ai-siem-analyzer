@@ -491,3 +491,22 @@ def test_batch_details_dialog_falls_back_to_detail_api_fields():
     assert "job.alert_count ?? job.metrics?.total_alerts" in javascript
     assert "job.max_level ?? job.metrics?.max_level" in javascript
     assert "job.results?.[0]?.result" in javascript
+
+
+def test_context_sources_panel_is_wired_and_innerhtml_free():
+    js = JS_PATH.read_text(encoding="utf-8")
+    html = HTML_PATH.read_text(encoding="utf-8")
+    assert 'id="ai-context-sources"' in html
+    assert 'id="batch-details-context"' in html
+    for needle in (
+        "function renderContextSources(", "function contextSourcesRows(",
+        "Nguồn ngữ cảnh đã dùng", "Context sources used",
+        "provenance.rag", "provenance.playbooks", "provenance.window_facts",
+        "mitre_mapping?.suppressed", "submitted_chunks", "context_truncated", "lookup_basis",
+        "priority_ids", "corpus_version", "giả thuyết chưa xác minh",
+        "CONTEXT_SOURCES_MAX_ITEMS = 15",
+        "renderContextSources($('ai-context-sources')", "renderContextSources($('batch-details-context')",
+    ):
+        assert needle in js, needle
+    block = js[js.index("function contextSourcesLabels("):js.index("function traceValues(")]
+    assert "innerHTML" not in block
