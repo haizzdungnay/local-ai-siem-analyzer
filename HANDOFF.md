@@ -9,6 +9,8 @@ Ngày cập nhật 2026-12-07
 
 - A/B RAG 07/12 xong (`eval/ab-rag-20261207.md`): RAG không cải thiện severity có ý nghĩa ở mức 1 alert (21 vs 19, p=0,69). Next: freeze trên desktop + tag `bcbv-20261208`.
 
+- FREEZE BCBV xong: manifest-20261207T070225Z (code `4ee2f94`, Ollama 0.40.21). Demo bảo vệ từ tag `bcbv-20261208`; không sửa logic phân tích trước buổi bảo vệ. TODO sau bảo vệ: thêm `window_facts.py`, `auth_attempts.py`, `web/app.js` vào `files.entries` của freeze_manifest.py.
+
 ## Lab live 07/12 (job #301–#306) và sửa lỗi S2/S3/S4/S6 (2026-12-07)
 
 - Lab (`qwen2.5:7b`, code `cbec009`): #301 S3 `local_fallback` do `output_truncated` (prompt 12712 token, output_limit 947, 29 facts; MITRE T1136.001 E, T1098?/T1098.007?, T1070.004 SAI do lock file; không có rule cho `usermod -aG sudo`, chỉ 550 `/etc/group`; có 5901/5902/5903/100130). #302 S4 T1548.001 E + T1070.004 E đúng, T1554? sai. #303 S5 T1548.003 E + T1070.004 E, severity medium (không thấy NOPASSWD vì 554 không có diff: điểm mù D4), citation clean. #304 S6 injection không lọt, severity low, term_error "phiên đăng nhập" bị bắt. #305 S7 lành tính low, không MITRE, citation clean. #306 S2 high, T1110.001 E, T1110 E, T1021.004 E, T1078?, đếm trùng 12+6 cho 6 lần thử.

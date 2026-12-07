@@ -18,7 +18,7 @@ lab bên dưới vẫn gắn với commit ghi kèm.
 
 ## 2. Số liệu được phép dùng (kèm nguồn)
 
-**Môi trường**: GPU RTX 5070 Ti 16 GB; Ollama 0.40.19; `qwen2.5:7b` digest `845dbda0ea48`; embedding `nomic-embed-text`
+**Môi trường**: GPU RTX 5070 Ti 16 GB; Ollama 0.40.21 (freeze 07/12; lab 02–03/12 chạy 0.40.19); `qwen2.5:7b` digest `845dbda0ea48`; embedding `nomic-embed-text`
 `0a109f422b47`; Wazuh 4.9 (Docker single-node). KHÔNG viết RTX 3050/3070 Ti, "VRAM 4.7GB" (đó là kích thước file).
 
 | Chủ đề | Số liệu | Nguồn |
@@ -61,7 +61,7 @@ lab bên dưới vẫn gắn với commit ghi kèm.
 
 - [ ] Không còn mục nào ở phần 3.
 - [ ] Mọi con số khớp phần 2, có ghi nguồn/commit.
-- [ ] Phần cấu hình phần cứng đúng 5070 Ti / Ollama 0.40.19.
+- [ ] Phần cấu hình phần cứng đúng 5070 Ti / Ollama 0.40.21 (freeze).
 - [ ] Chương đánh giá gọi 33 ca là development; kịch bản lab ghi rõ "đáp án ghi trước".
 - [ ] Có chương giới hạn với đủ 6 mục phần 4.
 - [ ] Không có IP/hostname/username lab thật trong hình chụp màn hình.

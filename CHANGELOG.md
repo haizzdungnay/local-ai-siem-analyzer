@@ -5,6 +5,7 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Freeze BCBV 2026-12-07: `eval/manifests/manifest-20261207T070225Z.json` (code `4ee2f94`, dirty=false, `qwen2.5:7b` 845dbda0ea48, `nomic-embed-text` 0a109f422b47, Ollama 0.40.21, Indexer 7.10.2 reachable, test lock 13/13); tag `bcbv-20261208`. Danh sách `files.entries` chưa gồm `window_facts.py`, `auth_attempts.py` (git.head vẫn ghim toàn bộ code).
 - Đối chứng RAG 2026-12-07 (`ddb3eb4`, 33 ca development): severity 21/33 (RAG) vs 19/33 (không RAG), McNemar p = 0,69; schema 33/33; MITRE do LLM P 0,44/0,47 — `eval/ab-rag-20261207.{md}` + 2 CSV.
 - Dashboard: khu "Nguồn ngữ cảnh đã dùng" (en "Context sources used", theo `response_language`) ở panel AI cửa sổ và hộp chi tiết batch (`ai_module/web/app.js`, `index.html`, `styles.css`): RAG (corpus_version, số tài liệu, chunk đã đưa vào prompt, bị cắt, reference_id + lookup_basis, tối đa 15 mục), playbook rule→nhánh (giả thuyết chưa xác minh), số fact/chuỗi + ID ưu tiên ★, nhãn MITRE bị chặn (id, rule, lý do). Chỉ đọc provenance đã lưu, không đổi logic phân tích; thêm 1 test UI.
 - Tài liệu BCBV (2026-12-07): thêm `docs/bcbv-fact-sheet.md` (số liệu được phép dùng kèm nguồn, danh sách không được viết, giới hạn phải khai, checklist đọc lại); `docs/defense_cheatsheet_qa.md` Câu 3 bỏ κ = 0,91 và 2 ID ca không tồn tại, thay bằng mô tả nhãn do tác giả gán + hướng khắc phục.
