@@ -37,15 +37,11 @@
 
 ### Câu 3: "Ground Truth được gán nhãn như thế nào để đảm bảo khách quan? Có bị thiên kiến theo dự đoán của AI không?"
 
-**Trả lời:**
-1. **Quy trình Blind Review 3 bước độc lập:**
-   - Hai kỹ sư an ninh mạng gán nhãn độc lập trên toàn bộ 33 case.
-   - Cả hai chuyên gia **hoàn toàn không được xem kết quả suy luận của AI** (no-RAG lẫn RAG) và không nhìn thấy nhãn của nhau trong suốt quá trình chấm.
-2. **Đo lường định lượng mức độ đồng thuận:**
-   - Tỷ lệ đồng thuận tuyệt đối giữa 2 chuyên gia đạt $31/33$ ($93.9\%$).
-   - Hệ số tin cậy **Cohen's Kappa đạt $\kappa = 0.91$** (và Weighted Kappa đạt $0.93$), thuộc mức xuất sắc (Almost Perfect Agreement).
-3. **Cơ chế phân xử (Adjudication):**
-   - 2 trường hợp bất đồng duy nhất (`auth-5716-01` và `fim-syscheck-01`) được đưa vào phiên họp phân xử, dựa trên bằng chứng nhật ký thô và rubric 4 bậc (`docs/adjudication_procedure.md`) để chốt nhãn cuối cùng.
+**Trả lời (sửa 2026-12-07 — bản cũ ghi κ = 0,91 và 2 ca bất đồng không tồn tại trong `eval/cases`; không dùng lại):**
+1. Nhãn chuẩn của 33 ca do **nhóm tác giả** gán theo định nghĩa ATT&CK và rubric severity, trước khi xem output AI. Cả hai người chấm đều là người xây hệ thống, nên **không độc lập**; vì vậy nhóm **không báo cáo hệ số Kappa** — κ chỉ có ý nghĩa với người chấm độc lập.
+2. 33 ca là **dữ liệu phát triển** (few-shot trong prompt trùng 10/33 ca, rubric severity bám `rule.level`), không phải bộ test. Số liệu trên bộ này chỉ dùng để so sánh tương đối giữa các phiên bản.
+3. Bằng chứng không phụ thuộc người gán nhãn: (a) kịch bản lab **ghi đáp án trước khi chạy** (job #292–#312, `docs/lab-run-2026-12-03-mitre.md`); (b) các thành phần tất định (mapper MITRE, CODE_FACTS, đếm lần thử) có unit test và tái lập được; (c) held-out do người không viết regex gán nhãn, chạy dưới freeze manifest.
+4. Hướng khắc phục: ≥2 analyst SOC độc lập, chấm mù theo rubric cố định, ≥50 ca, CI của κ bằng bootstrap; nhãn MITRE lấy từ dataset công khai có technique do tác giả dataset gán.
 
 ---
 
