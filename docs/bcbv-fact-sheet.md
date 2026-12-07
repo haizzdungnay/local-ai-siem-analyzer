@@ -25,7 +25,8 @@ lab bên dưới vẫn gắn với commit ghi kèm.
 |---|---|---|
 | KB RAG | 4.473 rule Wazuh, 607 technique ATT&CK | commit 27/10, `eval/rag-benchmark-20261202.json` |
 | RAG benchmark | Hit@1 93,9% trước lọc; ngưỡng 1.0 → 0% kết quả semantic lọt qua | `eval/rag-benchmark-20261202.json`, `docs/acceptance-r0-20261202.md` |
-| Baseline 33 ca (development) | level-only 30/33; heuristic B 32/33; LLM+RAG 22/33; LLM không RAG 19/33; McNemar p = 0,021 (b=1, c=9, bất lợi cho LLM) | `eval/baseline_comparison.py` |
+| Đối chứng RAG 07/12 (code `ddb3eb4`) | severity có RAG 21/33 vs không RAG 19/33, McNemar p = 0,69 (không khác biệt); schema 33/33 cả hai; trễ 3,83 s vs 3,92 s; MITRE do LLM P 0,44 vs 0,47 | `eval/ab-rag-20261207.md` |
+| Baseline 33 ca (development, số cũ prompt v1) | level-only 30/33; heuristic B 32/33; LLM+RAG 22/33; LLM không RAG 19/33; McNemar p = 0,021 (b=1, c=9, bất lợi cho LLM) | `eval/baseline_comparison.py` |
 | 7B vs 9B (cửa sổ, 12 cửa sổ) | 9B đúng schema 1/12 (done_reason=length); 7B đúng schema 12/12, severity đúng 4/12 | `eval/window-context-20261202.md` |
 | MITRE 33 ca (1 alert/ca) | mapper P 0,789 / R 0,714 / exact 24/33; nhãn tĩnh P 0,724 / R 1,0 / exact 27/33 (expected chép nhãn tĩnh → recall 1,0 là vòng lặp) | `eval/mitre-mapping-20261203.md` |
 | Lab cron #292→#294 | MITRE LLM `T1565.001, T1070.004, T1485, T1078` → mapper `T1053.003, T1059.004, T1070.004, T1548.003?` | `docs/lab-run-2026-12-03-mitre.md` |

@@ -5,6 +5,7 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Đối chứng RAG 2026-12-07 (`ddb3eb4`, 33 ca development): severity 21/33 (RAG) vs 19/33 (không RAG), McNemar p = 0,69; schema 33/33; MITRE do LLM P 0,44/0,47 — `eval/ab-rag-20261207.{md}` + 2 CSV.
 - Dashboard: khu "Nguồn ngữ cảnh đã dùng" (en "Context sources used", theo `response_language`) ở panel AI cửa sổ và hộp chi tiết batch (`ai_module/web/app.js`, `index.html`, `styles.css`): RAG (corpus_version, số tài liệu, chunk đã đưa vào prompt, bị cắt, reference_id + lookup_basis, tối đa 15 mục), playbook rule→nhánh (giả thuyết chưa xác minh), số fact/chuỗi + ID ưu tiên ★, nhãn MITRE bị chặn (id, rule, lý do). Chỉ đọc provenance đã lưu, không đổi logic phân tích; thêm 1 test UI.
 - Tài liệu BCBV (2026-12-07): thêm `docs/bcbv-fact-sheet.md` (số liệu được phép dùng kèm nguồn, danh sách không được viết, giới hạn phải khai, checklist đọc lại); `docs/defense_cheatsheet_qa.md` Câu 3 bỏ κ = 0,91 và 2 ID ca không tồn tại, thay bằng mô tả nhãn do tác giả gán + hướng khắc phục.
 - Lab 2026-12-07 lần 2 (job #307–#312, `f66ccfe`): S3 hết local_fallback, S2 đếm ≈6 lần thử, S4 không còn T1554; còn: FP `term_errors` với câu phủ định (S6), điểm mù D4 (S5), `usermod -aG sudo` không có rule Wazuh (`docs/lab-run-2026-12-03-mitre.md`).
