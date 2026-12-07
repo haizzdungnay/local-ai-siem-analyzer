@@ -19,6 +19,8 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
+from auth_attempts import count_attempts, group_entries
+
 MITRE_MAPPING_VERSION = "mitre-evidence-v1"
 
 EVIDENCE, HYPOTHESIS = "evidence", "hypothesis"
@@ -76,6 +78,11 @@ _BINARY_PATH_RE = re.compile(r"^/(?:usr/(?:local/)?)?s?bin/.+$")
 _PACKAGE_RULE_IDS = frozenset({"2902", "2903", "2904"})
 # Hậu tố tạm của trình soạn thảo / dpkg không làm đổi ý nghĩa path.
 _PATH_SUFFIX_RE = re.compile(r"(?:\.dpkg-(?:new|old|tmp|dist)|~|\.swp)$")
+# File tạm/khóa/backup: tạo rồi xóa là hoạt động bình thường (shadow-utils, editor, dpkg), KHÔNG phải
+# xóa dấu vết (T1070.004). Kiểm trên path GỐC (trước _norm_path, vì _norm_path bỏ ~ .swp .dpkg-*).
+_TRANSIENT_PATH_RE = re.compile(r"(?:\.lock|\.swp|\.swx|~|\.tmp|\.dpkg-[\w.]+|\+|-)$")
+TRANSIENT_REASON = "transient_lock_file"
+PERMISSION_ONLY_REASON = "permission_only_change"
 
 # --- Bảng C/D: rule → hành vi ----------------------------------------------------------
 AUTH_FAIL_RULES = frozenset({"5503", "5760", "5710", "5716"})
@@ -118,6 +125,11 @@ def _norm_path(path) -> str:
         if stripped == text:
             return text
         text = stripped
+
+
+def is_transient_path(path) -> bool:
+    """File khóa/tạm/backup (.lock .swp ~ .tmp .dpkg-* + -), kể cả `/etc/**/*.lock`."""
+    return bool(_TRANSIENT_PATH_RE.search(str(path or "").strip()))
 
 
 def classify_fim_path(path) -> tuple[str, str, str] | None:
@@ -168,6 +180,21 @@ def _static_ids(group: dict) -> list[str]:
 def _has_suid_bit(perm) -> bool:
     perm = str(perm or "")
     return bool(re.fullmatch(r"[r-][w-][sS][r-][w-][xsS-][r-][w-][xtT-]|[r-][w-][xsS-][r-][w-][sS][r-][w-][xtT-]", perm))
+
+
+_CONTENT_ATTRS = frozenset({"md5", "sha1", "sha256", "size", "checksum", "hash"})
+
+
+def _permission_only(group: dict, samples: list[dict]) -> bool:
+    """True khi changed_attributes cho thấy KHÔNG có thay đổi nội dung (chỉ perm/owner/...); thiếu thông tin → False."""
+    attrs: set[str] = set()
+    for item in [group, *samples]:
+        raw = item.get("syscheck_changed")
+        raw = ",".join(map(str, raw)) if isinstance(raw, (list, tuple)) else str(raw or "")
+        attrs |= {a for a in re.split(r"[,\s;]+", raw.lower()) if a}
+    if not attrs:
+        return False
+    return not any(a in _CONTENT_ATTRS or a.startswith("sha") for a in attrs)
 
 
 def _samples(group: dict) -> list[dict]:
@@ -252,11 +279,13 @@ def map_window_mitre(aggregate: dict, findings: list[dict] | None = None) -> dic
 
     # Bối cảnh cửa sổ: nhóm tạo/sửa theo path, xóa theo path, thất bại xác thực theo nguồn.
     created_or_modified: dict[str, list[dict]] = {}
+    transient_created: dict[str, list[dict]] = {}
     deleted_paths, deletion_count = set(), 0
     for group in groups:
         rule, path = str(group.get("rule_id", "")), _norm_path(group.get("syscheck_path"))
         if rule in {"550", "554"} and path:
-            created_or_modified.setdefault(path, []).append(group)
+            transient = is_transient_path(group.get("syscheck_path"))
+            (transient_created if transient else created_or_modified).setdefault(path, []).append(group)
         elif rule == "553":
             deletion_count += int(group.get("count") or 0)
             if path:
@@ -265,20 +294,22 @@ def map_window_mitre(aggregate: dict, findings: list[dict] | None = None) -> dic
     def source_key(group):
         return str(group.get("source_ip") or "") or (f"agent:{group.get('agent')}" if group.get("agent") else "")
 
-    fail_total: dict[str, int] = {}
+    fail_total: dict[str, int] = {}      # số LẦN THỬ (không phải số alert), xem auth_attempts
     fail_groups: dict[str, list[dict]] = {}
     fail_users: dict[str, set] = {}
     brute_sources: dict[str, list[dict]] = {}       # nguồn có brute-force evidence → nhóm làm chứng
     for group in groups:
         rule, key = str(group.get("rule_id", "")), source_key(group)
         if rule in AUTH_FAIL_RULES and key:
-            fail_total[key] = fail_total.get(key, 0) + int(group.get("count") or 0)
             fail_groups.setdefault(key, []).append(group)
             if rule == "5710":
                 users = {str(s.get("srcuser") or "") for s in _samples(group)} | {str(group.get("srcuser") or "")}
                 fail_users.setdefault(key, set()).update(u for u in users if u)
         elif rule in BRUTEFORCE_CORRELATION_RULES and rule != "40112" and group.get("source_ip"):
             brute_sources.setdefault(str(group["source_ip"]), []).append(group)
+    alert_rows = (aggregate or {}).get("alerts")
+    for key, key_groups in fail_groups.items():
+        fail_total[key] = count_attempts(group_entries(key_groups, alert_rows))["attempts"]
     for key, total in fail_total.items():
         if total >= BRUTEFORCE_THRESHOLD and not key.startswith("agent:"):
             brute_sources.setdefault(key, []).extend(fail_groups[key])
@@ -314,6 +345,9 @@ def map_window_mitre(aggregate: dict, findings: list[dict] | None = None) -> dic
                     if package_update:
                         extra_suppressed.append({"id": "T1554", "rule_id": rule, "reason": "package_update"})
                         reason_override[index] = "package_update"
+                    elif _permission_only(group, samples):
+                        extra_suppressed.append({"id": "T1554", "rule_id": rule, "reason": PERMISSION_ONLY_REASON})
+                        reason_override[index] = PERMISSION_ONLY_REASON
                     else:
                         collector.add("T1554", HYPOTHESIS, "fim_path:system_binary", [rule], [gkey],
                                       _norm_path(path), index)
@@ -328,8 +362,14 @@ def map_window_mitre(aggregate: dict, findings: list[dict] | None = None) -> dic
                                   _norm_path(path), index)
         elif rule == "553":
             normalized = _norm_path(path)
-            priors = created_or_modified.get(normalized, []) if normalized else []
+            transient = is_transient_path(path)
+            priors = created_or_modified.get(normalized, []) if normalized and not transient else []
             sequenced = [p for p in priors if _before(p.get("first_seen"), group.get("last_seen")) is True]
+            if transient:
+                reason_override[index] = TRANSIENT_REASON
+                if any(_before(p.get("first_seen"), group.get("last_seen")) is True
+                       for p in transient_created.get(normalized, [])):
+                    extra_suppressed.append({"id": "T1070.004", "rule_id": rule, "reason": TRANSIENT_REASON})
             if sequenced:
                 supporters = sorted({str(p.get("rule_id")) for p in sequenced} | {"553"})
                 keys = [gkey] + [key_of(p) for p in sequenced]
@@ -445,6 +485,9 @@ def _group_from_alert(fields: dict) -> dict:
         "sample_log": text("full_log"), "sample_timestamp": text("timestamp"),
         "perm_after": text("syscheck.perm_after"), "perm_before": text("syscheck.perm_before"),
         "command": text("data.command"), "syscheck_diff": text("syscheck.diff"),
+        "syscheck_changed": ",".join(map(str, _field(fields, "syscheck.changed_attributes")))
+        if isinstance(_field(fields, "syscheck.changed_attributes"), list)
+        else text("syscheck.changed_attributes"),
     }
     return group
 

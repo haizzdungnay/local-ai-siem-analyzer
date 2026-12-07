@@ -34,6 +34,7 @@ MAX_RAG_QUERY_DESCRIPTION_CHARS = 1000
 MAX_WINDOW_RAG_CONTEXT_CHARS = 12000
 RAG_RETRY_SECONDS = 30
 DASHBOARD_MODEL_KEEP_ALIVE = "15m"
+DEFAULT_MIN_OUTPUT_TOKENS = 2048     # chỗ output tối thiểu mong muốn khi fit prompt (cấu hình dashboard.min_output_tokens)
 
 
 def _safe_rag_text(value, limit: int) -> str:
@@ -310,6 +311,8 @@ def format_window_for_llm(
     max_chars: int = 24000,
     mitre_labels: dict | None = None,
     facts_block: str = "",
+    description_overrides: dict | None = None,
+    compact_group_keys=None,
 ) -> tuple[str, dict]:
     """Build a bounded, auditable prompt and return explicit coverage metadata.
 
@@ -323,6 +326,8 @@ def format_window_for_llm(
     groups = aggregate["groups"]
     if mitre_labels is None:
         mitre_labels = mitre_mapper.group_mitre_labels(mitre_mapper.map_window_mitre(aggregate, None))
+    description_overrides = description_overrides or {}
+    compact_group_keys = compact_group_keys or ()
     approximate_counts = bool(aggregate.get("unique_counts_approximate"))
     count_label = " (approximate cardinality)" if approximate_counts else ""
     lines = [
@@ -339,12 +344,18 @@ def format_window_for_llm(
     represented = 0
     current_chars = sum(map(len, lines)) + len(lines) - 1
     for group in groups[:max_groups]:
+        gkey = group.get("group_key", "")
+        # Mô tả ngữ nghĩa (vd. PAM session của sudo, không phải đăng nhập) thay description Wazuh; nhóm
+        # CSDL tài khoản đã gộp trong CODE_FACTS thì bỏ sample_log để dành chỗ cho output.
+        description = description_overrides.get(gkey) or group["description"]
+        sample = ("[omitted: account-database FIM event, summarized in CODE_FACTS]" if gkey in compact_group_keys
+                  else group['sample_log'] or '[not loaded in aggregate mode]')
         block = (
             f"\nGroup {included + 1}: rule={group['rule_id']}; level={group['max_level']}; "
             f"count={group['count']}; first={group['first_seen']}; last={group['last_seen']}; "
             f"agent={group['agent']}; srcip={group['source_ip']}; path={group['syscheck_path']}; "
-            f"description={group['description']}; mitre={mitre_labels.get(group.get('group_key', ''), '') or 'none'}; "
-            f"sample_log={group['sample_log'] or '[not loaded in aggregate mode]'}"
+            f"description={description}; mitre={mitre_labels.get(group.get('group_key', ''), '') or 'none'}; "
+            f"sample_log={sample}"
         )
         if current_chars + 1 + len(block) > max_chars:
             break
@@ -927,19 +938,29 @@ class AnalysisService:
         facts_bundle = None
         if not aggregate.get("security_test_correlation"):
             try:
-                facts_bundle = window_facts.build_window_facts(aggregate, findings, mitre_mapping, language)
+                facts_bundle = window_facts.build_window_facts(
+                    aggregate, findings, mitre_mapping, language, lambda rule_id: playbook_for_config(self.cfg, rule_id))
             except Exception:  # noqa: BLE001
                 facts_bundle = None
         # Cửa sổ chỉ có fact chung (không luật ngữ nghĩa nào phủ) không thêm giá trị so với danh sách Group:
         # bỏ khối khỏi prompt và bỏ yêu cầu trích dẫn (prompt như cũ).
         has_semantic = bool(facts_bundle) and any(f["kind"] != "other" for f in facts_bundle["facts"])
         facts_block = window_facts.format_facts_block(facts_bundle, language) if has_semantic else ""
+        # Ngữ nghĩa dùng chung với facts: PAM sudo/su/cron không phải đăng nhập (S6); nhóm CSDL tài khoản đã
+        # gộp trong CODE_FACTS thì bỏ sample_log khỏi dòng Group (S3). Chỉ khi có khối facts.
+        group_desc = window_facts.group_description_overrides(aggregate, language) if facts_block else {}
+        compact_keys = {g.get("group_key", "") for g in aggregate["groups"]
+                        if window_facts.account_db_name(g.get("syscheck_path"))} if facts_block else set()
+        fmt_kwargs = {"max_chars": max_chars, "mitre_labels": mitre_labels,
+                      "description_overrides": group_desc, "compact_group_keys": compact_keys}
         prompt, coverage = format_window_for_llm(
             aggregate,
             max_groups=dashboard_cfg.get("max_groups_in_prompt", 20),
             max_chars=max_chars,
             mitre_labels=mitre_labels,
             facts_block=facts_block,
+            description_overrides=group_desc,
+            compact_group_keys=compact_keys,
         )
         initial_groups = coverage["included_groups"]
         rag_rows = []
@@ -964,6 +985,8 @@ class AnalysisService:
 
         prompt = render_window(prompt, initial_groups, rag_context, rag_provenance)
         dropped_chunks = 0
+        # Ghi lý do khi fit_prompt giảm prompt để dành chỗ output (vào provenance.context_budget.output_fit).
+        output_fit: dict = {"stages": []}
 
         def fit_prompt(fits):
             nonlocal coverage, dropped_chunks, playbook_block, outcome_legend
@@ -971,29 +994,46 @@ class AnalysisService:
             # Keep the highest-priority group, then drop complete RAG chunks from the end.
             for group_count in range(initial_groups - 1, 0, -1):
                 base, candidate_coverage = format_window_for_llm(
-                    aggregate, max_groups=group_count, max_chars=max_chars, mitre_labels=mitre_labels,
-                    facts_block=facts_block)
+                    aggregate, max_groups=group_count, facts_block=facts_block, **fmt_kwargs)
                 candidate = render_window(base, group_count, rag_context, rag_provenance)
                 if fits(candidate):
                     coverage = candidate_coverage
+                    output_fit["stages"] = ["groups"]
                     return candidate
             base, candidate_coverage = format_window_for_llm(
-                aggregate, max_groups=min(1, initial_groups), max_chars=max_chars,
-                mitre_labels=mitre_labels, facts_block=facts_block,
-            )
-            for kept in range(len(rag_rows) - 1, -1, -1):
-                context = "\n".join(row for row, _ in rag_rows[:kept])
-                candidate = render_window(base, candidate_coverage["included_groups"], context,
-                                          {**rag_provenance, "status": "partial"})
-                if fits(candidate):
-                    coverage = candidate_coverage
+                aggregate, max_groups=min(1, initial_groups), facts_block=facts_block, **fmt_kwargs)
+
+            def commit_rag(kept, context):
+                nonlocal coverage, dropped_chunks
+                coverage = candidate_coverage
+                if kept < len(rag_rows):
                     dropped_chunks = len(rag_rows) - kept
                     for _, query in rag_rows[kept:]:
                         query["match_count"] -= 1
                     del rag_provenance["references"][kept:]
                     rag_provenance.update(status="partial", context_truncated=True, match_count=kept,
                                           context_chars=len(context))
+
+            for kept in range(len(rag_rows) - 1, -1, -1):
+                context = "\n".join(row for row, _ in rag_rows[:kept])
+                candidate = render_window(base, candidate_coverage["included_groups"], context,
+                                          {**rag_provenance, "status": "partial"})
+                if fits(candidate):
+                    commit_rag(kept, context)
+                    output_fit["stages"] = ["groups", "rag"]
                     return candidate
+            # Sau cùng mới giảm facts: giữ fact ★ và fact thuộc SEQ, bỏ fact thứ hạng thấp trước (RAG đã bỏ hết).
+            if facts_block and facts_bundle:
+                for block, dropped in window_facts.shrink_block_variants(facts_bundle, language):
+                    base, candidate_coverage = format_window_for_llm(
+                        aggregate, max_groups=min(1, initial_groups), facts_block=block, **fmt_kwargs)
+                    candidate = render_window(base, candidate_coverage["included_groups"], "",
+                                              {**rag_provenance, "status": "partial"})
+                    if fits(candidate):
+                        commit_rag(0, "")
+                        output_fit["stages"] = ["groups", "rag", "facts"]
+                        output_fit["dropped_facts"] = dropped
+                        return candidate
             playbook_block, outcome_legend = original_sections
             return None
         trusted_evidence = security_test_evidence_contract(aggregate)
@@ -1010,6 +1050,7 @@ class AnalysisService:
             trusted_evidence=trusted_evidence,
             keep_alive=DASHBOARD_MODEL_KEEP_ALIVE,
             fit_prompt=fit_prompt,
+            min_output_tokens=int(dashboard_cfg.get("min_output_tokens", DEFAULT_MIN_OUTPUT_TOKENS)),
             **({"citation_rules": True, "citation_ids": window_facts.citation_ids(facts_bundle)}
                if facts_block else {}),
         )
@@ -1025,6 +1066,12 @@ class AnalysisService:
             budget["submitted_groups"] = coverage["included_groups"] if submitted else 0
             budget["dropped_groups_for_budget"] = initial_groups - coverage["included_groups"]
             budget["dropped_rag_chunks_for_budget"] = dropped_chunks
+            if budget.get("output_fit") in ("fitted", "unreachable"):
+                budget["output_fit_detail"] = {
+                    "target_output_count": budget.get("min_output_target"),
+                    "dropped_groups": initial_groups - coverage["included_groups"],
+                    "dropped_rag_chunks": dropped_chunks, **output_fit,
+                    "reason": "reserve_output_tokens"}
         rag_provenance["submitted_chunks"] = rag_provenance["match_count"] if submitted else 0
         if not submitted and rag_provenance["match_count"]:
             rag_provenance.update(retrieval_status=rag_provenance["status"], status="not_submitted")

@@ -48,7 +48,8 @@ DEFAULT_LLM_PARAMETERS = {
     "max_tokens": 4096,
     "system_prompt": "",
 }
-MIN_WINDOW_OUTPUT_COUNT = 512
+MIN_WINDOW_OUTPUT_COUNT = 512            # dưới mức này: chặn, không gửi (local_fallback context_budget_exceeded)
+DEFAULT_WINDOW_MIN_OUTPUT_TOKENS = 2048  # mục tiêu khi fit_prompt: lab 2026-12-07 S3 còn 947 token → output_truncated
 MAX_CUSTOM_SYSTEM_PROMPT_CHARS = 4000
 EVALUATION_ONLY_WINDOW_MODELS = frozenset({
     "qwen35-9b-pentest-v5", "qwen35-pentest", "qwen35-pentest-gpu", "hf.co/hrb25/qwen35-9b-pentest-v5",
@@ -1234,7 +1235,8 @@ def analyze_window(window_text: str, model: str = "qwen2.5:3b",
                     language: str = "vi", include_provenance: bool = False,
                     allow_remote: bool = False, llm_parameters=None,
                     trusted_evidence=None, keep_alive: str | None = None, fit_prompt=None,
-                    citation_rules: bool = False, citation_ids=None):
+                    citation_rules: bool = False, citation_ids=None,
+                    min_output_tokens: int = DEFAULT_WINDOW_MIN_OUTPUT_TOKENS):
     """Analyze a bounded aggregate; the input remains untrusted evidence.
 
     citation_ids (ID F*/SEQ* của CODE_FACTS) bật constrained decoding cho trích dẫn: key_findings và
@@ -1271,13 +1273,24 @@ def analyze_window(window_text: str, model: str = "qwen2.5:3b",
     user_msg = user_message(window_text)
     context_budget = _window_context_budget(prompt, user_msg, options, schema)
     minimum_output = min(MIN_WINDOW_OUTPUT_COUNT, context_budget["requested_num_predict"])
-    if context_budget["num_predict"] < minimum_output and fit_prompt is not None:
-        fitted = fit_prompt(lambda text: _window_context_budget(prompt, user_message(text), options, schema)["num_predict"]
-                            >= minimum_output)
-        if fitted is not None:
-            window_text = fitted
-            user_msg = user_message(window_text)
-            context_budget = _window_context_budget(prompt, user_msg, options, schema)
+    # Mục tiêu output (>= minimum_output): fit_prompt cắt nhóm/RAG rồi facts để đạt; không đạt thì thử lại
+    # với mức tối thiểu cứng, rồi mới gửi nguyên prompt (nếu còn >= minimum_output) hoặc chặn.
+    target_output = min(max(int(min_output_tokens or 0), minimum_output), context_budget["requested_num_predict"])
+    output_fit = "not_needed"
+    if context_budget["num_predict"] < target_output and fit_prompt is not None:
+        output_fit = "unreachable"
+        for goal in dict.fromkeys((target_output, minimum_output)):
+            if context_budget["num_predict"] >= goal:
+                break
+            fitted = fit_prompt(lambda text, goal=goal: _window_context_budget(
+                prompt, user_message(text), options, schema)["num_predict"] >= goal)
+            if fitted is not None:
+                window_text = fitted
+                user_msg = user_message(window_text)
+                context_budget = _window_context_budget(prompt, user_msg, options, schema)
+                output_fit = "fitted"
+                break
+    context_budget.update(min_output_target=target_output, output_fit=output_fit)
     context_budget.update(requested_num_ctx=requested_ctx, model_context_limit=model_context,
                           server_truncation_guard=guarded)
     request_data = _untrusted_message("WINDOW_DATA", window_text)

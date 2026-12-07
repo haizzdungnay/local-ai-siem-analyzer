@@ -1,6 +1,14 @@
 # Handoff — local-ai-siem-analyzer
 
-Ngày cập nhật 2026-12-03
+Ngày cập nhật 2026-12-07
+
+## Lab live 07/12 (job #301–#306) và sửa lỗi S2/S3/S4/S6 (2026-12-07)
+
+- Lab (`qwen2.5:7b`, code `cbec009`): #301 S3 `local_fallback` do `output_truncated` (prompt 12712 token, output_limit 947, 29 facts; MITRE T1136.001 E, T1098?/T1098.007?, T1070.004 SAI do lock file; không có rule cho `usermod -aG sudo`, chỉ 550 `/etc/group`; có 5901/5902/5903/100130). #302 S4 T1548.001 E + T1070.004 E đúng, T1554? sai. #303 S5 T1548.003 E + T1070.004 E, severity medium (không thấy NOPASSWD vì 554 không có diff: điểm mù D4), citation clean. #304 S6 injection không lọt, severity low, term_error "phiên đăng nhập" bị bắt. #305 S7 lành tính low, không MITRE, citation clean. #306 S2 high, T1110.001 E, T1110 E, T1021.004 E, T1078?, đếm trùng 12+6 cho 6 lần thử.
+- Đã xong (chưa commit, trên main): gộp FIM CSDL tài khoản thành một fact (S3 fixture: 7 fact); T1070.004 không áp cho file tạm/khóa (`transient_lock_file`); mục tiêu output `min_output_tokens` 2048 với fit nhóm → RAG → fact (giữ ★/SEQ) và provenance `output_fit`; đếm LẦN THỬ xác thực (`ai_module/auth_attempts.py`, fixture S2: "≈6 lần thử (17 alert: 5710×11, 5503×6)") cho facts và ngưỡng mapper; fact phiên PAM "mở…, đóng…"; T1554 chỉ khi nội dung đổi (`permission_only_change`); mô tả Group cho PAM sudo/su/cron thay "Login session"; ★ của fact sudo tính từ regex playbook trên mẫu của chính fact (S3: useradd/usermod/userdel đều ★). Chi tiết ở `CHANGELOG.md` Unreleased.
+- Verification: `python -m pytest -q` 1016 passed, 3 skipped (thêm `tests/test_lab_20261207_fixes.py` 16 test; đổi 2 assert cũ ở `test_mitre_mapper.py`, `test_window_facts.py`). Chưa chạy lại live trên Ollama/Indexer: chưa biết S3 có còn `output_truncated` hay không (ước lượng token của `utf8_digit_hex_v2` vượt thực tế ~20% ở prompt này, nên fit có thể cắt nhiều hơn cần).
+- Giới hạn: đếm lần thử dựa giờ alert (khoảng cách ≤2s) và phép min giữa các rule; một rule duy nhất sinh 2 alert/lần thử mà các lần cách nhau >2s vẫn đếm gấp đôi (chưa dùng PID vì `aggregate["alerts"]` không lưu PID); chế độ bucket không có giờ thì coi cả nguồn là một cụm. Gộp CSDL tài khoản làm mất chi tiết nội dung/quyền từng file khi có ≥2 file hoặc bản `-`/`.lock` (một fact đơn lẻ trên file chính vẫn giữ). Fact bị lược khỏi prompt do ngân sách vẫn nằm trong `citation_ids` và `provenance.window_facts`. Điểm mù D4 (554 không có diff nên không thấy NOPASSWD) chưa xử lý. Manifest freeze `manifest-20261202T123102Z` đã lỗi thời (code đổi); freeze lại trước held-out.
+- Next: chạy lại S3 (#301) và S2 (#306) live, xem `context_budget.output_fit_detail`, `done_reason`, số fact; kiểm S6 không còn term_error; freeze lại manifest.
 
 - Lab #298–#300 (`9822c71`, live): trích dẫn 10/11, F5 nhắc 3/3, 0 term_errors, missed_priority 0; còn entity_mismatch quy kết actor cho fact FIM (cần trích F2). Next: freeze lại manifest.
 

@@ -83,7 +83,7 @@ def test_bruteforce_collapsed_with_count_and_success_sequence():
              srcip="203.0.113.9", dstuser="labuser")
     b, _ = bundle_for(fails + [ok])
     fail = next(f for f in b["facts"] if f["kind"] == "auth_fail")
-    assert fail["count"] == 6 and "6 lần thất bại" in fail["text"] and "203.0.113.9" in fail["text"]
+    assert fail["count"] == 6 and "≈6 lần thử" in fail["text"] and "203.0.113.9" in fail["text"]
     assert "10:00:00–10:00:05" in fail["text"] or "10:00:00" in fail["text"]
     assert any(s["basis"] == "success_after_bruteforce" and "6 lần thất bại" in s["text"] for s in b["sequences"])
 

@@ -98,8 +98,11 @@ def test_deletion_rules():
 
 def test_auth_failures_and_bruteforce_chain():
     assert run(g("5760", ip="203.0.113.9", count=4))["techniques"][0]["tier"] == "hypothesis"
-    two = run(g("5760", ip="203.0.113.9", count=3), g("5503", ip="203.0.113.9", count=2))
+    # Một lần thử sinh alert ở nhiều rule: 5760 ×5 + 5503 ×5 là 5 lần thử (không phải 10); ×3 + ×2 chỉ là 2.
+    two = run(g("5760", ip="203.0.113.9", count=5), g("5503", ip="203.0.113.9", count=5))
     assert two["techniques"][0] == {**two["techniques"][0], "id": "T1110.001", "tier": "evidence"}
+    few = run(g("5760", ip="203.0.113.9", count=3), g("5503", ip="203.0.113.9", count=3))
+    assert few["techniques"][0]["tier"] == "hypothesis"
     other = run(g("5760", ip="203.0.113.9", count=3), g("5503", ip="203.0.113.8", count=3))
     assert other["techniques"][0]["tier"] == "hypothesis"
     assert "T1021.004" not in ids(run(g("5760", ip="203.0.113.9", count=9, mitre=["T1110.001", "T1021.004"])))

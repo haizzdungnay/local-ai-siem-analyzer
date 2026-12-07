@@ -24,6 +24,9 @@ import re
 import unicodedata
 from datetime import datetime, timezone
 
+from auth_attempts import count_attempts, group_entries
+from playbooks import get_playbook, group_extracted, has_signals, normalize_signals
+
 WINDOW_FACTS_VERSION = "window-facts-v1"
 MAX_FACTS = 40
 MAX_BLOCK_CHARS = 9000            # trần khối CODE_FACTS trong prompt; vượt thì bỏ fact ưu tiên thấp
@@ -33,6 +36,7 @@ MAX_VALUE_CHARS = 80
 PAM_MERGE_SECONDS = 2             # PAM sudo trong ±2s của lệnh sudo cùng agent → gộp vào fact sudo
 SUDO_FILE_LEAD_SECONDS = 2        # FIM có thể mang giờ sớm hơn lệnh sudo vài giây (lệch đồng hồ/làm tròn)
 SUDO_FILE_WINDOW_SECONDS = 120    # sudo rồi FIM cùng agent trong ≤120s
+ACCOUNT_DB_MERGE_SECONDS = 60     # FIM trên CSDL tài khoản cùng agent cách nhau <=60s → một fact
 UNKNOWN_BRANCH = "B_unknown"
 
 # --- Bảng ngữ nghĩa -----------------------------------------------------------------------
@@ -40,6 +44,9 @@ _FIM_RULE_EVENT = {"554": "added", "550": "modified", "553": "deleted"}   # ch�
 _FIM_CONTENT_ATTRS = frozenset({"md5", "sha1", "sha256", "size", "mtime"})
 _FIM_PERM_ATTRS = frozenset({"permission", "perm", "mode", "uid", "gid", "owner", "user_name", "group_name",
                              "uname", "gname", "win_perm"})
+# CSDL tài khoản (shadow-utils): file chính, bản backup `-`, file khóa `.lock` (+ `/etc/.pwd.lock`).
+_ACCOUNT_DB_NAMES = ("passwd", "shadow", "group", "gshadow", "subuid", "subgid")
+_ACCOUNT_DB_RE = re.compile(r"^/etc/(?:(passwd|shadow|group|gshadow|subuid|subgid)(-|\.lock)?|\.pwd\.lock)$")
 _PAM_NONLOGIN_SVCS = frozenset({"sudo", "sudo-i", "su", "su-l", "cron", "crond", "systemd-user"})
 _PAM_LOGIN_SVCS = frozenset({"sshd", "login", "gdm", "gdm-password", "gdm-autologin", "lightdm", "sddm",
                              "xdm", "cockpit", "vsftpd", "dropbear"})
@@ -97,19 +104,30 @@ _FACT_TEMPLATES = {
     "fim_deleted": {"vi": 'xóa file "{path}"', "en": 'file "{path}" deleted'},
     "fim_other": {"vi": 'sự kiện FIM ({event}) trên file "{path}"', "en": 'FIM event ({event}) on file "{path}"'},
     "sudo_command": {"vi": '{src} chạy sudo → {dst}: "{cmd}"{pam}', "en": '{src} ran sudo → {dst}: "{cmd}"{pam}'},
-    "pam_session_nonlogin": {"vi": 'phiên PAM của {svc} (không phải đăng nhập) {action} cho user "{user}"',
-                             "en": 'PAM session of {svc} (not a login) {action} for user "{user}"'},
-    "pam_session_login": {"vi": 'phiên đăng nhập qua {svc} {action} cho user "{user}"',
-                          "en": 'login session via {svc} {action} for user "{user}"'},
-    "pam_session_other": {"vi": 'phiên PAM của {svc} {action} cho user "{user}"',
-                          "en": 'PAM session of {svc} {action} for user "{user}"'},
-    "auth_fail": {"vi": '{n} lần thất bại xác thực{svc} từ IP {ip} cho user "{user}"',
-                  "en": '{n} failed authentications{svc} from IP {ip} for user "{user}"'},
+    "pam_session_nonlogin": {"vi": 'phiên PAM của {svc} (không phải đăng nhập) của user "{user}" {times}',
+                             "en": 'PAM session of {svc} (not a login) of user "{user}" {times}'},
+    "pam_session_login": {"vi": 'phiên đăng nhập {svc} của user "{user}" {times}',
+                          "en": '{svc} login session of user "{user}" {times}'},
+    "pam_session_other": {"vi": 'phiên PAM của {svc} của user "{user}" {times}',
+                          "en": 'PAM session of {svc} of user "{user}" {times}'},
+    "fim_account_db": {"vi": 'cập nhật CSDL tài khoản ({names}) {n} lần',
+                       "en": 'account database update ({names}) {n} times'},
+    "auth_fail": {"vi": '≈{n} lần thử xác thực thất bại{svc} từ IP {ip}{who} ({alerts} alert: {breakdown})',
+                  "en": '≈{n} failed authentication attempts{svc} from IP {ip}{who} ({alerts} alerts: {breakdown})'},
     "login_success": {"vi": 'đăng nhập thành công{svc} từ IP {ip} cho user "{user}"',
                       "en": 'successful login{svc} from IP {ip} for user "{user}"'},
     "other": {"vi": '{desc}', "en": '{desc}'},
 }
 _ACTIONS = {"opened": {"vi": "mở", "en": "opened"}, "closed": {"vi": "đóng", "en": "closed"}}
+_PAM_TIMES = {"vi": {"n": "{word} {n} lần ({t1}–{t2})", "one": "{word} {t1}", "sep": ", "},
+              "en": {"n": "{word} {n} times ({t1}–{t2})", "one": "{word} {t1}", "sep": ", "}}
+_WHO = {"user": {"vi": ' cho user "{user}"', "en": ' for user "{user}"'},
+        "none": {"vi": " (không rõ user)", "en": " (user unknown)"}}
+# Mô tả ngữ nghĩa thay description Wazuh trong dòng Group (vd. "PAM: Login session opened" của sudo).
+_GROUP_DESC_PAM_NONLOGIN = {"vi": "PAM session của {svc} (không phải đăng nhập) {action}",
+                            "en": "PAM session of {svc} (not a login) {action}"}
+_OMITTED_BUDGET = {"vi": "… {n} fact không ★ khác ({ids}) đã lược bớt khỏi prompt do ngân sách output.",
+                   "en": "… {n} other non-★ facts ({ids}) omitted from the prompt for output budget."}
 _PAM_NOTE = {"vi": " (kèm phiên PAM sudo)", "en": " (with sudo PAM session)"}
 _STEP_WORDS = {"fim_created": {"vi": "tạo", "en": "create"},
                "fim_content": {"vi": "sửa nội dung", "en": "modify content"},
@@ -134,7 +152,8 @@ _BLOCK_NOTE = {
 }
 LOGIN_KINDS = frozenset({"login_success", "pam_session_login", "auth_fail"})
 _PERM_KINDS = frozenset({"fim_perm", "fim_content_perm"})
-_FIM_KINDS = frozenset({"fim_created", "fim_content", "fim_perm", "fim_content_perm", "fim_deleted", "fim_other"})
+_FIM_KINDS = frozenset({"fim_created", "fim_content", "fim_perm", "fim_content_perm", "fim_deleted", "fim_other",
+                        "fim_account_db"})
 
 
 # --- Tiện ích -----------------------------------------------------------------------------
@@ -307,12 +326,146 @@ def _merge_key_facts(atoms: list[dict]) -> list[dict]:
         fact["atoms"] += atom["fact"]["atoms"]
         for name in fact["entities"]:
             _add(fact["entities"][name], *atom["fact"]["entities"][name])
+        _add(fact.setdefault("own_yes", []), *atom["fact"].get("own_yes", []))
         users = fact["params"].setdefault("users", [])
         _add(users, *atom["fact"]["params"].get("users", []))
     return list(merged.values())
 
 
-def _build_facts(aggregate: dict, findings: list[dict]) -> tuple[list[dict], set[str], set[str]]:
+def account_db_name(path) -> str:
+    """"/etc/passwd", "/etc/passwd-", "/etc/passwd.lock", "/etc/.pwd.lock" → "passwd"; khác → ""."""
+    match = _ACCOUNT_DB_RE.match(str(path or "").strip())
+    if not match:
+        return ""
+    return match.group(1) or "passwd"
+
+
+def _account_db_variant(path) -> bool:
+    match = _ACCOUNT_DB_RE.match(str(path or "").strip())
+    return bool(match and (match.group(2) or not match.group(1)))
+
+
+def _merge_account_db(direct: list[dict]) -> list[dict]:
+    """Gộp FIM trên CSDL tài khoản (file chính, `-`, `.lock`) cùng agent, cách nhau <=60s, thành một fact.
+
+    Lab 2026-12-07 S3: useradd/usermod/userdel sinh 554/553 trên *.lock và 550 trên bản `-` của 6-8 file;
+    mỗi nhóm thành một fact làm prompt dài và đẩy output hết chỗ. Một fact đơn lẻ trên file chính (không
+    kèm file khác/bản `-`/`.lock`) giữ nguyên để không mất ngữ nghĩa nội dung/quyền.
+    """
+    far = datetime.max.replace(tzinfo=timezone.utc)
+    near = datetime.min.replace(tzinfo=timezone.utc)
+    others, by_agent = [], {}
+    for fact in direct:
+        path = (fact["entities"]["paths"] or [""])[0] if fact["kind"] in _FIM_KINDS else ""
+        if account_db_name(path):
+            by_agent.setdefault(fact["agent"], []).append(fact)
+        else:
+            others.append(fact)
+    merged = []
+    for agent, facts in by_agent.items():
+        facts.sort(key=lambda f: _dt(f["start"]) or far)
+        clusters, end = [], None
+        for fact in facts:
+            begin = _dt(fact["start"])
+            if clusters and begin is not None and end is not None and (begin - end).total_seconds() <= ACCOUNT_DB_MERGE_SECONDS:
+                clusters[-1].append(fact)
+            else:
+                clusters.append([fact])
+            stop = _dt(fact["end"]) or begin
+            end = stop if end is None or (stop is not None and stop > end) else end
+        for cluster in clusters:
+            variant = any(_account_db_variant(f["entities"]["paths"][0]) for f in cluster)
+            if len(cluster) == 1 and not variant:
+                merged.append(cluster[0])
+                continue
+            first = cluster[0]
+            names = [n for n in _ACCOUNT_DB_NAMES if any(account_db_name(f["entities"]["paths"][0]) == n for f in cluster)]
+            starts = [f["start"] for f in cluster if f["start"]]
+            ends = [f["end"] for f in cluster if f["end"]]
+            fact = _new_fact("fim_account_db", {"group_key": "", "agent_id": first["agent"]},
+                             min(starts, key=lambda t: _dt(t) or far) if starts else None,
+                             max(ends, key=lambda t: _dt(t) or near) if ends else None,
+                             rule_ids=set().union(*[f["rule_ids"] for f in cluster]),
+                             entities=_entities(paths=[p for f in cluster for p in f["entities"]["paths"]]),
+                             params={"names": names}, count=sum(f["count"] for f in cluster), agent=agent)
+            fact["group_keys"] = list(dict.fromkeys(k for f in cluster for k in f["group_keys"]))
+            fact["level"] = max(f["level"] for f in cluster)
+            fact["atoms"] = [a for f in cluster for a in f["atoms"]]
+            merged.append(fact)
+    return others + merged
+
+
+def _merge_pam_sessions(rows: list[dict]) -> list[dict]:
+    """Phiên PAM cùng (agent, dịch vụ, user): một fact "mở t1, đóng t2" (không tách opened/closed, không đảo thứ tự)."""
+    far = datetime.max.replace(tzinfo=timezone.utc)
+    merged: dict[tuple, dict] = {}
+    for row in rows:
+        a, g = row["atom"], row["group"]
+        agent = str(g.get("agent_id") or g.get("agent") or "")
+        key = (row["kind"], agent, a["svc"], a["user"])
+        fact = merged.get(key)
+        if fact is None:
+            fact = merged[key] = _new_fact(row["kind"], g, a["ts"], a["ts"], rule_ids=[a["rule"]],
+                                           entities=_entities(users=[a["user"]]), count=0, agent=agent,
+                                           params={"svc": a["svc"], "user": a["user"], "opened": [], "closed": []})
+        fact["count"] += row["weight"]
+        fact["rule_ids"].add(a["rule"])
+        _add(fact["group_keys"], str(g.get("group_key", "")))
+        stamps = [a["ts"]] + ([g.get("first_seen"), g.get("last_seen")] if row["remainder"] else [])
+        fact["params"][a["action"] == "opened" and "opened" or "closed"].append(
+            {"n": row["weight"], "stamps": [t for t in stamps if t]})
+        fact["atoms"] += [t for t in stamps if t]
+    out = []
+    for fact in merged.values():
+        times = [t for t in fact["atoms"] if _dt(t)]
+        if times:
+            fact["start"] = min(times, key=lambda t: _dt(t) or far)
+            fact["end"] = max(times, key=lambda t: _dt(t))
+        out.append(fact)
+    return out
+
+
+def _auth_fail_facts(rows: list[dict], aggregate: dict) -> list[dict]:
+    """Thất bại xác thực: gộp theo IP qua MỌI rule thất bại thành số LẦN THỬ (xem auth_attempts)."""
+    far = datetime.max.replace(tzinfo=timezone.utc)
+    by_ip: dict[str, list[dict]] = {}
+    for row in rows:
+        by_ip.setdefault(row["atom"]["ip"], []).append(row)
+    facts = []
+    for ip, ip_rows in by_ip.items():
+        groups = list({str(r["group"].get("group_key", "")): r["group"] for r in ip_rows}.values())
+        stats = count_attempts(group_entries(groups, (aggregate or {}).get("alerts")))
+        users = [r["atom"]["user"] for r in ip_rows if r["atom"]["user"] and r["atom"]["user"] != "?"]
+        svcs = [r["atom"]["svc"] for r in ip_rows if r["atom"]["svc"]]
+        first_group = ip_rows[0]["group"]
+        start = stats["first"] or min((g.get("first_seen") for g in groups if g.get("first_seen")),
+                                      key=lambda t: _dt(t) or far, default=None)
+        end = stats["last"] or max((g.get("last_seen") for g in groups if g.get("last_seen")),
+                                   key=lambda t: _dt(t) or far, default=None)
+        fact = _new_fact("auth_fail", first_group, start, end, count=stats["attempts"],
+                         rule_ids=[r["atom"]["rule"] for r in ip_rows] + [str(g.get("rule_id")) for g in groups],
+                         entities=_entities(users=users, ips=[ip if ip != "?" else ""]),
+                         params={"svc": _clean(max(set(svcs), key=svcs.count), 20) if svcs else "",
+                                 "ip": ip, "users": list(dict.fromkeys(users)),
+                                 "alerts": stats["alerts"],
+                                 "breakdown": ", ".join(f"{_clean(r, 10)}×{n}" for r, n in stats["by_rule"].items())})
+        fact["group_keys"] = [str(g.get("group_key", "")) for g in groups if g.get("group_key")]
+        facts.append(fact)
+    return facts
+
+
+def _own_signals(group: dict, sample: dict, lookup) -> list[str]:
+    """Tín hiệu playbook "yes" (regex code-only) trên CHÍNH mẫu này, không phụ thuộc matched_sample của nhóm."""
+    entry = lookup(str(group.get("rule_id", ""))) if lookup else None
+    if not entry or not has_signals(entry):
+        return []
+    base = {"rule_id": group.get("rule_id"), "source_ip": group.get("source_ip"),
+            "syscheck_path": group.get("syscheck_path")}
+    answers = normalize_signals(None, entry, group_extracted({**base, **sample}))
+    return [sid for sid, item in answers.items() if item.get("answer") == "yes"]
+
+
+def _build_facts(aggregate: dict, findings: list[dict], lookup=None) -> tuple[list[dict], set[str], set[str]]:
     """→ (facts chưa đánh ID, group_key có luật ngữ nghĩa phủ, group_key có nhánh playbook != B_unknown)."""
     groups = [g for g in (aggregate or {}).get("groups", []) if isinstance(g, dict)]
     finding_by_key = {str(f.get("group_key")): f for f in findings or [] if isinstance(f, dict) and f.get("group_key")}
@@ -331,20 +484,21 @@ def _build_facts(aggregate: dict, findings: list[dict]) -> tuple[list[dict], set
         for sample in samples:
             hit = _sample_atoms(group, sample)
             if hit:
-                group_atoms.append(hit)
+                group_atoms.append((*hit, sample))
         if not group_atoms:
             generic.append(group)
             continue
         semantic_groups.add(gkey)
         remainder = max(0, count - len(samples))
-        distinct = {(k, tuple(sorted((a["cmd"],) if k == "sudo_command" else ()))) for k, a in group_atoms}
-        for index, (kind, atom) in enumerate(group_atoms):
+        distinct = {(k, tuple(sorted((a["cmd"],) if k == "sudo_command" else ()))) for k, a, _ in group_atoms}
+        for index, (kind, atom, sample) in enumerate(group_atoms):
             weight = 1 + (remainder if index == 0 and (kind != "sudo_command" or len(distinct) == 1) else 0)
-            row = {"kind": kind, "atom": atom, "group": group, "weight": weight, "remainder": remainder > 0}
+            row = {"kind": kind, "atom": atom, "group": group, "weight": weight, "remainder": remainder > 0,
+                   "sample": sample}
             (sudo_atoms if kind == "sudo_command" else pam_atoms if kind.startswith("pam_session")
              else auth_atoms).append(row)
 
-    facts = list(direct)
+    facts = _merge_account_db(direct)
     # sudo: một fact cho mỗi (agent, src, dst, lệnh)
     sudo_keyed = []
     for row in sudo_atoms:
@@ -354,13 +508,14 @@ def _build_facts(aggregate: dict, findings: list[dict]) -> tuple[list[dict], set
         fact = _new_fact("sudo_command", g, a["ts"], a["ts"], rule_ids=[a["rule"]], count=row["weight"],
                          entities=_entities(paths=cmd_paths, users=[a["src"], a["dst"]], commands=[a["cmd"]]),
                          params={"src": a["src"], "dst": a["dst"], "cmd": a["cmd"], "pam": ""}, agent=agent)
+        fact["own_yes"] = _own_signals(g, row["sample"], lookup)
         sudo_keyed.append({"key": ("sudo", agent, a["src"], a["dst"], a["cmd"]), "fact": fact})
     sudo_facts = _merge_key_facts(sudo_keyed)
     facts += sudo_facts
 
     # PAM: gộp vào sudo cùng agent ±2s; phần còn lại gom theo (agent, svc, user, action)
     absorbed_groups: dict[str, dict] = {}
-    pam_keyed = []
+    pam_rows = []
     for row in pam_atoms:
         a, g = row["atom"], row["group"]
         agent = str(g.get("agent_id") or g.get("agent") or "")
@@ -380,15 +535,14 @@ def _build_facts(aggregate: dict, findings: list[dict]) -> tuple[list[dict], set
             target["params"]["pam"] = _PAM_NOTE["vi"]
             target["pam_merged"] = True
             continue
-        fact = _new_fact(row["kind"], g, a["ts"], a["ts"], rule_ids=[a["rule"]], count=row["weight"],
-                         entities=_entities(users=[a["user"]]),
-                         params={"svc": a["svc"], "action": a["action"], "user": a["user"]}, agent=agent)
-        pam_keyed.append({"key": (row["kind"], agent, a["svc"], a["user"], a["action"]), "fact": fact})
-    facts += _merge_key_facts(pam_keyed)
+        pam_rows.append(row)
+    facts += _merge_pam_sessions(pam_rows)
 
-    # xác thực thất bại/thành công: gom theo (kind, srcip, user)
+    # xác thực thất bại: gom theo IP, đếm LẦN THỬ (không phải số alert), xem auth_attempts
+    facts += _auth_fail_facts([r for r in auth_atoms if r["kind"] == "auth_fail"], aggregate)
+    # xác thực thành công: gom theo (srcip, user)
     auth_keyed = []
-    for row in auth_atoms:
+    for row in (r for r in auth_atoms if r["kind"] != "auth_fail"):
         a, g = row["atom"], row["group"]
         start, end = (g.get("first_seen"), g.get("last_seen")) if row["remainder"] else (a["ts"], a["ts"])
         fact = _new_fact(row["kind"], g, start, end, rule_ids=[a["rule"]], count=row["weight"],
@@ -445,6 +599,8 @@ def _sudo_qualifies(fact: dict, finding_by_key: dict) -> bool:
     command = " ".join(fact["entities"]["commands"])
     if _SUDO_WRITE_CMD_RE.search(command) or _SUDO_SHELL_CMD_RE.search(command):
         return True
+    if set(fact.get("own_yes", [])) & set(_SUDO_SIGNAL_IDS):
+        return True
     for key in fact["group_keys"]:
         finding = finding_by_key.get(key) or {}
         signals = finding.get("signals") or {}
@@ -484,13 +640,16 @@ def _priority_keys(fact: dict, finding_by_key: dict, in_seq: set) -> list[str]:
     keys: list[str] = []
     if fact["kind"] == "sudo_command" and _SUDO_SHELL_CMD_RE.search(" ".join(fact["entities"]["commands"])):
         keys.append("shell")
+    for sid in fact.get("own_yes", []) if fact["kind"] == "sudo_command" else []:
+        if sid in _PRIORITY_SIGNALS:
+            key = "shell" if sid == "S_root_shell" else sid
+            if key not in keys:
+                keys.append(key)
     for gkey in fact["group_keys"]:
         finding = finding_by_key.get(gkey) or {}
         signals = finding.get("signals") or {}
         if fact["kind"] == "sudo_command":
-            pointer = (finding.get("matched_sample") or {}).get("timestamp")
-            if not pointer or not any(str(t) == str(pointer) for t in fact["atoms"]):
-                continue
+            continue          # sudo: tín hiệu tính trên mẫu của chính fact (own_yes), không theo matched_sample
         medium = str(finding.get("branch_severity")) in _MEDIUM_PLUS
         for sid, item in signals.items():
             if (item or {}).get("answer") != "yes":
@@ -514,6 +673,24 @@ def _priority_reason(keys: list[str], language: str) -> str:
 
 
 # --- Dựng bundle ---------------------------------------------------------------------------
+def _pam_times(params: dict, lang: str) -> str:
+    """"mở 10:00:01, đóng 10:00:09" (một lần) hoặc "mở 3 lần (t1–t2), đóng 3 lần (t1–t2)"."""
+    template, parts = _PAM_TIMES[lang], []
+    for action in ("opened", "closed"):
+        items = params.get(action) or []
+        if not items:
+            continue
+        total = sum(i["n"] for i in items)
+        stamps = sorted((t for i in items for t in i["stamps"]), key=lambda t: _dt(t) or datetime.max.replace(tzinfo=timezone.utc))
+        word = _ACTIONS[action][lang]
+        if total > 1 and stamps and _hms(stamps[0]) != _hms(stamps[-1]):
+            parts.append(template["n"].format(word=word, n=total, t1=_hms(stamps[0]), t2=_hms(stamps[-1])))
+        else:
+            parts.append(template["one"].format(word=word, t1=_hms(stamps[0]) if stamps else "--:--:--")
+                         + (f" (×{total})" if total > 1 else ""))
+    return template["sep"].join(parts)
+
+
 def _render_fact(fact: dict, language: str) -> str:
     lang = _lang(language)
     params = dict(fact["params"])
@@ -522,20 +699,33 @@ def _render_fact(fact: dict, language: str) -> str:
         params["pam"] = _PAM_NOTE[lang] if fact["pam_merged"] else ""
     if "action" in params:
         params["action"] = _ACTIONS.get(params["action"], {}).get(lang, params["action"])
+    if kind.startswith("pam_session"):
+        params["times"] = _pam_times(params, lang)
+    if kind == "fim_account_db":
+        names = list(params.get("names") or [])
+        params["names"] = ", ".join(names[:4]) + (", …" if len(names) > 4 else "")
+        params["n"] = fact["count"]
     if kind in {"auth_fail", "login_success"}:
-        users = params.get("users") or [params.get("user", "?")]
+        users = [u for u in (params.get("users") or [params.get("user", "?")]) if u and u != "?"]
         params["user"] = users[0] if len(users) == 1 else ", ".join(users[:5]) + ("…" if len(users) > 5 else "")
+        if kind == "auth_fail":
+            who = _WHO["user"][lang].format(user=params["user"]) if users else _WHO["none"][lang]
+            params["who"] = who
         params["svc"] = f" ({params['svc']})" if params.get("svc") else ""
         params["n"] = fact["count"]
     body = _FACT_TEMPLATES[kind][lang].format_map({"path": "?", "event": "?", "user": "?", "ip": "?", "svc": "",
                                                     "action": "", "n": 1, "pam": "", "desc": "", **params})
     extras = ""
-    if fact["count"] > 1 and kind not in {"auth_fail"}:
-        extras += f" (×{fact['count']})"
-    if fact["count"] > 1 and fact["start"] != fact["end"]:
-        extras += f", {_hms(fact['start'])}–{_hms(fact['end'])}"
-    elif kind == "auth_fail" and fact["start"] != fact["end"]:
-        extras += f", {_hms(fact['start'])}–{_hms(fact['end'])}"
+    if kind.startswith("pam_session"):
+        pass                                   # giờ mở/đóng đã nằm trong {times}
+    elif kind in {"fim_account_db", "auth_fail"}:
+        if fact["start"] != fact["end"]:
+            extras += f", {_hms(fact['start'])}–{_hms(fact['end'])}"
+    else:
+        if fact["count"] > 1:
+            extras += f" (×{fact['count']})"
+        if fact["count"] > 1 and fact["start"] != fact["end"]:
+            extras += f", {_hms(fact['start'])}–{_hms(fact['end'])}"
     rules = ",".join(sorted(fact["rule_ids"], key=lambda r: (not r.isdigit(), int(r) if r.isdigit() else 0, r)))
     return f"{body}{extras} (rule {rules})" if rules else f"{body}{extras}"
 
@@ -587,7 +777,7 @@ def format_facts_block(bundle: dict, language: str = "vi") -> str:
 
 
 def build_window_facts(aggregate: dict, findings: list[dict] | None, mitre_mapping: dict | None,
-                       language: str = "vi") -> dict:
+                       language: str = "vi", lookup=None) -> dict:
     """Dữ kiện + chuỗi cho cửa sổ (xem docstring module). Không ném lỗi vì dữ liệu lạ: trả bundle rỗng."""
     language = _lang(language)
     aggregate = aggregate if isinstance(aggregate, dict) else {}
@@ -596,7 +786,8 @@ def build_window_facts(aggregate: dict, findings: list[dict] | None, mitre_mappi
     empty = {"version": WINDOW_FACTS_VERSION, "facts": [], "sequences": [],
              "coverage": {"alerts_total": total, "alerts_semantic": 0, "facts_truncated": False}}
     try:
-        facts, semantic_groups, branch_groups = _build_facts(aggregate, findings or [])
+        facts, semantic_groups, branch_groups = _build_facts(aggregate, findings or [],
+                                                             lookup if lookup is not None else get_playbook)
     except (TypeError, ValueError, AttributeError):
         return empty
     if not facts:
@@ -636,7 +827,9 @@ def build_window_facts(aggregate: dict, findings: list[dict] | None, mitre_mappi
                        "text": _render_fact(f, language), "group_keys": f["group_keys"][:20],
                        "priority": bool(f["priority_keys"]),
                        "priority_reason": _priority_reason(f["priority_keys"], language),
-                       "rule_ids": sorted(f["rule_ids"]), "entities": f["entities"], "count": f["count"]}
+                       "rule_ids": sorted(f["rule_ids"]), "entities": f["entities"], "count": f["count"],
+                       "in_sequence": id(f) in {id(m) for s in seqs for m in s["facts"]},
+                       "rank": list(_priority(f, branch_groups, in_seq))}
                       for f in order],
             "sequences": [{"id": seq_ids[id(s)], "fact_ids": [ids[id(f)] for f in sorted(
                 s["facts"], key=lambda f: (_dt(f["start"]) or far))], "text": _render_seq(s, ids, language),
@@ -653,6 +846,45 @@ def build_window_facts(aggregate: dict, findings: list[dict] | None, mitre_mappi
             return bundle
         droppable = [f for f in reversed(ranked) if f in kept]
         kept.remove(droppable[0])
+
+
+def shrink_block_variants(bundle: dict, language: str = "vi"):
+    """Sinh (block, id_bị_bỏ) giảm dần số fact trong khối prompt khi hết ngân sách.
+
+    Giữ nguyên ID (không đánh số lại) và LUÔN giữ fact ★ cùng fact thuộc chuỗi SEQ (SEQ tham chiếu chúng);
+    chỉ bỏ fact còn lại, thứ hạng thấp nhất (ưu tiên, nhánh playbook, level, count) bỏ trước. Fact bị bỏ vẫn
+    nằm trong bundle (citation_check/provenance); chỉ khối prompt ngắn đi, kèm dòng "đã lược bớt".
+    """
+    facts = list((bundle or {}).get("facts", []))
+    droppable = sorted((f for f in facts if not f.get("priority") and not f.get("in_sequence")),
+                       key=lambda f: (f.get("rank") or [0], f["ts"]))
+    base_omitted = bundle.get("omitted_text", "")
+    for cut in range(1, len(droppable) + 1):
+        dropped = {f["id"] for f in droppable[:cut]}
+        reduced = {**bundle, "facts": [f for f in facts if f["id"] not in dropped],
+                   "omitted_text": " ".join(filter(None, (base_omitted, _OMITTED_BUDGET[_lang(language)].format(
+                       n=len(dropped), ids=", ".join(sorted(dropped, key=lambda i: int(i[1:])))))))}
+        yield format_facts_block(reduced, language), sorted(dropped, key=lambda i: int(i[1:]))
+
+
+def group_description_overrides(aggregate: dict, language: str = "vi") -> dict[str, str]:
+    """group_key → mô tả ngữ nghĩa thay description của Wazuh trong dòng Group của prompt.
+
+    Rule PAM session của sudo/su/cron có description "PAM: Login session opened" làm model viết "phiên đăng nhập"
+    (lab 2026-12-07 S6). Dùng chính bảng ngữ nghĩa của facts (`_sample_atoms`/_PAM_NONLOGIN_SVCS), không theo rule id.
+    """
+    lang, out = _lang(language), {}
+    for group in (aggregate or {}).get("groups", []):
+        if not isinstance(group, dict) or not group.get("group_key"):
+            continue
+        hits = [_sample_atoms(group, s) for s in _group_samples(group)]
+        hits = [h for h in hits if h]
+        if hits and all(kind == "pam_session_nonlogin" for kind, _ in hits):
+            services = list(dict.fromkeys(a["svc"] for _, a in hits))
+            actions = list(dict.fromkeys(a["action"] for _, a in hits))
+            out[str(group["group_key"])] = _GROUP_DESC_PAM_NONLOGIN[lang].format(
+                svc="/".join(services), action="/".join(_ACTIONS[x][lang] for x in actions))
+    return out
 
 
 def citation_ids(bundle: dict) -> list[str]:

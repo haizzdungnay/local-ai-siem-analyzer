@@ -88,6 +88,7 @@ dashboard:
   max_groups_in_prompt: 100                # cat prompt lam model tu ha confidence; giu cap tren so group thuc te
   max_sample_log_chars: 1000
   max_window_prompt_chars: 64000
+  min_output_tokens: 2048               # chỗ output tối thiểu khi fit prompt (cắt nhóm → RAG → fact không ★, giữ ★/SEQ); lab 2026-12-07 S3 còn 947 → output_truncated; sàn cứng 512 trong llm.py
   max_playbook_groups: 20               # số nhóm có playbook hiển thị (code-only, không gọi thêm LLM); xếp theo nhánh, không theo rule.level
   ingest_delay_seconds: 120
   max_catchup_windows: 24
