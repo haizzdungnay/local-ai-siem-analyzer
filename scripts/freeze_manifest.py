@@ -48,7 +48,7 @@ INDEXER_HOST_PLACEHOLDER = "<INDEXER_HOST>"
 ALERT_INDEX_PATTERN = "wazuh-alerts-*"
 PACKAGES = ("requests", "PyYAML", "chromadb", "ollama", "Flask", "waitress", "pytest")
 TEXT_SUFFIXES = {".py", ".yaml", ".yml", ".json", ".xml", ".md", ".txt", ".csv", ".html", ".js", ".css"}
-MANIFEST_PUBLICATION_FILES = {"CHANGELOG.md", "HANDOFF.md"}
+MANIFEST_PUBLICATION_FILES = {"CHANGELOG.md", "HANDOFF.md", "docs/bcbv-fact-sheet.md"}
 
 # Nguồn prompt/schema/chính sách; hash từng file (đổi dòng nào cũng thành drift).
 SOURCE_FILES = (

@@ -1,10 +1,29 @@
 # Handoff — local-ai-siem-analyzer
 
-Ngày cập nhật 2026-12-07
+Ngày cập nhật 2026-12-08
+
+## Kiểm chứng độc lập hiện trạng 2026-12-08
+
+- Surface: branch `main`; `HEAD` và `origin/main` cùng `f38bd3f2ce716f7973be8b5f8df5f00e938d39d9`. Worktree đã dirty ở `CHANGELOG.md`, `HANDOFF.md`, `docs/manual-test.md`, `scripts/freeze_manifest.py`, `tests/test_freeze_manifest.py`; không xóa hoặc ghi đè thay đổi.
+- Offline: `python -m pytest -q` **1028 passed, 2 skipped**; `python -m pytest -q tests/test_freeze_manifest.py` **23 passed**; tracked-secret scan, `node --check ai_module/web/app.js`, `python -m compileall -q ai_module scripts tests`, `git diff --check` đạt.
+- Runtime: Ollama **PASS** (`0.40.21`; `qwen2.5:7b` digest `845dbda0ea48`; `nomic-embed-text` có mặt). Đã khởi động SIEM VM local; Wazuh Indexer/OpenSearch `:9200` **PASS**, cluster green 1 node. Manager `:55000` mở nhưng config chưa có credential (`CHANGE_ME`), chỉ quản trị và không dùng lấy alert; agents **SKIP** vì thiếu Manager JWT.
+- Manifest cũ `eval/manifests/manifest-20261207T070225Z.json`: Git SHA publication được chấp nhận, Ollama/digest/file hash khớp; còn **1 drift** là worktree dirty. Cần baseline commit mới trước manifest held-out.
+- Acceptance read-only và held-out chưa chạy. Không chạy `eval/build_dataset.py`, không sửa `eval/cases/`/`eval/expected/`, không gửi Telegram/email, không chạy executor/remediation.
+- Next action: commit baseline local đã review, tạo manifest mới với Indexer green, verify sạch; sau đó chạy acceptance read-only và mới chốt nhãn held-out.
+
+## Đồng bộ và rà tiến độ 2026-12-08
+
+- `main` đã fast-forward từ `8ac1e39` lên `f38bd3f`, tag `bcbv-20261208`; không có PR mở, worktree sạch trước khi cập nhật ledger. Hook đã bật với `core.hooksPath=.githooks`.
+- Verification local sau pull: `python -m pytest -q` **1028 passed, 2 skipped**; `node --check ai_module/web/app.js` đạt; `git diff --check` đạt. GitHub Actions run `47768695460` của `f38bd3f` xanh 4/4. Run `47767175566` của `4ee2f94` fail vì hai CSV A/B có trailing whitespace; lỗi artifact vẫn tồn tại trong lịch sử commit.
+- Ollama đã nâng lên `0.40.21`; API version và digest `qwen2.5:7b`/`nomic-embed-text` khớp manifest. Indexer và Manager TCP vẫn timeout. Verifier đã cho phép `docs/bcbv-fact-sheet.md` trong publication commit; focused freeze tests **23 passed**, full suite **1028 passed, 2 skipped**. Manifest hiện vẫn chưa verify được vì Indexer/mapping unavailable và worktree có ledger/code fix local.
+- `python scripts/lab_preflight_check.py --json --timeout 5`: Ollama **PASS**, Indexer **FAIL**, Manager **FAIL**, Agents **SKIP** vì chưa có Manager JWT; không ghi preflight JSON vào repo.
+- Focused playbook/window regression: **156 passed** (`test_demo_lite`, `test_playbooks_yaml`, `test_playbook_trusted`, `test_window_playbook_prompt`, `test_window_playbooks`). Đây là bằng chứng code integration; #23 vẫn mở vì ba quyết định phối hợp chưa có xác nhận lưu vết.
+- Issue review: #40 vẫn OPEN và assigned cho Dương; PR #39/#38 đã merged, `fit_prompt`/gộp fact/đếm auth/citation UI đã có trên `main`. Việc còn thật: held-out theo #27, nghiệm thu live R0 #32 (Indexer/model/browser/SOC), rồi mới mở R1 #14/#15. #10 và #14 còn tham chiếu #13, nhưng GitHub hiện không liệt kê issue #13; cần đồng bộ liên kết trước khi dùng làm gate.
+- Next action: xác nhận máy demo theo tag `bcbv-20261208`; nếu tiếp tục R0/R6 thì khởi động Indexer, tạo manifest mới trên cây sạch với Ollama `0.40.21`, verify không còn `unavailable`, rồi soạn/gán nhãn held-out kín trước khi chạy. Không chạy `eval/build_dataset.py`.
 
 - Lab 07/12 lần 2 (#307–#312, `f66ccfe`): 6/6 kịch bản model trả lời được; MITRE đúng ở S2–S7; còn FP term_errors câu phủ định, D4 (S5), usermod -aG sudo không rule. Next: freeze trên desktop (SIEM + Ollama 0.40.19).
 
-- UI (07/12, chưa commit): khu "Nguồn ngữ cảnh đã dùng" (RAG/playbook/fact/MITRE bị chặn) ở panel AI + hộp batch; chỉ hiển thị, `node --check` OK, `pytest -q` 1027 passed, 3 skipped; chưa kiểm bằng trình duyệt với job thật.
+- UI (07/12, đã commit `ddb3eb4`): khu "Nguồn ngữ cảnh đã dùng" (RAG/playbook/fact/MITRE bị chặn) ở panel AI + hộp batch; chỉ hiển thị, `node --check` OK, chưa kiểm bằng trình duyệt với job thật.
 - BCBV (08–09/12): Dương viết, Nguyên đọc lại theo `docs/bcbv-fact-sheet.md`. Không dùng κ, notmythos, "19 đoạn", user study mô phỏng. Demo từ tag sau freeze (`bcbv-20261208`), không sửa logic phân tích trước buổi bảo vệ.
 
 - A/B RAG 07/12 xong (`eval/ab-rag-20261207.md`): RAG không cải thiện severity có ý nghĩa ở mức 1 alert (21 vs 19, p=0,69). Next: freeze trên desktop + tag `bcbv-20261208`.

@@ -215,7 +215,7 @@ def test_verify_accepts_manifest_publication_commit(tmp_path, monkeypatch):
         ("status", "--porcelain", "-uno"): "",
         ("rev-parse", "--abbrev-ref", "HEAD"): "main",
         ("rev-parse", "origin/main"): "new-head",
-        ("diff", "--name-only", "old-head..new-head"): "CHANGELOG.md\nHANDOFF.md\neval/manifests/m.json\n",
+        ("diff", "--name-only", "old-head..new-head"): "CHANGELOG.md\nHANDOFF.md\ndocs/bcbv-fact-sheet.md\neval/manifests/m.json\n",
     }
     monkeypatch.setattr(fm, "_git", lambda root, *args: values.get(args))
     monkeypatch.setattr(fm, "_git_is_ancestor", lambda *args: True)
