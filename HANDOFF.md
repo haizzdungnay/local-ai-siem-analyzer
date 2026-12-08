@@ -8,8 +8,9 @@ Ngày cập nhật 2026-12-08
 - Offline: `python -m pytest -q` **1028 passed, 2 skipped**; `python -m pytest -q tests/test_freeze_manifest.py` **23 passed**; tracked-secret scan, `node --check ai_module/web/app.js`, `python -m compileall -q ai_module scripts tests`, `git diff --check` đạt.
 - Runtime: Ollama **PASS** (`0.40.21`; `qwen2.5:7b` digest `845dbda0ea48`; `nomic-embed-text` có mặt). Đã khởi động SIEM VM local; Wazuh Indexer/OpenSearch `:9200` **PASS**, cluster green 1 node. Manager `:55000` mở nhưng config chưa có credential (`CHANGE_ME`), chỉ quản trị và không dùng lấy alert; agents **SKIP** vì thiếu Manager JWT.
 - Manifest cũ `eval/manifests/manifest-20261207T070225Z.json`: Git SHA publication được chấp nhận, Ollama/digest/file hash khớp; còn **1 drift** là worktree dirty. Cần baseline commit mới trước manifest held-out.
+- Manifest mới `eval/manifests/manifest-20261208T045536Z.json`: code `1a6579c`, cây sạch, Ollama/Indexer/mapping khớp; `--verify --check-services` **FREEZE OK**. Test lock khớp ba cây tracked (`eval/cases`, `eval/expected`, `eval/stratified_370`); 10 raw export local thiếu, không phục hồi hoặc sinh lại.
 - Acceptance read-only và held-out chưa chạy. Không chạy `eval/build_dataset.py`, không sửa `eval/cases/`/`eval/expected/`, không gửi Telegram/email, không chạy executor/remediation.
-- Next action: commit baseline local đã review, tạo manifest mới với Indexer green, verify sạch; sau đó chạy acceptance read-only và mới chốt nhãn held-out.
+- Next action: chạy acceptance read-only với Indexer thật; ghi PASS/FAIL/BLOCKED từng case, rồi mới chốt nhãn held-out.
 
 ## Đồng bộ và rà tiến độ 2026-12-08
 
