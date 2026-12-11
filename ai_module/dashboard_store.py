@@ -12,7 +12,7 @@ from dashboard_time import format_utc, parse_utc, utc_now
 from llm import normalize_llm_parameters
 
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 JOB_PHASES = {
     "queued", "fetching_alerts", "preparing_analysis", "calling_ollama",
     "analyzing_attack_chain", "saving_result", "completed", "failed", "cancelled",
@@ -71,6 +71,55 @@ def _delivery_schema(connection):
         );
         CREATE INDEX IF NOT EXISTS idx_report_deliveries_status_id
             ON report_deliveries(status, id);
+    """)
+
+
+def _operator_auth_schema(connection):
+    """Create local operator identity, revocable sessions, and auth audit tables."""
+    connection.executescript("""
+        CREATE TABLE IF NOT EXISTS operator_identities (
+            operator_id TEXT PRIMARY KEY,
+            username TEXT NOT NULL UNIQUE,
+            password_hash TEXT NOT NULL,
+            role TEXT NOT NULL CHECK(role IN ('viewer','analyst','reviewer','approver','admin')),
+            role_version INTEGER NOT NULL DEFAULT 1,
+            disabled INTEGER NOT NULL DEFAULT 0,
+            failed_login_count INTEGER NOT NULL DEFAULT 0,
+            locked_until TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS operator_sessions (
+            session_id TEXT PRIMARY KEY,
+            operator_id TEXT NOT NULL REFERENCES operator_identities(operator_id) ON DELETE CASCADE,
+            token_sha256 TEXT NOT NULL UNIQUE,
+            csrf_token TEXT NOT NULL,
+            role_version INTEGER NOT NULL,
+            created_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            reauth_at TEXT,
+            revoked_at TEXT,
+            revoke_reason TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS idx_operator_sessions_operator_revoked
+            ON operator_sessions(operator_id, revoked_at);
+        CREATE INDEX IF NOT EXISTS idx_operator_sessions_expires
+            ON operator_sessions(expires_at);
+        CREATE TABLE IF NOT EXISTS operator_auth_audit (
+            id INTEGER PRIMARY KEY,
+            event_type TEXT NOT NULL,
+            operator_id TEXT NOT NULL DEFAULT '',
+            session_id TEXT NOT NULL DEFAULT '',
+            role TEXT NOT NULL DEFAULT '',
+            outcome TEXT NOT NULL,
+            reason TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_operator_auth_audit_created
+            ON operator_auth_audit(id DESC);
+        CREATE TRIGGER IF NOT EXISTS operator_auth_audit_no_update
+            BEFORE UPDATE ON operator_auth_audit
+            BEGIN SELECT RAISE(ABORT, 'operator auth audit records are immutable'); END;
     """)
 
 
@@ -335,6 +384,7 @@ class DashboardStore:
                 """)
                 _review_schema(connection)
                 _delivery_schema(connection)
+                _operator_auth_schema(connection)
                 connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
             elif version in {1, 2}:
                 if version == 1:
@@ -421,7 +471,19 @@ class DashboardStore:
             version = connection.execute("PRAGMA user_version").fetchone()[0]
         if version == 8:
             self._ensure_v9_attack_chain()
+        with closing(self._connect()) as connection:
+            version = connection.execute("PRAGMA user_version").fetchone()[0]
+        if version == 9:
+            self._ensure_v10_operator_auth()
         self._ensure_history_indexes()
+
+    def _ensure_v10_operator_auth(self):
+        """Add additive R2.1 operator identity, session, and auth audit tables."""
+        with self.transaction() as connection:
+            if connection.execute("PRAGMA user_version").fetchone()[0] != 9:
+                return
+            _operator_auth_schema(connection)
+            connection.execute("PRAGMA user_version=10")
 
     def _ensure_history_indexes(self):
         """Indexes used by bounded history pages; safe for every existing schema."""
@@ -791,6 +853,8 @@ class DashboardStore:
                     raise ValueError("restore integrity_check failed")
                 if restored.execute("PRAGMA user_version").fetchone()[0] != manifest.get("schema_version"):
                     raise ValueError("schema version backup khong khop")
+                if int(manifest.get("schema_version") or 0) > SCHEMA_VERSION:
+                    raise ValueError("schema version backup moi hon app")
                 if self._table_counts(restored) != manifest.get("table_counts"):
                     raise ValueError("table counts backup khong khop")
             os.replace(temp, self.path)
@@ -798,10 +862,31 @@ class DashboardStore:
                 sidecar = Path(str(self.path) + suffix)
                 if sidecar.exists():
                     sidecar.unlink()
+            self._migrate()
+            self._apply_post_restore_recovery()
             return manifest
         finally:
             if temp.exists():
                 temp.unlink()
+
+    def _apply_post_restore_recovery(self):
+        """Invalidate restored sessions/tokens after snapshot restore so old auth never replays."""
+        with self.transaction() as connection:
+            tables = {
+                row[0]
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
+            }
+            now_iso = utc_now()
+            if "operator_sessions" in tables:
+                connection.execute(
+                    """UPDATE operator_sessions
+                       SET revoked_at=COALESCE(revoked_at, ?),
+                           revoke_reason=CASE WHEN revoke_reason='' THEN 'db_restored' ELSE revoke_reason END
+                       WHERE revoked_at IS NULL""",
+                    (now_iso,),
+                )
 
     def prune_retention_backups(self, *, max_backups=10, max_age_days=30):
         """Delete oldest retention backup snapshots when count or age exceeds limits."""

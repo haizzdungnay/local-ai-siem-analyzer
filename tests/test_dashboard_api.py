@@ -1781,3 +1781,48 @@ def test_trailing_dot_attacker_not_accepted(tmp_path):
     client = app.test_client()
     resp = client.get("/api/status", headers={"Host": "localhost.attacker.example:8765"})
     assert resp.status_code == 421
+
+
+def test_operator_auth_enabled_cors_and_mutation_guards(tmp_path):
+    from operator_auth import hash_operator_password
+
+    cfg = make_cfg(tmp_path)
+    tunnel_origin = "https://dashboard.example.test"
+    cfg["dashboard"]["cors_allowed_origins"] = [tunnel_origin]
+    cfg["operator_auth"] = {
+        "enabled": True,
+        "bootstrap_operator": {
+            "operator_id": "op-api-1",
+            "username": "api-reviewer",
+            "role": "reviewer",
+            "password_hash": hash_operator_password("Api-Reviewer-Pass!2026"),
+        },
+    }
+    app = dashboard.create_app(cfg=cfg, start_runtime=False)
+    client = app.test_client()
+
+    preflight = client.options(
+        "/api/jobs",
+        headers={
+            "Origin": tunnel_origin,
+            "Host": "dashboard.example.test",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+    assert preflight.status_code == 200
+    assert "X-CSRF-Token" in preflight.headers["Access-Control-Allow-Headers"]
+
+    # Reviewer cannot call admin settings endpoint even with valid Origin/Host & CSRF
+    login = client.post(
+        "/api/auth/login",
+        json={"username": "api-reviewer", "password": "Api-Reviewer-Pass!2026"},
+        headers={"Host": "dashboard.example.test", "Origin": tunnel_origin},
+    )
+    assert login.status_code == 200
+    csrf = login.get_json()["csrf_token"]
+    blocked_schedule = client.put(
+        "/api/schedule",
+        json={"enabled": False, "interval_seconds": 300, "model": "qwen2.5:3b"},
+        headers={"Host": "dashboard.example.test", "Origin": tunnel_origin, "X-CSRF-Token": csrf},
+    )
+    assert blocked_schedule.status_code == 403

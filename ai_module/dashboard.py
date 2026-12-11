@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import requests
-from flask import Flask, current_app, jsonify, request, send_from_directory
+from flask import Flask, current_app, g, jsonify, request, send_from_directory
 from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -23,6 +23,11 @@ from dashboard_time import format_utc, utc_now
 from dashboard_worker import DashboardRuntime, PRESET_SECONDS
 from gmail_notifier import GMAIL_CHANNEL, GmailConfigurationError, GmailDeliveryError
 from llm import evaluation_only_window_model, normalize_llm_parameters
+from operator_auth import (
+    OperatorAuthError,
+    OperatorAuthService,
+    normalize_operator_auth_config,
+)
 from reader import (
     MODULE_DIR,
     fetch_active_source_ips,
@@ -64,6 +69,7 @@ if __name__ == "__main__":
     sys.modules["dashboard"] = sys.modules[__name__]
 
 from blueprints import (
+    auth_bp,
     ip_analysis_bp,
     jobs_bp,
     maintenance_bp,
@@ -520,6 +526,7 @@ def create_app(config_path=DEFAULT_CONFIG, *, cfg=None, start_runtime=True):
     cfg = cfg or load_config(config_path)
     dashboard_cfg = _dashboard_cfg(cfg)
     cfg["dashboard"] = dashboard_cfg
+    cfg["operator_auth"] = normalize_operator_auth_config(cfg)
     cfg["security_tests"] = _security_tests_cfg(cfg)
     if cfg["security_tests"]:
         dashboard_models = _allowed_models(cfg)
@@ -539,6 +546,7 @@ def create_app(config_path=DEFAULT_CONFIG, *, cfg=None, start_runtime=True):
     if not database_path.is_absolute():
         database_path = MODULE_DIR / database_path
     store = DashboardStore(database_path)
+    operator_auth_service = OperatorAuthService(store, cfg)
     analysis_service = AnalysisService(cfg, background_rag=start_runtime)
     runtime = DashboardRuntime(
         store, cfg, analysis_service,
@@ -560,6 +568,7 @@ def create_app(config_path=DEFAULT_CONFIG, *, cfg=None, start_runtime=True):
     app.config.update(
         DASHBOARD_CFG=cfg,
         DASHBOARD_STORE=store,
+        OPERATOR_AUTH_SERVICE=operator_auth_service,
         DASHBOARD_RUNTIME=runtime,
         DASHBOARD_ANALYSIS_SERVICE=analysis_service,
         SECURITY_TEST_RUNNER=security_test_runner,
@@ -580,6 +589,51 @@ def create_app(config_path=DEFAULT_CONFIG, *, cfg=None, start_runtime=True):
         rewritten = _extract_hostname(request.host)
         if rewritten != hostname and not _is_allowed_host(rewritten, allowed_origins):
             return _error("Host header không hợp lệ", 421)
+        return None
+
+    @app.before_request
+    def _enforce_operator_auth():
+        if request.method == "OPTIONS":
+            return None
+        auth = current_app.config["OPERATOR_AUTH_SERVICE"]
+        if not auth.enabled:
+            return None
+        path = request.path
+        if path in {"/", "/security-tests", "/api/auth/status", "/api/auth/login"} or path.startswith("/assets/"):
+            return None
+        if not path.startswith("/api/"):
+            return _error("Not found", 404)
+
+        session_ctx = auth.verify_session(request.cookies.get(auth.cookie_name))
+        g.operator_session = session_ctx
+
+        if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+            auth.verify_csrf(session_ctx, request.headers.get("X-CSRF-Token"))
+
+        if path in {"/api/auth/reauth", "/api/auth/logout", "/api/auth/revoke-all"}:
+            return None
+        if path == "/api/auth/audit":
+            auth.require_permission(session_ctx, "admin_settings")
+            return None
+        if path.startswith("/api/remediation"):
+            return None
+        if request.method == "GET":
+            auth.require_permission(session_ctx, "read")
+            return None
+
+        if (
+            path.startswith("/api/notifications/")
+            or path.startswith("/api/maintenance/")
+            or path.startswith("/api/security-tests/")
+            or path == "/api/schedule"
+        ):
+            auth.require_permission(session_ctx, "admin_settings")
+        elif path == "/api/jobs/review/bulk" or (path.startswith("/api/jobs/") and path.endswith("/review")):
+            auth.require_permission(session_ctx, "review")
+        elif path.startswith("/api/jobs") or path.startswith("/api/deliveries/") or path == "/api/ip-analysis":
+            auth.require_permission(session_ctx, "investigate")
+        else:
+            auth.require_permission(session_ctx, "admin_settings")
         return None
 
     @app.after_request
@@ -605,12 +659,21 @@ def create_app(config_path=DEFAULT_CONFIG, *, cfg=None, start_runtime=True):
             if normalized_origin in current_app.config["CORS_ALLOWED_ORIGINS"]:
                 response.headers["Access-Control-Allow-Origin"] = normalized_origin
                 response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, OPTIONS"
-                response.headers["Access-Control-Allow-Headers"] = "Content-Type"
+                allow_headers = (
+                    "Content-Type, X-CSRF-Token"
+                    if current_app.config["OPERATOR_AUTH_SERVICE"].enabled
+                    else "Content-Type"
+                )
+                response.headers["Access-Control-Allow-Headers"] = allow_headers
                 response.headers["Access-Control-Max-Age"] = "600"
                 response.vary.add("Origin")
         elif request.path in {"/", "/security-tests"} or request.path.startswith("/assets/"):
             response.headers["Cache-Control"] = "no-store"
         return response
+
+    @app.errorhandler(OperatorAuthError)
+    def operator_auth_error(exc):
+        return jsonify({"error": str(exc), "code": exc.code}), exc.http_status
 
     @app.errorhandler(ValueError)
     def value_error(exc):
@@ -625,6 +688,7 @@ def create_app(config_path=DEFAULT_CONFIG, *, cfg=None, start_runtime=True):
         return _error("Không tìm thấy resource", 404)
 
     app.register_blueprint(ui_bp)
+    app.register_blueprint(auth_bp)
     app.register_blueprint(jobs_bp)
     app.register_blueprint(ip_analysis_bp)
     app.register_blueprint(security_tests_bp)

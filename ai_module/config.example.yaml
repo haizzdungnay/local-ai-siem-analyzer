@@ -168,3 +168,23 @@ notifications:
     max_body_chars: 20000
     timeout_seconds: 15
     subject_prefix: "[SIEM AI]"
+
+# Operator identity & RBAC (R2.1): mac dinh tat de tuong thich loopback cu;
+# bat buoc bat khi mo duyet/remediation. Mat khau khong luu trong Git.
+operator_auth:
+  enabled: false
+  session_ttl_seconds: 3600
+  reauth_window_seconds: 300
+  max_failed_logins: 5
+  lockout_seconds: 300
+  cookie_name: "siem_operator_session"
+  bootstrap_operator:
+    operator_id: "op-admin-1"
+    username: "soc-admin"
+    role: "approver"
+    password_hash_env: "SIEM_OPERATOR_PASSWORD_HASH"
+
+# Remediation & approval (R2.2–R2.3): mac dinh tat va chi dung fake_dry_run.
+remediation:
+  enabled: false
+  mode: "fake_dry_run"
