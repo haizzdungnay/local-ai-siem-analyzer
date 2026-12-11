@@ -1,6 +1,14 @@
 # Handoff — local-ai-siem-analyzer
 
-Ngày cập nhật 2026-12-08
+Ngày cập nhật 2026-12-11
+
+## R1.1 (#14) & Nghiệm thu chỉ đọc R0 (2026-12-11)
+
+- Đưa lên `main` (từ `8048e42`, giữ nguyên không sửa code phân tích đóng băng BCBV ở `llm.py`, `analysis_service.py`, `playbooks.yaml`): thêm `ai_module/investigation_service.py`, `ai_module/siem_mcp.py`, `tests/test_investigation_service.py`, `tests/test_siem_mcp.py`, và `docs/acceptance-r0-20261211.md` (`15 PASS, 6 PARTIAL, 0 FAIL, 3 BLOCKED, 1 OUTDATED` trên `manifest-20261208T045536Z.json`, `FREEZE OK`).
+- Phạm vi: 4 tool đọc cố định SSH pilot (`query_ssh_failures`, `query_ssh_successes`, `query_ssh_successes` 30 ngày chỉ `5715`, `query_post_login_activity` không lọc user để giữ FIM `550`/`553`/`554`, `get_alert_by_identity` kiểm `agent`/`timestamp`/`srcip`/`user` + chặn `..`) chỉ qua Indexer `:9200`, immutable `InvestigationScope`, budget mặc định 6 truy vấn / 30s kẹp theo `deadline_utc`, receipt ký `receipt_sha256` kèm `subwindow`, evaluator `evaluate_ssh_receipts` chặn bypass cửa sổ hẹp và ép `abstain_needs_evidence` khi nguồn `partial`/`error`/thiếu retention, cùng adapter MCP JSON-RPC 2.0 (`serve_stdio`, `run_bounded_tool_session`).
+- Verification (giả lập/mock): chạy `python -m pytest -q -p no:cacheprovider tests/test_investigation_service.py tests/test_siem_mcp.py` (**12 passed**), full suite `python -m pytest -q -p no:cacheprovider`, `compileall` và `git diff --check`.
+- Đồng bộ issue sau kiểm toán độc lập: đã cập nhật `#46` (`Z3`/`C4` và đính chính nguyên nhân `5760` `extractor.fields`), mở lại `#40` cho 3 đầu việc code còn thiếu trên `main`, và cập nhật ghi chú gate `#14`.
+- Giới hạn & khôi phục: mới kiểm thử giả lập (chưa chạy với Hermes/lab thật; phần kiểm thử thực tế chung theo dõi tại #46). Không đụng `llm.py`, `analysis_service.py`, `playbooks.yaml` nên có thể khôi phục bằng cách bỏ nhánh hoặc xóa 2 module mới.
 
 ## Kiểm chứng độc lập hiện trạng 2026-12-08
 
