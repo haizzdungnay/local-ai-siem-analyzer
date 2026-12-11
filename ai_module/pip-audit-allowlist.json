@@ -24,6 +24,30 @@
       "package": "chromadb",
       "expires": "2026-12-31",
       "reason": "Upstream ChromaDB vulnerability; no patch available for local-ai-siem-analyzer environment."
+    },
+    {
+      "id": "PYSEC-2026-4403",
+      "package": "orjson",
+      "expires": "2026-12-31",
+      "reason": "Transitive dependency of chromadb==1.5.9; latest orjson 3.13.0 has no upstream patch yet; review before expiry."
+    },
+    {
+      "id": "PYSEC-2026-4404",
+      "package": "orjson",
+      "expires": "2026-12-31",
+      "reason": "Transitive dependency of chromadb==1.5.9; latest orjson 3.13.0 has no upstream patch yet; review before expiry."
+    },
+    {
+      "id": "PYSEC-2026-4405",
+      "package": "orjson",
+      "expires": "2026-12-31",
+      "reason": "Transitive dependency of chromadb==1.5.9; latest orjson 3.13.0 has no upstream patch yet; review before expiry."
+    },
+    {
+      "id": "PYSEC-2026-4406",
+      "package": "orjson",
+      "expires": "2026-12-31",
+      "reason": "Transitive dependency of chromadb==1.5.9; latest orjson 3.13.0 has no upstream patch yet; review before expiry."
     }
   ]
 }

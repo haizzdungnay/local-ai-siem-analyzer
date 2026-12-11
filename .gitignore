@@ -55,6 +55,7 @@ ai_module/create_rag_data.py
 ai_module/requirements.lock.toml
 
 # Local dashboard runtime data
+/dashboard_data/
 ai_module/dashboard_data/
 ai_module/dashboard-run*.log
 
