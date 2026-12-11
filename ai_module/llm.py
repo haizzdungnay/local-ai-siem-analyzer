@@ -1302,8 +1302,10 @@ def analyze_window(window_text: str, model: str = "qwen2.5:3b",
     # Leave space for the structured response, including its public assessment basis.
     if context_budget["num_predict"] < minimum_output:
         context_budget["status"] = "blocked"
+        context_budget["context_length_retry"] = "not_needed"
         result, origin = _window_fallback("context_budget_exceeded", language=language), "local_fallback"
     else:
+        base_options = dict(options)
         options["num_predict"] = context_budget["num_predict"]
         started = perf_counter()
         response = _ollama_window_chat(base_url, timeout,
@@ -1314,7 +1316,47 @@ def analyze_window(window_text: str, model: str = "qwen2.5:3b",
             options=options,
             **({"keep_alive": keep_alive} if keep_alive is not None else {}),
         )
-        timings["model"] = round((perf_counter() - started) * 1000, 3)
+        model_elapsed_ms = (perf_counter() - started) * 1000
+        context_length_retry = "not_needed"
+        if _response_field(response, "done_reason") == "context_length" and fit_prompt is not None:
+            orig_est = context_budget["estimated_prompt_count"]
+            orig_len = len(window_text)
+            retry_est_cap = max(256, int(orig_est * 0.75))
+            fitted = fit_prompt(
+                lambda text: (
+                    len(text) < orig_len
+                    and _window_context_budget(prompt, user_message(text), base_options, schema)["estimated_prompt_count"] <= retry_est_cap
+                    and _window_context_budget(prompt, user_message(text), base_options, schema)["num_predict"] >= minimum_output
+                )
+            )
+            if fitted is not None and fitted != window_text:
+                window_text = fitted
+                user_msg = user_message(window_text)
+                request_data = _untrusted_message("WINDOW_DATA", window_text)
+                context_budget = _window_context_budget(prompt, user_msg, base_options, schema)
+                context_budget.update(
+                    min_output_target=target_output,
+                    output_fit="fitted",
+                    requested_num_ctx=requested_ctx,
+                    model_context_limit=model_context,
+                    server_truncation_guard=guarded,
+                )
+                options["num_predict"] = context_budget["num_predict"]
+                retry_started = perf_counter()
+                response = _ollama_window_chat(base_url, timeout,
+                    model=model,
+                    messages=[{"role": "system", "content": prompt},
+                              {"role": "user", "content": user_msg}],
+                    format=schema,
+                    options=options,
+                    **({"keep_alive": keep_alive} if keep_alive is not None else {}),
+                )
+                model_elapsed_ms += (perf_counter() - retry_started) * 1000
+                context_length_retry = "retried"
+            else:
+                context_length_retry = "unreachable"
+        timings["model"] = round(model_elapsed_ms, 3)
+        context_budget["context_length_retry"] = context_length_retry
         context_budget["status"] = _window_context_status(response, context_budget)
         if not guarded and context_budget["status"] == "within_estimate":
             context_budget["status"] = "unverified"

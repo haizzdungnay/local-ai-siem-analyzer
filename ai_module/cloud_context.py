@@ -9,7 +9,12 @@ from llm import MIN_WINDOW_OUTPUT_COUNT, WINDOW_OUTPUT_SCHEMA, _parse_window_pay
 def analyze_cloud_window(system_prompt: str, sanitized_context: str, *, model: str, max_context_tokens: int,
                          max_output_tokens: int, transport, enabled=False, language="en", schema=None,
                          parse_output=None):
-    """Use an explicit transport yielding OpenAI-compatible event dictionaries."""
+    """Use an explicit transport yielding OpenAI-compatible event dictionaries.
+
+    Shares ``utf8_digit_hex_v2`` intentionally as a fail-safe upper bound on hex/digit-heavy SIEM
+    prompts; BPE cloud tokenizers usually observe fewer tokens (flagged via
+    ``prompt_count_below_estimate``) without risking context truncation.
+    """
     if enabled is not True:
         raise ValueError("cloud context is disabled")
     if not (positive_count(max_context_tokens) and positive_count(max_output_tokens)

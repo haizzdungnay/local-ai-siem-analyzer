@@ -12,6 +12,11 @@ def estimate_tokens(text: str) -> int:
     Qwen2 tokenizes each digit separately, so FIM hashes/inodes/mtimes dominate. Measured with
     qwen2.5:7b on Ollama 0.40.19 (prompt_eval_count): 20x rule-550 line 12700 B -> 8089 tokens
     (bytes/3 gave 4234); 20x sudo/PAM line 3660 B -> 1289 tokens. This estimator gives 8620 / 1380.
+
+    Cloud BPE review (#40): multi-digit BPE tokenizers (e.g., o200k_base/cl100k_base) pack 2-3
+    digits per token, so counting 1 char/token for hex/digits makes this estimator strictly
+    conservative (fail-safe against silent context overflow) when shared with cloud providers;
+    ``prompt_count_below_estimate`` highlights large overestimates for observability.
     """
     hex_chars = sum(map(len, HEX_RUN.findall(text)))
     rest = HEX_RUN.sub("", text)
