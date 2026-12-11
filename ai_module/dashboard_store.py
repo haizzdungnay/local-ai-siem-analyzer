@@ -12,7 +12,7 @@ from dashboard_time import format_utc, parse_utc, utc_now
 from llm import normalize_llm_parameters
 
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 JOB_PHASES = {
     "queued", "fetching_alerts", "preparing_analysis", "calling_ollama",
     "analyzing_attack_chain", "saving_result", "completed", "failed", "cancelled",
@@ -120,6 +120,252 @@ def _operator_auth_schema(connection):
         CREATE TRIGGER IF NOT EXISTS operator_auth_audit_no_update
             BEFORE UPDATE ON operator_auth_audit
             BEGIN SELECT RAISE(ABORT, 'operator auth audit records are immutable'); END;
+    """)
+
+
+def _remediation_approval_schema(connection):
+    """Create R2.3 approval, tool grant, execution journal, and inbox/outbox tables."""
+    connection.executescript("""
+        CREATE TABLE IF NOT EXISTS remediation_runtime_state (
+            singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+            max_observed_utc TEXT NOT NULL DEFAULT '',
+            recovery_required INTEGER NOT NULL DEFAULT 0,
+            recovery_reason TEXT NOT NULL DEFAULT '',
+            kill_switch_active INTEGER NOT NULL DEFAULT 0,
+            kill_switch_reason TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL DEFAULT ''
+        );
+        INSERT OR IGNORE INTO remediation_runtime_state(
+            singleton, max_observed_utc, recovery_required, recovery_reason,
+            kill_switch_active, kill_switch_reason, updated_at
+        ) VALUES(1, '', 0, '', 0, '', '');
+
+        CREATE TABLE IF NOT EXISTS remediation_requests (
+            request_id TEXT PRIMARY KEY,
+            agent_id TEXT NOT NULL,
+            created_by TEXT NOT NULL,
+            status TEXT NOT NULL CHECK(status IN (
+                'open','awaiting_tool_approval','closed','cancelled','expired'
+            )),
+            scope_json TEXT NOT NULL DEFAULT '{}',
+            deadline_at TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS remediation_plans (
+            plan_id TEXT PRIMARY KEY,
+            request_id TEXT NOT NULL REFERENCES remediation_requests(request_id) ON DELETE CASCADE,
+            plan_version INTEGER NOT NULL,
+            plan_sha256 TEXT NOT NULL,
+            target_agent_id TEXT NOT NULL,
+            target_ip TEXT NOT NULL,
+            inventory_revision TEXT NOT NULL,
+            risk_level TEXT NOT NULL CHECK(risk_level IN ('low','medium','high')),
+            requires_step_up INTEGER NOT NULL DEFAULT 1,
+            canonical_payload_json TEXT NOT NULL,
+            presentation_json TEXT NOT NULL,
+            status TEXT NOT NULL CHECK(status IN (
+                'awaiting_review','awaiting_confirmation','approved','rejected','superseded','revoked','expired'
+            )),
+            submitted_by TEXT NOT NULL,
+            reviewed_by TEXT,
+            reviewed_role_version INTEGER,
+            reviewed_at TEXT,
+            expires_at TEXT NOT NULL,
+            max_execution_seconds INTEGER NOT NULL DEFAULT 900,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            UNIQUE(request_id, plan_version)
+        );
+        CREATE INDEX IF NOT EXISTS idx_remediation_plans_status_exp
+            ON remediation_plans(status, expires_at);
+
+        CREATE TABLE IF NOT EXISTS remediation_plan_steps (
+            id INTEGER PRIMARY KEY,
+            plan_id TEXT NOT NULL REFERENCES remediation_plans(plan_id) ON DELETE CASCADE,
+            step_index INTEGER NOT NULL,
+            idempotency_key TEXT NOT NULL,
+            action_id TEXT NOT NULL,
+            action_version TEXT NOT NULL,
+            parameters_json TEXT NOT NULL,
+            script_name TEXT NOT NULL,
+            script_sha256 TEXT NOT NULL,
+            handler_sha256 TEXT NOT NULL,
+            schema_sha256 TEXT NOT NULL,
+            policy_sha256 TEXT NOT NULL,
+            UNIQUE(plan_id, step_index)
+        );
+
+        CREATE TABLE IF NOT EXISTS approval_challenges (
+            challenge_id TEXT PRIMARY KEY,
+            plan_id TEXT NOT NULL REFERENCES remediation_plans(plan_id) ON DELETE CASCADE,
+            plan_sha256 TEXT NOT NULL,
+            operator_id TEXT NOT NULL,
+            session_id TEXT NOT NULL DEFAULT '',
+            role_version INTEGER NOT NULL,
+            challenge_sha256 TEXT NOT NULL UNIQUE,
+            status TEXT NOT NULL CHECK(status IN ('active','consumed','expired','revoked')),
+            created_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            consumed_at TEXT,
+            invalidated_at TEXT,
+            invalidation_reason TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS idx_approval_challenges_status_exp
+            ON approval_challenges(status, expires_at);
+
+        CREATE TABLE IF NOT EXISTS plan_approvals (
+            approval_id TEXT PRIMARY KEY,
+            plan_id TEXT NOT NULL REFERENCES remediation_plans(plan_id) ON DELETE CASCADE,
+            plan_sha256 TEXT NOT NULL,
+            challenge_id TEXT NOT NULL UNIQUE REFERENCES approval_challenges(challenge_id),
+            operator_id TEXT NOT NULL,
+            operator_role TEXT NOT NULL,
+            role_version INTEGER NOT NULL,
+            channel TEXT NOT NULL,
+            channel_event_id TEXT NOT NULL,
+            approved_at TEXT NOT NULL,
+            execution_deadline_at TEXT NOT NULL,
+            UNIQUE(channel, channel_event_id),
+            UNIQUE(plan_id, plan_sha256)
+        );
+
+        CREATE TABLE IF NOT EXISTS remediation_executions (
+            execution_id TEXT PRIMARY KEY,
+            approval_id TEXT NOT NULL UNIQUE REFERENCES plan_approvals(approval_id),
+            plan_id TEXT NOT NULL REFERENCES remediation_plans(plan_id),
+            plan_sha256 TEXT NOT NULL,
+            request_id TEXT NOT NULL,
+            target_agent_id TEXT NOT NULL,
+            status TEXT NOT NULL CHECK(status IN (
+                'queued','running','succeeded','failed','uncertain','cancelled','expired'
+            )),
+            execution_mode TEXT NOT NULL DEFAULT 'fake_dry_run',
+            lease_owner TEXT,
+            lease_expires_at TEXT,
+            deadline_at TEXT NOT NULL,
+            attempt_count INTEGER NOT NULL DEFAULT 0,
+            result_json TEXT NOT NULL DEFAULT '{}',
+            error_code TEXT NOT NULL DEFAULT '',
+            cleanup_required INTEGER NOT NULL DEFAULT 1,
+            cleanup_status TEXT NOT NULL DEFAULT 'pending' CHECK(cleanup_status IN (
+                'pending','completed','failed','not_needed'
+            )),
+            cleanup_owner TEXT NOT NULL DEFAULT '',
+            cleanup_result_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            finished_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_remediation_executions_status_lease
+            ON remediation_executions(status, deadline_at, lease_expires_at);
+
+        CREATE TABLE IF NOT EXISTS tool_access_requests (
+            access_request_id TEXT PRIMARY KEY,
+            idempotency_key TEXT NOT NULL UNIQUE,
+            request_id TEXT NOT NULL REFERENCES remediation_requests(request_id) ON DELETE CASCADE,
+            operator_id TEXT NOT NULL,
+            tool_id TEXT NOT NULL,
+            tool_version TEXT NOT NULL,
+            kind TEXT NOT NULL CHECK(kind IN ('read','write')),
+            scope_json TEXT NOT NULL,
+            reason TEXT NOT NULL,
+            evidence_refs_json TEXT NOT NULL,
+            status TEXT NOT NULL CHECK(status IN ('pending','granted','denied','expired','cancelled')),
+            decision_reason TEXT NOT NULL DEFAULT '',
+            decided_by TEXT,
+            decided_at TEXT,
+            expires_at TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS tool_grants (
+            grant_id TEXT PRIMARY KEY,
+            access_request_id TEXT REFERENCES tool_access_requests(access_request_id),
+            operator_id TEXT NOT NULL,
+            request_id TEXT NOT NULL,
+            tool_id TEXT NOT NULL,
+            tool_version TEXT NOT NULL,
+            kind TEXT NOT NULL CHECK(kind IN ('read','write')),
+            schema_sha256 TEXT NOT NULL,
+            handler_sha256 TEXT NOT NULL,
+            policy_sha256 TEXT NOT NULL,
+            scope_json TEXT NOT NULL,
+            plan_sha256 TEXT NOT NULL DEFAULT '',
+            max_uses INTEGER NOT NULL,
+            uses_consumed INTEGER NOT NULL DEFAULT 0,
+            revision INTEGER NOT NULL DEFAULT 1,
+            status TEXT NOT NULL CHECK(status IN ('active','exhausted','revoked','expired')),
+            expires_at TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            revoked_at TEXT,
+            revoke_reason TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS idx_tool_grants_lookup
+            ON tool_grants(operator_id, request_id, tool_id, status);
+
+        CREATE TABLE IF NOT EXISTS tool_grant_usage (
+            id INTEGER PRIMARY KEY,
+            grant_id TEXT NOT NULL REFERENCES tool_grants(grant_id) ON DELETE CASCADE,
+            invocation_id TEXT NOT NULL UNIQUE,
+            tool_id TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS remediation_events (
+            id INTEGER PRIMARY KEY,
+            event_type TEXT NOT NULL,
+            request_id TEXT NOT NULL DEFAULT '',
+            plan_id TEXT NOT NULL DEFAULT '',
+            execution_id TEXT NOT NULL DEFAULT '',
+            actor_id TEXT NOT NULL DEFAULT '',
+            outcome TEXT NOT NULL,
+            reason TEXT NOT NULL DEFAULT '',
+            details_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_remediation_events_req
+            ON remediation_events(request_id, id DESC);
+        CREATE TRIGGER IF NOT EXISTS remediation_events_no_update
+            BEFORE UPDATE ON remediation_events
+            BEGIN SELECT RAISE(ABORT, 'remediation events are immutable'); END;
+
+        CREATE TABLE IF NOT EXISTS remediation_inbox (
+            id INTEGER PRIMARY KEY,
+            channel TEXT NOT NULL,
+            event_id TEXT NOT NULL,
+            actor_id TEXT NOT NULL,
+            plan_id TEXT NOT NULL DEFAULT '',
+            outcome TEXT NOT NULL,
+            result_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL,
+            UNIQUE(channel, event_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS remediation_outbox (
+            event_id TEXT PRIMARY KEY,
+            revision INTEGER NOT NULL DEFAULT 1,
+            event_type TEXT NOT NULL,
+            request_id TEXT NOT NULL DEFAULT '',
+            grant_id TEXT NOT NULL DEFAULT '',
+            plan_id TEXT NOT NULL DEFAULT '',
+            payload_json TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','dispatched','consumed')),
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS channel_bindings (
+            id INTEGER PRIMARY KEY,
+            channel TEXT NOT NULL,
+            external_actor_id TEXT NOT NULL,
+            operator_id TEXT NOT NULL REFERENCES operator_identities(operator_id) ON DELETE CASCADE,
+            status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','revoked')),
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            UNIQUE(channel, external_actor_id)
+        );
     """)
 
 
@@ -385,6 +631,7 @@ class DashboardStore:
                 _review_schema(connection)
                 _delivery_schema(connection)
                 _operator_auth_schema(connection)
+                _remediation_approval_schema(connection)
                 connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
             elif version in {1, 2}:
                 if version == 1:
@@ -475,6 +722,10 @@ class DashboardStore:
             version = connection.execute("PRAGMA user_version").fetchone()[0]
         if version == 9:
             self._ensure_v10_operator_auth()
+        with closing(self._connect()) as connection:
+            version = connection.execute("PRAGMA user_version").fetchone()[0]
+        if version == 10:
+            self._ensure_v11_remediation_approval()
         self._ensure_history_indexes()
 
     def _ensure_v10_operator_auth(self):
@@ -484,6 +735,14 @@ class DashboardStore:
                 return
             _operator_auth_schema(connection)
             connection.execute("PRAGMA user_version=10")
+
+    def _ensure_v11_remediation_approval(self):
+        """Add additive R2.3 approval, grant, execution journal, and recovery state tables."""
+        with self.transaction() as connection:
+            if connection.execute("PRAGMA user_version").fetchone()[0] != 10:
+                return
+            _remediation_approval_schema(connection)
+            connection.execute("PRAGMA user_version=11")
 
     def _ensure_history_indexes(self):
         """Indexes used by bounded history pages; safe for every existing schema."""
@@ -885,6 +1144,38 @@ class DashboardStore:
                        SET revoked_at=COALESCE(revoked_at, ?),
                            revoke_reason=CASE WHEN revoke_reason='' THEN 'db_restored' ELSE revoke_reason END
                        WHERE revoked_at IS NULL""",
+                    (now_iso,),
+                )
+            if "approval_challenges" in tables:
+                connection.execute(
+                    """UPDATE approval_challenges
+                       SET status='revoked',
+                           invalidated_at=COALESCE(invalidated_at, ?),
+                           invalidation_reason='db_restored'
+                       WHERE status='active'""",
+                    (now_iso,),
+                )
+            if "tool_grants" in tables:
+                connection.execute(
+                    """UPDATE tool_grants
+                       SET status='revoked',
+                           revoked_at=COALESCE(revoked_at, ?),
+                           revoke_reason='db_restored'
+                       WHERE status='active'""",
+                    (now_iso,),
+                )
+            if "remediation_runtime_state" in tables:
+                connection.execute(
+                    """UPDATE remediation_runtime_state
+                       SET recovery_required=1, recovery_reason='db_restored', updated_at=?
+                       WHERE singleton=1""",
+                    (now_iso,),
+                )
+            if "remediation_events" in tables:
+                connection.execute(
+                    """INSERT INTO remediation_events(
+                           event_type, request_id, plan_id, execution_id, actor_id, outcome, reason, details_json, created_at
+                       ) VALUES('restore_recovery_entered','','','','system','enforced','db_restored','{}',?)""",
                     (now_iso,),
                 )
 

@@ -69,6 +69,7 @@ if __name__ == "__main__":
     sys.modules["dashboard"] = sys.modules[__name__]
 
 from blueprints import (
+    approvals_bp,
     auth_bp,
     ip_analysis_bp,
     jobs_bp,
@@ -77,6 +78,10 @@ from blueprints import (
     security_tests_bp,
     ui_bp,
 )
+from remediation_actions import ActionRegistry, RemediationPolicyError
+from remediation_planner import AssetInventory, ProtectedNetworkPolicy, RemediationPlanner, TargetAsset
+from remediation_store import ApprovalError, RemediationStore
+from approval_service import ApprovalService
 
 
 WEB_DIR = MODULE_DIR / "web"
@@ -547,6 +552,37 @@ def create_app(config_path=DEFAULT_CONFIG, *, cfg=None, start_runtime=True):
         database_path = MODULE_DIR / database_path
     store = DashboardStore(database_path)
     operator_auth_service = OperatorAuthService(store, cfg)
+    rem_store = RemediationStore(store)
+    rem_cfg = cfg.get("remediation") if isinstance(cfg.get("remediation"), dict) else {}
+    inv_items = []
+    for item in rem_cfg.get("inventory", []) if isinstance(rem_cfg.get("inventory"), list) else []:
+        inv_items.append(TargetAsset(
+            asset_id=item["asset_id"],
+            agent_id=item["agent_id"],
+            hostname=item["hostname"],
+            ip_address=item["ip_address"],
+            os_family=item.get("os_family", "linux"),
+            inventory_revision=item.get("inventory_revision", "rev-1"),
+            protected=bool(item.get("protected", False)),
+            role_tags=tuple(item.get("role_tags", ())),
+        ))
+    protected_ips = list(rem_cfg.get("protected_ips", []))
+    for section in ("wazuh", "wazuh_indexer"):
+        host_val = (cfg.get(section) or {}).get("host") if isinstance(cfg.get(section), dict) else None
+        if isinstance(host_val, str):
+            try:
+                parsed_host = ipaddress.ip_address(host_val)
+                if parsed_host.version == 4 and str(parsed_host) not in protected_ips:
+                    protected_ips.append(str(parsed_host))
+            except ValueError:
+                pass
+    protected_cidrs = list(rem_cfg.get("protected_cidrs", []))
+    rem_planner = RemediationPlanner(
+        AssetInventory(inv_items),
+        ProtectedNetworkPolicy(protected_ips=protected_ips, protected_cidrs=protected_cidrs),
+        ActionRegistry(),
+    )
+    approval_service = ApprovalService(rem_store, operator_auth_service, rem_planner)
     analysis_service = AnalysisService(cfg, background_rag=start_runtime)
     runtime = DashboardRuntime(
         store, cfg, analysis_service,
@@ -569,6 +605,9 @@ def create_app(config_path=DEFAULT_CONFIG, *, cfg=None, start_runtime=True):
         DASHBOARD_CFG=cfg,
         DASHBOARD_STORE=store,
         OPERATOR_AUTH_SERVICE=operator_auth_service,
+        REMEDIATION_STORE=rem_store,
+        REMEDIATION_PLANNER=rem_planner,
+        APPROVAL_SERVICE=approval_service,
         DASHBOARD_RUNTIME=runtime,
         DASHBOARD_ANALYSIS_SERVICE=analysis_service,
         SECURITY_TEST_RUNNER=security_test_runner,
@@ -675,6 +714,14 @@ def create_app(config_path=DEFAULT_CONFIG, *, cfg=None, start_runtime=True):
     def operator_auth_error(exc):
         return jsonify({"error": str(exc), "code": exc.code}), exc.http_status
 
+    @app.errorhandler(ApprovalError)
+    def approval_error(exc):
+        return jsonify({"error": str(exc), "code": exc.code}), exc.http_status
+
+    @app.errorhandler(RemediationPolicyError)
+    def remediation_policy_error(exc):
+        return jsonify({"error": str(exc), "code": exc.code}), 422
+
     @app.errorhandler(ValueError)
     def value_error(exc):
         return _error(exc, 422)
@@ -689,6 +736,7 @@ def create_app(config_path=DEFAULT_CONFIG, *, cfg=None, start_runtime=True):
 
     app.register_blueprint(ui_bp)
     app.register_blueprint(auth_bp)
+    app.register_blueprint(approvals_bp)
     app.register_blueprint(jobs_bp)
     app.register_blueprint(ip_analysis_bp)
     app.register_blueprint(security_tests_bp)
