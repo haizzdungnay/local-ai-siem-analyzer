@@ -41,7 +41,8 @@ _FIM_RULE_IDS = frozenset({"550", "553", "554"})
 _DPKG_CONTEXT_RULE_IDS = frozenset({"2902", "2904"})
 _PAM_SESSION_RULE_IDS = frozenset({"5501", "5502"})
 _SENSITIVE_FIM_DIR_PREFIXES = (
-    "/etc", "/root", "/bin", "/sbin", "/usr/bin", "/usr/sbin", "/usr/local/bin", "/usr/local/sbin", "/boot",
+    "/etc", "/root", "/bin", "/sbin", "/usr/bin", "/usr/sbin", "/usr/local/bin", "/usr/local/sbin",
+    "/boot", "/lib", "/lib64", "/usr/lib/systemd", "/var/spool/cron",
 )
 FIM_DIR_COLLAPSE_THRESHOLD = 4
 FIM_DIR_COLLAPSE_WINDOW_SECONDS = 60
@@ -51,7 +52,7 @@ _FIM_HASH_CLAUSE_RE = re.compile(
     re.I,
 )
 _FIM_KV_HASH_RE = re.compile(
-    r"\s*\b(?:md5|sha1|sha256)(?:sum)?\s*[:=]\s*['\"]?[0-9a-fA-F]{32,64}['\"]?",
+    r"\s*\b(?:md5|sha1|sha256)(?:sum)?\s*(?:(?:was|is)\s*[:=]|[:=])\s*['\"]?[0-9a-fA-F]{32,64}['\"]?",
     re.I,
 )
 
@@ -60,77 +61,149 @@ def strip_fim_hashes_for_prompt(sample_log: str) -> str:
     """Strip verbose MD5/SHA1/SHA256 hex checksums from FIM prompt samples without altering raw logs."""
     if not isinstance(sample_log, str) or not sample_log:
         return "" if sample_log is None else str(sample_log)
+    had_change = bool(_FIM_HASH_CLAUSE_RE.search(sample_log))
     cleaned = _FIM_HASH_CLAUSE_RE.sub("", sample_log)
     cleaned = _FIM_KV_HASH_RE.sub("", cleaned)
     if cleaned == sample_log:
         return sample_log
     cleaned = re.sub(r"[ \t]{2,}", " ", cleaned).strip()
-    if "[hash_changed=true]" not in cleaned:
-        cleaned = f"{cleaned} [hash_changed=true]".strip()
+    tag = "[hash_changed=true]" if had_change else "[hashes_omitted=true]"
+    if tag not in cleaned:
+        cleaned = f"{cleaned} {tag}".strip()
     return cleaned
 
 
-def _same_agent(left: dict, right: dict) -> bool:
+def _same_agent(left: dict, right: dict, *, allow_unattributed: bool = False) -> bool:
     a1 = str(left.get("agent") or left.get("agent_id") or "").strip()
     a2 = str(right.get("agent") or right.get("agent_id") or "").strip()
-    return not a1 or not a2 or a1 == a2
+    if a1 and a2:
+        return a1 == a2
+    if not a1 and not a2:
+        return allow_unattributed
+    return False
 
 
-def _is_explanatory_context_group(group: dict, all_groups: list[dict]) -> bool:
+def _is_explanatory_context_group(
+    group: dict,
+    anchor_groups: list[dict],
+    *,
+    allow_unattributed: bool = False,
+) -> bool:
     """Identify dpkg (2902/2904) beside FIM or PAM session (5501/5502) beside sudo 5402."""
     if not isinstance(group, dict):
         return False
     rule_id = str(group.get("rule_id") or "")
     if rule_id in _DPKG_CONTEXT_RULE_IDS:
         return any(
-            str(other.get("rule_id") or "") in _FIM_RULE_IDS and _same_agent(group, other)
-            for other in all_groups
+            str(other.get("rule_id") or "") in _FIM_RULE_IDS
+            and _same_agent(group, other, allow_unattributed=allow_unattributed)
+            for other in anchor_groups
             if isinstance(other, dict) and other is not group
         )
     if rule_id in _PAM_SESSION_RULE_IDS:
         return any(
-            str(other.get("rule_id") or "") == "5402" and _same_agent(group, other)
-            for other in all_groups
+            str(other.get("rule_id") or "") == "5402"
+            and _same_agent(group, other, allow_unattributed=allow_unattributed)
+            for other in anchor_groups
             if isinstance(other, dict) and other is not group
         )
     return False
 
 
-def _select_prompt_groups(groups: list[dict], max_groups: int) -> list[dict]:
-    """Select bounded prompt groups while retaining dropped dpkg/PAM explanatory context beside #1 group."""
-    if max_groups <= 0 or max_groups >= len(groups):
-        return list(groups[:max_groups])
+def _select_prompt_groups(
+    groups: list[dict],
+    max_groups: int,
+    *,
+    protected_group_keys: set[str] | frozenset[str] = frozenset(),
+) -> list[dict]:
+    """Select bounded prompt groups while retaining dropped dpkg/PAM explanatory context beside kept anchors."""
+    if max_groups <= 0:
+        return []
+    if max_groups >= len(groups):
+        return list(groups)
     if max_groups == 1:
         return [groups[0]]
 
-    top = list(groups[:max_groups])
-    dropped_explanatory = [
-        g for g in groups[max_groups:] if _is_explanatory_context_group(g, groups)
-    ]
-    if not dropped_explanatory:
-        return top
-
-    non_exp_tail = [g for g in top[1:] if not _is_explanatory_context_group(g, groups)]
-    slots = min(
-        len(dropped_explanatory),
-        max(2, max_groups // 2),
-        max_groups - 1,
-        len(non_exp_tail),
+    allow_unattributed = not any(
+        str(g.get("agent") or g.get("agent_id") or "").strip() for g in groups
     )
-    if slots <= 0:
+    top = list(groups[:max_groups])
+    protected = set(protected_group_keys or ())
+    pinned_non_exp: list[dict] = []
+    top_exp: list[dict] = []
+    displaceable_tail: list[dict] = []
+    for g in top[1:]:
+        if _is_explanatory_context_group(g, top, allow_unattributed=allow_unattributed):
+            top_exp.append(g)
+        elif (g.get("group_key", "") in protected) or ((g.get("max_level") or 0) >= 10):
+            pinned_non_exp.append(g)
+        else:
+            displaceable_tail.append(g)
+
+    max_slots = min(max_groups // 2, max_groups - 1, len(displaceable_tail))
+    if max_slots <= 0:
         return top
 
-    reserved = dropped_explanatory[:slots]
-    kept_exp_tail = [g for g in top[1:] if _is_explanatory_context_group(g, groups)]
-    kept_non_exp_tail = non_exp_tail[: len(non_exp_tail) - slots]
-    return [top[0], *reserved, *kept_exp_tail, *kept_non_exp_tail]
+    reserved: list[dict] = []
+    for candidate in groups[max_groups:]:
+        if len(reserved) >= max_slots:
+            break
+        next_slots = len(reserved) + 1
+        kept_disp = displaceable_tail[: len(displaceable_tail) - next_slots]
+        anchors = [top[0], *pinned_non_exp, *kept_disp]
+        if not _is_explanatory_context_group(candidate, anchors, allow_unattributed=allow_unattributed):
+            continue
+        if not all(
+            _is_explanatory_context_group(r, anchors, allow_unattributed=allow_unattributed)
+            for r in reserved
+        ):
+            continue
+        if not all(
+            _is_explanatory_context_group(e, anchors, allow_unattributed=allow_unattributed)
+            for e in top_exp
+        ):
+            continue
+        reserved.append(candidate)
+
+    if not reserved:
+        return top
+
+    kept_disp = displaceable_tail[: len(displaceable_tail) - len(reserved)]
+    return [top[0], *pinned_non_exp, *reserved, *top_exp, *kept_disp]
+
+
+def _normalize_fim_path(path: str) -> str | None:
+    if not isinstance(path, str):
+        return None
+    raw = path.strip()
+    if not raw.startswith("/"):
+        return None
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw):
+        return None
+    collapsed = re.sub(r"/+", "/", raw)
+    if ".." in collapsed.split("/"):
+        return None
+    norm = re.sub(r"/+", "/", posixpath.normpath(collapsed))
+    return norm if norm.startswith("/") else None
 
 
 def _is_sensitive_fim_dir(parent_dir: str) -> bool:
+    norm = re.sub(r"/+", "/", posixpath.normpath(parent_dir))
+    if ".ssh" in norm.split("/"):
+        return True
     return any(
-        parent_dir == prefix or parent_dir.startswith(prefix + "/")
+        norm == prefix or norm.startswith(prefix + "/")
         for prefix in _SENSITIVE_FIM_DIR_PREFIXES
     )
+
+
+def _group_has_syscheck_diff(group: dict) -> bool:
+    if group.get("syscheck_diff"):
+        return True
+    for sample in group.get("playbook_samples") or ():
+        if isinstance(sample, dict) and sample.get("syscheck_diff"):
+            return True
+    return False
 
 
 def _collapse_fim_dir_bursts(
@@ -142,17 +215,19 @@ def _collapse_fim_dir_bursts(
     buckets: dict[tuple[str, str, str], list[int]] = {}
     for idx, group in enumerate(groups):
         gkey = str(group.get("group_key") or "")
-        if gkey in protected_group_keys or group.get("syscheck_diff"):
+        if gkey in protected_group_keys or _group_has_syscheck_diff(group):
             continue
         if str(group.get("rule_id") or "") not in _FIM_RULE_IDS:
             continue
-        path = str(group.get("syscheck_path") or "").strip()
-        if not path.startswith("/"):
+        norm_path = _normalize_fim_path(group.get("syscheck_path") or "")
+        if not norm_path:
             continue
-        parent_dir = posixpath.dirname(path)
+        parent_dir = posixpath.dirname(norm_path)
         if not parent_dir or parent_dir == "/" or _is_sensitive_fim_dir(parent_dir):
             continue
-        agent_key = str(group.get("agent") or group.get("agent_id") or "")
+        agent_key = str(group.get("agent") or group.get("agent_id") or "").strip()
+        if not agent_key:
+            continue
         buckets.setdefault((agent_key, str(group["rule_id"]), parent_dir), []).append(idx)
 
     collapsed_by_first_idx: dict[int, dict] = {}
@@ -162,19 +237,30 @@ def _collapse_fim_dir_bursts(
             continue
         bucket = [groups[i] for i in indices]
         times = []
+        missing_ts = False
         for item in bucket:
+            item_times = []
             for key in ("first_seen", "last_seen"):
                 dt_val = window_facts._dt(item.get(key))
                 if dt_val is not None:
-                    times.append(dt_val)
-        if times and (max(times) - min(times)).total_seconds() > FIM_DIR_COLLAPSE_WINDOW_SECONDS:
+                    item_times.append(dt_val)
+            if not item_times:
+                missing_ts = True
+                break
+            times.extend(item_times)
+        if missing_ts or not times or (max(times) - min(times)).total_seconds() > FIM_DIR_COLLAPSE_WINDOW_SECONDS:
             continue
 
         sample_paths = ", ".join(str(item.get("syscheck_path") or "") for item in bucket[:3])
         if len(bucket) > 3:
             sample_paths = f"{sample_paths}, +{len(bucket) - 3} more"
-        has_hashes = any(_FIM_HASH_CLAUSE_RE.search(str(item.get("sample_log") or "")) or _FIM_KV_HASH_RE.search(str(item.get("sample_log") or "")) for item in bucket)
-        hash_note = "; hash_changed=true" if has_hashes else ""
+        has_hash_change = any(
+            _FIM_HASH_CLAUSE_RE.search(str(item.get("sample_log") or "")) for item in bucket
+        )
+        has_single_hash = not has_hash_change and any(
+            _FIM_KV_HASH_RE.search(str(item.get("sample_log") or "")) for item in bucket
+        )
+        hash_note = "; hash_changed=true" if has_hash_change else ("; hashes_omitted=true" if has_single_hash else "")
         first_seen_vals = [str(item.get("first_seen") or "") for item in bucket if item.get("first_seen")]
         last_seen_vals = [str(item.get("last_seen") or "") for item in bucket if item.get("last_seen")]
         collapsed = {
@@ -217,7 +303,7 @@ def _prepare_prompt_groups(
         if collapse_fim_dirs
         else list(groups)
     )
-    return _select_prompt_groups(entries, max_groups)
+    return _select_prompt_groups(entries, max_groups, protected_group_keys=protected_group_keys)
 
 
 def _safe_rag_text(value, limit: int) -> str:
@@ -498,6 +584,7 @@ def format_window_for_llm(
     compact_group_keys=None,
     collapse_fim_dirs: bool = False,
     protected_group_keys=None,
+    rendered_out: list | None = None,
 ) -> tuple[str, dict]:
     """Build a bounded, auditable prompt and return explicit coverage metadata.
 
@@ -514,6 +601,8 @@ def format_window_for_llm(
     description_overrides = description_overrides or {}
     compact_group_keys = set(compact_group_keys or ())
     protected_keys = set(protected_group_keys or ()) | compact_group_keys
+    if rendered_out is not None:
+        rendered_out.clear()
     selected_entries = _prepare_prompt_groups(
         groups,
         max_groups=max_groups,
@@ -554,12 +643,16 @@ def format_window_for_llm(
         else:
             sample = "[not loaded in aggregate mode]"
         mitre_keys = group.get("_source_group_keys") or (gkey,)
-        merged_mitre = sorted({
-            label
+        raw_mitre = {
+            label.strip()
             for key in mitre_keys
             for label in str(mitre_labels.get(key, "") or "").split(",")
-            if label
-        })
+            if label.strip()
+        }
+        merged_mitre = sorted(
+            label for label in raw_mitre
+            if not (label.endswith("?") and label[:-1] in raw_mitre)
+        )
         mitre_str = ",".join(merged_mitre) or "none"
         block = (
             f"\nGroup {rendered_entries + 1}: rule={group['rule_id']}; level={group['max_level']}; "
@@ -575,6 +668,8 @@ def format_window_for_llm(
         rendered_entries += 1
         included += int(group.get("_collapsed_group_count", 1))
         represented += group["count"]
+        if rendered_out is not None:
+            rendered_out.append(group)
     prompt_truncated = included < len(groups)
     source_truncated = (
         bool(aggregate.get("source_truncated"))
@@ -1177,36 +1272,36 @@ class AnalysisService:
             "protected_group_keys": protected_keys,
         }
         max_prompt_groups = dashboard_cfg.get("max_groups_in_prompt", 20)
+        active_rendered_entries: list[dict] = []
         prompt, coverage = format_window_for_llm(
             aggregate,
             max_groups=max_prompt_groups,
             facts_block=facts_block,
+            rendered_out=active_rendered_entries,
             **fmt_kwargs,
         )
         initial_groups = coverage["included_groups"]
-        effective_entries_count = len(_prepare_prompt_groups(
-            aggregate["groups"],
-            max_groups=max_prompt_groups,
-            collapse_fim_dirs=collapse_fim_dirs,
-            protected_group_keys=protected_keys | compact_keys,
-        ))
-        selected_group_count = max_prompt_groups
+        current_entry_limit = len(active_rendered_entries)
         rag_rows = []
         rag_started = perf_counter()
         rag_context, rag_provenance = self._window_rag_context(aggregate, rendered_rows=rag_rows)
         rag_elapsed = perf_counter() - rag_started
+        initial_rag_references = list(rag_provenance.get("references", []))
+        initial_rag_status = rag_provenance.get("status")
+        initial_rag_context_truncated = rag_provenance.get("context_truncated")
+        initial_rag_match_count = rag_provenance.get("match_count", len(rag_rows))
+        initial_rag_context_chars = rag_provenance.get("context_chars", len(rag_context))
+        initial_query_match_counts = {
+            id(q): q["match_count"] for q in rag_provenance.get("queries", [])
+        }
+        current_kept_rag = len(rag_rows)
+        current_rag_context = rag_context
         def lookup(rule_id):
             return playbook_for_config(self.cfg, rule_id)
 
         playbook_block = outcome_legend = ""
 
-        def _selected_original_groups(group_limit: int) -> list[dict]:
-            entries = _prepare_prompt_groups(
-                aggregate["groups"],
-                max_groups=group_limit,
-                collapse_fim_dirs=collapse_fim_dirs,
-                protected_group_keys=protected_keys | compact_keys,
-            )
+        def _original_groups_from_entries(entries: list[dict]) -> list[dict]:
             key_set = set()
             for entry in entries:
                 for key in entry.get("_source_group_keys") or (entry.get("group_key", ""),):
@@ -1214,9 +1309,9 @@ class AnalysisService:
                         key_set.add(key)
             return [g for g in aggregate["groups"] if g.get("group_key", "") in key_set]
 
-        def render_window(base_prompt, group_limit, rag_text, rag_audit):
+        def render_window(base_prompt, rendered_entries, rag_text, rag_audit):
             nonlocal playbook_block, outcome_legend
-            groups = _selected_original_groups(group_limit)
+            groups = _original_groups_from_entries(rendered_entries)
             group_keys = {group.get("group_key", "") for group in groups}
             selected = [item for item in findings if item.get("group_key", "") in group_keys]
             prompt_aggregate = {**aggregate, "groups": groups}
@@ -1225,58 +1320,112 @@ class AnalysisService:
             with_rag = self._append_window_rag_context(base_prompt, rag_text, rag_audit)
             return "\n\n".join(filter(None, (with_rag, playbook_block, outcome_legend)))
 
-        prompt = render_window(prompt, selected_group_count, rag_context, rag_provenance)
+        prompt = render_window(prompt, active_rendered_entries, rag_context, rag_provenance)
         dropped_chunks = 0
         # Ghi lý do khi fit_prompt giảm prompt để dành chỗ output (vào provenance.context_budget.output_fit).
         output_fit: dict = {"stages": []}
 
+        def _record_stages(*names: str):
+            for name in names:
+                if name not in output_fit["stages"]:
+                    output_fit["stages"].append(name)
+
+        def commit_rag(kept: int, context: str):
+            nonlocal dropped_chunks, current_kept_rag, current_rag_context
+            for q in rag_provenance.get("queries", []):
+                q["match_count"] = initial_query_match_counts[id(q)]
+            for _, query in rag_rows[kept:]:
+                query["match_count"] = max(0, query["match_count"] - 1)
+            rag_provenance["references"] = list(initial_rag_references[:kept])
+            current_kept_rag = kept
+            current_rag_context = context
+            if kept < len(rag_rows):
+                dropped_chunks = len(rag_rows) - kept
+                rag_provenance.update(
+                    status="partial",
+                    context_truncated=True,
+                    match_count=kept,
+                    context_chars=len(context),
+                )
+            else:
+                dropped_chunks = 0
+                rag_provenance.update(
+                    status=initial_rag_status,
+                    match_count=initial_rag_match_count,
+                    context_chars=initial_rag_context_chars,
+                )
+                if initial_rag_context_truncated is None:
+                    rag_provenance.pop("context_truncated", None)
+                else:
+                    rag_provenance["context_truncated"] = initial_rag_context_truncated
+
         def fit_prompt(fits):
-            nonlocal coverage, dropped_chunks, playbook_block, outcome_legend, selected_group_count
+            nonlocal coverage, playbook_block, outcome_legend, active_rendered_entries, current_entry_limit
             original_sections = playbook_block, outcome_legend
             # Keep the highest-priority group, preserve explanatory dpkg/PAM pairs, then drop complete RAG chunks.
-            for group_count in range(effective_entries_count - 1, 0, -1):
+            for group_count in range(current_entry_limit - 1, 0, -1):
+                candidate_rendered: list[dict] = []
                 base, candidate_coverage = format_window_for_llm(
-                    aggregate, max_groups=group_count, facts_block=facts_block, **fmt_kwargs)
-                candidate = render_window(base, group_count, rag_context, rag_provenance)
+                    aggregate,
+                    max_groups=group_count,
+                    facts_block=facts_block,
+                    rendered_out=candidate_rendered,
+                    **fmt_kwargs,
+                )
+                candidate = render_window(base, candidate_rendered, current_rag_context, rag_provenance)
                 if fits(candidate):
                     coverage = candidate_coverage
-                    selected_group_count = group_count
-                    output_fit["stages"] = ["groups"]
+                    active_rendered_entries = list(candidate_rendered)
+                    current_entry_limit = len(candidate_rendered)
+                    _record_stages("groups")
                     return candidate
-            single_limit = min(1, effective_entries_count)
+            single_limit = min(1, current_entry_limit)
+            single_rendered: list[dict] = []
             base, candidate_coverage = format_window_for_llm(
-                aggregate, max_groups=single_limit, facts_block=facts_block, **fmt_kwargs)
-
-            def commit_rag(kept, context):
-                nonlocal coverage, dropped_chunks, selected_group_count
-                coverage = candidate_coverage
-                selected_group_count = single_limit
-                if kept < len(rag_rows):
-                    dropped_chunks = len(rag_rows) - kept
-                    for _, query in rag_rows[kept:]:
-                        query["match_count"] -= 1
-                    del rag_provenance["references"][kept:]
-                    rag_provenance.update(status="partial", context_truncated=True, match_count=kept,
-                                          context_chars=len(context))
-
-            for kept in range(len(rag_rows) - 1, -1, -1):
+                aggregate,
+                max_groups=single_limit,
+                facts_block=facts_block,
+                rendered_out=single_rendered,
+                **fmt_kwargs,
+            )
+            for kept in range(current_kept_rag - 1, -1, -1):
                 context = "\n".join(row for row, _ in rag_rows[:kept])
-                candidate = render_window(base, single_limit, context,
-                                          {**rag_provenance, "status": "partial"})
+                candidate = render_window(
+                    base,
+                    single_rendered,
+                    context,
+                    {**rag_provenance, "status": "partial"},
+                )
                 if fits(candidate):
+                    coverage = candidate_coverage
+                    active_rendered_entries = list(single_rendered)
+                    current_entry_limit = len(single_rendered)
                     commit_rag(kept, context)
-                    output_fit["stages"] = ["groups", "rag"]
+                    _record_stages("groups", "rag")
                     return candidate
             # Sau cùng mới giảm facts: giữ fact ★ và fact thuộc SEQ, bỏ fact thứ hạng thấp trước (RAG đã bỏ hết).
             if facts_block and facts_bundle:
                 for block, dropped in window_facts.shrink_block_variants(facts_bundle, language):
+                    fact_rendered: list[dict] = []
                     base, candidate_coverage = format_window_for_llm(
-                        aggregate, max_groups=single_limit, facts_block=block, **fmt_kwargs)
-                    candidate = render_window(base, single_limit, "",
-                                              {**rag_provenance, "status": "partial"})
+                        aggregate,
+                        max_groups=single_limit,
+                        facts_block=block,
+                        rendered_out=fact_rendered,
+                        **fmt_kwargs,
+                    )
+                    candidate = render_window(
+                        base,
+                        fact_rendered,
+                        "",
+                        {**rag_provenance, "status": "partial"},
+                    )
                     if fits(candidate):
+                        coverage = candidate_coverage
+                        active_rendered_entries = list(fact_rendered)
+                        current_entry_limit = len(fact_rendered)
                         commit_rag(0, "")
-                        output_fit["stages"] = ["groups", "rag", "facts"]
+                        _record_stages("groups", "rag", "facts")
                         output_fit["dropped_facts"] = dropped
                         return candidate
             playbook_block, outcome_legend = original_sections
@@ -1307,16 +1456,24 @@ class AnalysisService:
         budget_status = budget.get("status")
         submitted = budget_status != "blocked"
         if budget:
+            dropped_groups = max(0, initial_groups - coverage["included_groups"])
             budget["configured_num_ctx"] = (llm_parameters or {}).get("num_ctx")
             budget["submitted_groups"] = coverage["included_groups"] if submitted else 0
-            budget["dropped_groups_for_budget"] = initial_groups - coverage["included_groups"]
+            budget["dropped_groups_for_budget"] = dropped_groups
             budget["dropped_rag_chunks_for_budget"] = dropped_chunks
             if budget.get("output_fit") in ("fitted", "unreachable"):
                 budget["output_fit_detail"] = {
                     "target_output_count": budget.get("min_output_target"),
-                    "dropped_groups": initial_groups - coverage["included_groups"],
+                    "dropped_groups": dropped_groups,
                     "dropped_rag_chunks": dropped_chunks, **output_fit,
-                    "reason": "reserve_output_tokens"}
+                    "reason": (
+                        budget.get("output_fit_reason")
+                        or (
+                            "context_length_retry"
+                            if budget.get("context_length_retry") == "retried"
+                            else "reserve_output_tokens"
+                        )
+                    )}
         rag_provenance["submitted_chunks"] = rag_provenance["match_count"] if submitted else 0
         if not submitted and rag_provenance["match_count"]:
             rag_provenance.update(retrieval_status=rag_provenance["status"], status="not_submitted")
@@ -1329,7 +1486,7 @@ class AnalysisService:
                       if stage in query.get("timings_ms", {})]
             timings[f"rag_{stage}"] = round(sum(values), 3) if values else None
         provenance["timings_ms"] = timings
-        included_groups = _selected_original_groups(selected_group_count)
+        included_groups = _original_groups_from_entries(active_rendered_entries)
         # mitre_grounding tính trên nhãn LLM gốc (để so sánh); nhãn cuối cùng do mapper quyết định.
         provenance["mitre_grounding"] = mitre_grounding(
             result.get("mitre"), [mid for group in included_groups for mid in normalize_mitre_ids(group.get("mitre"))],

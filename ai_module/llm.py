@@ -1290,7 +1290,10 @@ def analyze_window(window_text: str, model: str = "qwen2.5:3b",
                 context_budget = _window_context_budget(prompt, user_msg, options, schema)
                 output_fit = "fitted"
                 break
+    preflight_output_fit = output_fit
     context_budget.update(min_output_target=target_output, output_fit=output_fit)
+    if output_fit in ("fitted", "unreachable"):
+        context_budget["output_fit_reason"] = "reserve_output_tokens"
     context_budget.update(requested_num_ctx=requested_ctx, model_context_limit=model_context,
                           server_truncation_guard=guarded)
     request_data = _untrusted_message("WINDOW_DATA", window_text)
@@ -1321,22 +1324,35 @@ def analyze_window(window_text: str, model: str = "qwen2.5:3b",
         if _response_field(response, "done_reason") == "context_length" and fit_prompt is not None:
             orig_est = context_budget["estimated_prompt_count"]
             orig_len = len(window_text)
-            retry_est_cap = max(256, int(orig_est * 0.75))
-            fitted = fit_prompt(
-                lambda text: (
-                    len(text) < orig_len
-                    and _window_context_budget(prompt, user_message(text), base_options, schema)["estimated_prompt_count"] <= retry_est_cap
-                    and _window_context_budget(prompt, user_message(text), base_options, schema)["num_predict"] >= minimum_output
+            overhead_est = _window_context_budget(prompt, user_message(""), base_options, schema)["estimated_prompt_count"]
+            variable_est = max(0, orig_est - overhead_est)
+            retry_est_cap = overhead_est + int(variable_est * 0.75)
+
+            def _retry_fits(text):
+                if len(text) >= orig_len:
+                    return False
+                cand = _window_context_budget(prompt, user_message(text), base_options, schema)
+                return (
+                    cand["estimated_prompt_count"] < orig_est
+                    and cand["estimated_prompt_count"] <= retry_est_cap
+                    and cand["num_predict"] >= minimum_output
                 )
-            )
+
+            fitted = fit_prompt(_retry_fits)
             if fitted is not None and fitted != window_text:
                 window_text = fitted
                 user_msg = user_message(window_text)
                 request_data = _untrusted_message("WINDOW_DATA", window_text)
                 context_budget = _window_context_budget(prompt, user_msg, base_options, schema)
+                retry_reason = (
+                    "reserve_output_tokens+context_length_retry"
+                    if preflight_output_fit == "fitted"
+                    else "context_length_retry"
+                )
                 context_budget.update(
                     min_output_target=target_output,
                     output_fit="fitted",
+                    output_fit_reason=retry_reason,
                     requested_num_ctx=requested_ctx,
                     model_context_limit=model_context,
                     server_truncation_guard=guarded,

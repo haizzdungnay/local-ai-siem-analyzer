@@ -11,9 +11,10 @@ def analyze_cloud_window(system_prompt: str, sanitized_context: str, *, model: s
                          parse_output=None):
     """Use an explicit transport yielding OpenAI-compatible event dictionaries.
 
-    Shares ``utf8_digit_hex_v2`` intentionally as a fail-safe upper bound on hex/digit-heavy SIEM
-    prompts; BPE cloud tokenizers usually observe fewer tokens (flagged via
-    ``prompt_count_below_estimate``) without risking context truncation.
+    Shares ``utf8_digit_hex_v2`` for pre-flight sizing: conservative on hex/digit-heavy SIEM logs
+    and plain English prose (flagged via ``prompt_count_below_estimate``), while relying on
+    ``check_usage()`` over observed ``usage`` / ``finish_reason`` to fail closed when dense JSON,
+    Base64/JWT tokens, or multi-diacritic Vietnamese tokenize higher under BPE.
     """
     if enabled is not True:
         raise ValueError("cloud context is disabled")
