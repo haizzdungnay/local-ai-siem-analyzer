@@ -7,6 +7,7 @@ import ipaddress
 import json
 import re
 import subprocess
+import time
 from typing import Any, Callable
 
 import requests
@@ -396,7 +397,13 @@ class SshEndpointProbe:
         if action == "observe":
             return self._run_remote_observe(target_host, resource_handle)
         if action == "verify":
-            obs = self._run_remote_observe(target_host, resource_handle)
+            attempts = 4 if self._runner is subprocess.run else 1
+            obs = {}
+            for attempt in range(attempts):
+                obs = self._run_remote_observe(target_host, resource_handle)
+                if obs.get("state") == "applied" or attempt + 1 >= attempts:
+                    break
+                time.sleep(1.0)
             admin_reachable = bool(obs.get("admin_reachable"))
             rule_present = obs.get("state") == "applied"
             owner_execution_id = str(obs.get("owner_execution_id") or "")
@@ -734,8 +741,7 @@ class WazuhBlockIpAdapter:
             )
 
         payload = {
-            "command": self.packaged_script_name,
-            "custom": True,
+            "command": f"!{self.packaged_script_name}",
             "arguments": [],
             "alert": {
                 "data": {
@@ -957,8 +963,7 @@ class WazuhBlockIpAdapter:
                 token=token,
                 params={"agents_list": target_agent_id},
                 json_body={
-                    "command": self.packaged_script_name,
-                    "custom": True,
+                    "command": f"!{self.packaged_script_name}",
                     "arguments": [],
                     "alert": {
                         "data": {
@@ -1012,13 +1017,20 @@ class WazuhBlockIpAdapter:
                 },
             )
 
-        post_obs = self.endpoint_probe(
-            action="observe",
-            execution_id=execution_id,
-            resource_handle=resource_handle,
-            target_agent_id=target_agent_id,
-            source_ip=source_ip,
-        )
+        attempts = 4 if (isinstance(self.endpoint_probe, SshEndpointProbe) and self.endpoint_probe._runner is subprocess.run) else 1
+        post_obs = None
+        for attempt in range(attempts):
+            post_obs = self.endpoint_probe(
+                action="observe",
+                execution_id=execution_id,
+                resource_handle=resource_handle,
+                target_agent_id=target_agent_id,
+                source_ip=source_ip,
+            )
+            if isinstance(post_obs, dict) and post_obs.get("state") == "absent":
+                break
+            if attempt + 1 < attempts:
+                time.sleep(1.0)
         if not isinstance(post_obs, dict) or post_obs.get("state") != "absent":
             return CleanupResult(
                 ok=False,

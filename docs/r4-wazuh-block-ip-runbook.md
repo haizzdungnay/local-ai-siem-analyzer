@@ -11,7 +11,7 @@
 - **Containment tạm thời (`effect_verified=true`, `containment_only=true`):** rule firewall trên victim Linux đã được kiểm chứng đang DROP lưu lượng từ `source_ip` trong thời gian TTL và đường quản trị (`admin_reachable=true`) vẫn thông.
 - **Chưa chứng minh xử lý sạch xâm nhập (`eradication_not_proven=true`):** chặn tạm một IP nguồn **không** đồng nghĩa attacker chưa để lại persistence, tài khoản mới, SUID/cron hay khóa SSH trên victim. Operator vẫn phải kiểm tra điều tra sau sự cố.
 - **HTTP 200 từ Wazuh Manager API (`PUT /active-response`):** chỉ là `dispatch.outcome = "accepted"`, **không bao giờ** được báo cáo là `effect_verified` hay `cleanup` thành công.
-- **Giao thức Active Response nội bộ (`custom: true`):** cả lệnh thêm rule (`dispatch`) và lệnh gỡ rule (`cleanup`) đều gửi `command = "wazuh-active-response-block-ip-temp"` và phân biệt hành động bằng `alert.data.operation` (`"add"` hoặc `"delete"`). Script đọc đúng 1 dòng JSON qua `sys.stdin.readline()` để tương thích `wazuh-execd` 4.2+ (không chờ EOF) và dùng `fcntl.flock` trên `wazuh-ai-rem-state.json.lock` khi cập nhật state TTL.
+- **Giao thức Active Response nội bộ (`4.9.x` đã kiểm chứng live):** cả lệnh thêm rule (`dispatch`) và lệnh gỡ rule (`cleanup`) đều gửi `command = "!wazuh-active-response-block-ip-temp"` (tiền tố `!` cho custom script theo `ARMessageBuilder.validate_command`, không gửi trường `custom` vì `ActiveResponseBody` trên Wazuh 4.9 từ chối HTTP 400) và phân biệt hành động bằng `alert.data.operation` (`"add"` hoặc `"delete"`). Script đọc đúng 1 dòng JSON qua `sys.stdin.readline()` để tương thích `wazuh-execd` 4.2+ (không chờ EOF) và dùng `fcntl.flock` trên `wazuh-ai-rem-state.json.lock` khi cập nhật state TTL.
 
 ---
 

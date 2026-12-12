@@ -2,6 +2,18 @@
 
 Ngày cập nhật 2026-12-12
 
+## Nghiệm thu live Bước 2 (`#22`, `#26`, `2026-12-12`) & Vá tương thích Wazuh 4.9.0
+
+- **2 phát hiện live Wazuh `4.9.0` đã sửa & verify:**
+  - `ai_module/remediation_actions/wazuh_adapter.py`: dùng `command = "!wazuh-active-response-block-ip-temp"`, bỏ `"custom": True` (Wazuh 4.9 `ActiveResponseBody` từ chối HTTP 400), thêm retry `4×1s` chỉ cho `subprocess.run` thật để chờ `wazuh-execd`.
+  - `scripts/wazuh_active_response/wazuh-active-response-block-ip-temp.sh`: đọc trước 1 dòng `IFS= read -r stdin_line || true` qua `WAZUH_AR_STDIN_LINE` trước heredoc `<<'PY'` (fix lỗi EOF `empty_stdin_payload` khi `wazuh-execd` gọi thật; `script_sha256` mới `9efe0c8cdbf66f71dfe35ec6e2d9d06ec6081533a7f44d475eb0d836bbb13559`), thêm test ở `tests/test_wazuh_block_ip_adapter.py` và cập nhật assertion ở `tests/test_r6_safety_matrix.py`, `docs/r4-wazuh-block-ip-runbook.md`, `docs/release-runbook-mvp.md`.
+- **Kết quả Bước 2 live (`docs/live-acceptance-20261212.md`, 100% sanitized):** PASS trọn bộ trên `agent_id="001"` (`victim-ubuntu`) + Kali `traffic_probe`:
+  - `allow/block`: 5 lần thử SSH thất bại thật → Indexer `:9200` snapshot → 2-step + Step-Up → `PUT /active-response` → `verify()` (`rule_present=true`, `owner_match=true`, `blocked_traffic=true`, `admin_reachable=true`, `containment_only=true`, `simulated=false`).
+  - `idempotent`: callback lặp giữ `1` rule và giữ nguyên `expires_at_epoch`.
+  - `durable TTL`: dưới Kill Switch, timer 30s tự gỡ rule sau TTL (`absent`), Kali kết nối lại `CONNECTED`, rule canary quản trị giữ nguyên 100%.
+  - `R6.1 guards`: `reject` (`rejected`), `expiry` (`HTTP 409`), `protected_ips` (`protected_source_ip`), sai agent `002` (`agent_not_in_live_allowlist`), và `timeout → uncertain (dispatch_uncertain:ReadTimeout) → reconcile (200 succeeded) → cleanup (200 completed)`. `iptables -S INPUT` trên victim sạch về `-P INPUT ACCEPT`.
+- **Bước tiếp theo:** chạy `freeze_manifest.py --purpose freeze-before-heldout` trên cây sạch sau commit này, rồi thực thi **Bước 3 (Held-out `#27` & Runbook `#28`)**.
+
 ## Nghiệm thu live Bước 1 (`#46`, `#23`, `#16`, `#24`) & Preflight Bước 2 (`2026-12-12`)
 
 - **Tài liệu nghiệm thu:** thêm `docs/live-acceptance-20261212.md` (100% sanitized, dùng RFC 5737 & placeholder, không lộ IP lab/secret).

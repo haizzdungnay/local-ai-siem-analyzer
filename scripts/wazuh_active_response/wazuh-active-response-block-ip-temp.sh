@@ -15,12 +15,16 @@ log_msg() {
 }
 
 validate_inputs_py() {
-  "$PYTHON_BIN" - "$@" <<'PY'
+  local stdin_line=""
+  if [[ "${1:-}" == "parse_stdin" ]]; then
+    IFS= read -r stdin_line || true
+  fi
+  WAZUH_AR_STDIN_LINE="$stdin_line" "$PYTHON_BIN" - "$@" <<'PY'
 import ipaddress, json, os, re, sys, time
 
 mode = sys.argv[1]
 if mode == "parse_stdin":
-    raw = sys.stdin.readline()
+    raw = os.environ.get("WAZUH_AR_STDIN_LINE") or sys.stdin.readline()
     if not raw.strip():
         raise SystemExit("empty_stdin_payload")
     payload = json.loads(raw)

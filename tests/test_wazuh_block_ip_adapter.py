@@ -106,11 +106,12 @@ class FakeWazuhManagerServer:
                 return _FakeResponse(self.http_error_on_ar, {"error": 1, "message": "rejected"})
             aid = (kwargs.get("params") or {}).get("agents_list")
             body = kwargs.get("json") or {}
+            assert "custom" not in body, "Wazuh 4.9 PUT /active-response rejects unsupported 'custom' field"
             cmd = str(body.get("command") or "")
-            assert not cmd.startswith("!"), "Wazuh custom AR command must not use '!' prefix"
+            assert cmd == "!wazuh-active-response-block-ip-temp", "Wazuh 4.9 custom AR script requires '!' command prefix"
             data = ((body.get("alert") or {}).get("data")) or {}
             op = str(data.get("operation") or "").strip().lower()
-            if cmd == "wazuh-active-response-block-ip-temp" and op == "add":
+            if op == "add":
                 self.firewall.apply_rule(
                     execution_id=str(data["execution_id"]),
                     rule_handle=str(data["rule_handle"]),
@@ -123,7 +124,7 @@ class FakeWazuhManagerServer:
                 if self.timeout_after_ar_apply:
                     raise requests.ReadTimeout("mock timeout after manager forwarded AR")
                 return _FakeResponse(200, {"data": {"affected_items": [aid], "total_affected_items": 1}, "error": 0})
-            if cmd == "wazuh-active-response-block-ip-temp" and op == "delete":
+            if op == "delete":
                 if self.fail_delete_ar:
                     return _FakeResponse(500, {"error": 1, "message": "delete_failed"})
                 if self.zero_affected_on_delete:
@@ -847,3 +848,65 @@ def test_wazuh_dispatch_m1_connection_error_classification_and_ssh_probe(tmp_pat
     ver_nt = probe_no_traffic(action="verify", execution_id="ex-p", resource_handle="wazuh-ai-rem:ex-p:abc", target_agent_id="001", source_ip="203.0.113.50")
     assert ver_nt["blocked_traffic"] is False
     assert ver_nt["traffic_probe_reason"] == "traffic_probe_unconfigured"
+
+
+def test_ar_script_preserves_stdin_line_across_heredoc_and_executes_on_posix(tmp_path):
+    script_text = SCRIPT_PATH.read_text(encoding="utf-8")
+    assert "\r\n" not in SCRIPT_PATH.read_bytes().decode("utf-8")
+    assert "IFS= read -r stdin_line" in script_text
+    assert "WAZUH_AR_STDIN_LINE" in script_text
+
+    if os.name != "posix" or shutil.which("bash") is None:
+        return
+
+    iptables_log = tmp_path / "iptables_rules.txt"
+    iptables_stub = tmp_path / "iptables_stub.py"
+    iptables_stub.write_text(
+        "\n".join([
+            "#!/usr/bin/env python3",
+            "import pathlib, sys",
+            f"log = pathlib.Path({str(iptables_log)!r})",
+            "rules = log.read_text().splitlines() if log.exists() else []",
+            "args = sys.argv[1:]",
+            "if args == ['-S', 'INPUT']:",
+            "    print('-P INPUT ACCEPT')",
+            "    for r in rules:",
+            "        print(r)",
+            "elif args[:2] == ['-I', 'INPUT']:",
+            "    rules.insert(0, '-A INPUT ' + ' '.join(args[3:]))",
+            "    log.write_text('\\n'.join(rules))",
+            "elif args[:2] == ['-D', 'INPUT']:",
+            "    target = '-A INPUT ' + ' '.join(args[2:])",
+            "    rules = [r for r in rules if r != target]",
+            "    log.write_text('\\n'.join(rules))",
+        ]) + "\n",
+        encoding="utf-8",
+    )
+    iptables_stub.chmod(0o755)
+
+    env = dict(os.environ)
+    env["WAZUH_AR_STATE_DIR"] = str(tmp_path / "state")
+    env["WAZUH_AR_PROTECTED_FILE"] = str(tmp_path / "protected.conf")
+    env["WAZUH_AR_IPTABLES_BIN"] = str(iptables_stub)
+    env["WAZUH_AR_PYTHON_BIN"] = sys.executable
+
+    handle = "wazuh-ai-rem:ex-bash-1:deadbeef1234"
+    add_msg = json.dumps({
+        "version": 1,
+        "command": "add",
+        "parameters": {"alert": {"data": {"operation": "add", "srcip": "203.0.113.55", "execution_id": "ex-bash-1", "rule_handle": handle, "ttl_seconds": 120}}},
+    }) + "\n"
+    proc_add = subprocess.run(["bash", str(SCRIPT_PATH)], input=add_msg, capture_output=True, text=True, env=env, check=False)
+    assert proc_add.returncode == 0, proc_add.stderr
+    proc_obs = subprocess.run(["bash", str(SCRIPT_PATH), "--observe", handle], capture_output=True, text=True, env=env, check=False)
+    assert proc_obs.returncode == 0, proc_obs.stderr
+    assert json.loads(proc_obs.stdout)["state"] == "applied"
+    del_msg = json.dumps({
+        "version": 1,
+        "command": "delete",
+        "parameters": {"alert": {"data": {"operation": "delete", "srcip": "203.0.113.55", "execution_id": "ex-bash-1", "rule_handle": handle}}},
+    }) + "\n"
+    proc_del = subprocess.run(["bash", str(SCRIPT_PATH)], input=del_msg, capture_output=True, text=True, env=env, check=False)
+    assert proc_del.returncode == 0, proc_del.stderr
+    proc_obs2 = subprocess.run(["bash", str(SCRIPT_PATH), "--observe", handle], capture_output=True, text=True, env=env, check=False)
+    assert json.loads(proc_obs2.stdout)["state"] == "absent"

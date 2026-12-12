@@ -1,0 +1,232 @@
+{
+  "manifest_version": "freeze-manifest-v1",
+  "created_at": "2026-12-12T06:23:04Z",
+  "purpose": "freeze-before-heldout",
+  "operator": null,
+  "git": {
+    "head": "9abd83eaacc3adb1a47832db0aa2a91b2d43fd23",
+    "branch": "main",
+    "dirty": false,
+    "modified_tracked_files": [],
+    "origin_main": "9abd83eaacc3adb1a47832db0aa2a91b2d43fd23"
+  },
+  "runtime": {
+    "os": {
+      "system": "Windows",
+      "release": "11",
+      "version": "10.0.26300",
+      "machine": "AMD64"
+    },
+    "python": {
+      "version": "3.13.2",
+      "implementation": "CPython"
+    },
+    "packages": {
+      "Flask": "3.0.0",
+      "PyYAML": "6.0.3",
+      "chromadb": "1.5.9",
+      "ollama": "0.6.3",
+      "pytest": "8.3.5",
+      "requests": "2.32.3",
+      "waitress": "3.0.2"
+    },
+    "browser": "not_recorded",
+    "local_clock": {
+      "tzname": [
+        "SE Asia Standard Time",
+        "SE Asia Daylight Time"
+      ],
+      "utc_offset_seconds": 25200
+    }
+  },
+  "files": {
+    "normalization": "crlf_to_lf for text files",
+    "entries": {
+      "ai_module/analysis_service.py": {
+        "sha256": "5d97f8b26a311e2ae28895bdbc72e6d58bdac7db67e0a38d1a7a4d054770a466"
+      },
+      "ai_module/config.example.yaml": {
+        "sha256": "5b6e6c3f6668abb8f7c668873b04038e8b40b44d4629dac9fa51ec0b6be33b10"
+      },
+      "ai_module/context_budget.py": {
+        "sha256": "cc01baaf5dd1c08aa15ac08c23c780ca1560ab760335e0ea82ec8169c29bb70d"
+      },
+      "ai_module/extractor.py": {
+        "sha256": "7f6b4a3f9252dce47da4444e964f1a6e553b26a32c980a5a47dcf29d8d47c4cc"
+      },
+      "ai_module/llm.py": {
+        "sha256": "188b4a40127a631c395f2531ac5e7ae56e547b1510898eca9f785ec27f8fd1b9"
+      },
+      "ai_module/mitre_mapper.py": {
+        "sha256": "03a7e583d1c021c83615741644511647e60ed639df7e3f0a0a231ead1560506e"
+      },
+      "ai_module/overclaim.py": {
+        "sha256": "cacc6d44bfa020bb5327f5628c5e2535e6c56425f1caa0dfa5bdf0fb76fd5f49"
+      },
+      "ai_module/playbooks.py": {
+        "sha256": "f098e2816e5f09fe50e8f72921086a02b8ed4124700d8033731236c7f182475f"
+      },
+      "ai_module/rag.py": {
+        "sha256": "cad2be09de5cae2f5b7ac13d9654d54dff02ceec05d06f2c063f2065d0f0278f"
+      },
+      "ai_module/rag_data/mitre_techniques.json": {
+        "sha256": "b189e0d53301a807707822ff9a1ce95a517eaee8c1d5fa525b46ff7793476bac"
+      },
+      "ai_module/rag_data/playbooks.yaml": {
+        "sha256": "c927f132ae2222464ec55e5cdca85475ed62f86f78351842cee82b34787e6b15"
+      },
+      "ai_module/rag_data/wazuh_rules.json": {
+        "sha256": "666878464433999e58472607bd32c85879b119c53b5690a4a82f1730bc756dd4"
+      },
+      "ai_module/rag_data_full/mitre_techniques.json": {
+        "sha256": "491e07a921dff6f31ef83c60e508994d6c88f0730fc5f3edfb3248ad38c70150"
+      },
+      "ai_module/rag_data_full/wazuh_rules.json": {
+        "sha256": "0ad7854d3e9acab2d3ce73b53b29ca60c6cb8ec2f89b4ae6347db60aef2e444a"
+      },
+      "ai_module/reader.py": {
+        "sha256": "aea5fed5f3587d8ca19463d954a259d67f7233e9ffb93e370cb1a9f876aaea9f"
+      },
+      "eval/blind_cases.json": {
+        "sha256": "82b06d897a202acef5c854879b50ab72f6ce4fc66231cd09c04d3dc54766f786"
+      },
+      "eval/manifest.json": {
+        "sha256": "de720a9cde0e17ab3fe2c2832f25545b3edb22007558c6ff1839dedb9bf45bbc"
+      },
+      "eval/test_set_lock.json": {
+        "sha256": "4ba70ef6f652d0a1fede515f7db50ffb4a5e832377858417af5ea9e4938907dd"
+      },
+      "infra/wazuh/rules/dvwa_login_burst_rules.xml": {
+        "sha256": "c5600444cf639cf2c05744ff75407acddfe30c339d4e50d76e52fed338559f28"
+      },
+      "infra/wazuh/rules/group_deletion_rules.xml": {
+        "sha256": "56d3388418dd2ed6d24339257ab294f7d7dae4ed99ce6235b826190542bdef09"
+      }
+    },
+    "git_trees": {
+      "eval/cases": "14965724703673c52bba7d00b39a608d8e7e01ec",
+      "eval/expected": "a5287e7bd45bda174bfeacf41facd7827d15dcd7",
+      "eval/stratified_370": "3b15743416dad24d57aff95397840c160d71db87"
+    }
+  },
+  "prompts": {
+    "prompt_version": "soc-contract-v2",
+    "ollama_options": {
+      "temperature": 0,
+      "seed": 42,
+      "num_ctx": 8192
+    },
+    "system_prompt_sha256": {
+      "alert/en": "229404900fd218572c59706724698c96b91c282a60ef8e148fc02c1db02e3831",
+      "alert/vi": "86947ca332a197c1506ba6701056b9ddcdc9be5e7118a38f1c116f3338a978f0",
+      "window/en": "7dc4e0c0bd88db6f41c5741bc7318c6e7da306cf164a898db51ac8376c1624df",
+      "window/vi": "c378628e33e16b8136c78107ba861ae43737e3d63ef39406fe525afb3a522366",
+      "ip_profile/en": "0a387b91088e3b505770e17555762ed0466dc8d5831f971be6ca771d25c1ed6c",
+      "ip_profile/vi": "fd76fa59a7a4f563dcef98eae8ae6661589414015db58241e4fb192fa4bf2c80"
+    },
+    "output_schema_sha256": {
+      "alert": "c4881e432aa9fc0c4e035fec5b13963a389e4ffe8b8838b503e57e431ce28155",
+      "window": "267c324240998f0476fd4fa925802452a1552f3b5b2ded8efbee65025458c4de",
+      "ip_profile": "5decad21cc34378ad51f4efe5c7850e05d117b134c3063103e93f8fec5cdcb9e"
+    },
+    "playbook_versions": {
+      "prompt": "playbook-block-v5",
+      "signals": "playbook-signals-v6",
+      "policy": "playbook-evidence-v2"
+    }
+  },
+  "kb": {
+    "INDEX_SCHEMA_VERSION": 3,
+    "CORPUS_FORMAT_VERSION": "rule-mitre-sections-v3",
+    "RETRIEVAL_POLICY_VERSION": "exact-semantic-v2",
+    "DEFAULT_RELEVANCE_THRESHOLD": 1.0,
+    "MAX_CONTEXT_DOCUMENT_CHARS": 2000,
+    "MAX_SECTION_CHUNKS": 3
+  },
+  "config": {
+    "source_file": "config.yaml",
+    "sanitized_sha256": "31e21b3719dbef1dab1c01facb9c852c87c8499de7d9f68f39939168d18c8f66",
+    "ollama": {
+      "model": "qwen2.5:3b",
+      "allow_remote": false,
+      "analysis": {
+        "temperature": 0,
+        "top_p": 1
+      }
+    },
+    "wazuh_indexer": {
+      "port": 9200,
+      "protocol": "https",
+      "verify_ssl": false,
+      "timeout": 30
+    },
+    "extractor_fields": [
+      "rule.id",
+      "rule.description",
+      "rule.level",
+      "rule.mitre.id",
+      "rule.mitre.tactic",
+      "rule.mitre.technique",
+      "agent.name",
+      "agent.ip",
+      "data.srcip",
+      "full_log"
+    ],
+    "rag": {
+      "enabled": true,
+      "embedding_model": "nomic-embed-text",
+      "vector_db": "chromadb",
+      "data_dir": "rag_data",
+      "relevance_threshold": 1.0,
+      "max_window_rag_rules": 8
+    },
+    "playbooks": null
+  },
+  "ollama": {
+    "base_url": "http://localhost:11434",
+    "version": {
+      "status": "unavailable",
+      "reason": "ConnectionError"
+    },
+    "models": {
+      "gwai/deepseek-v4.1-flash-1017": {
+        "status": "unavailable",
+        "reason": "ConnectionError"
+      },
+      "nomic-embed-text": {
+        "status": "unavailable",
+        "reason": "ConnectionError"
+      }
+    }
+  },
+  "indexer": {
+    "base_url": "https://<INDEXER_HOST>:9200",
+    "index_pattern": "wazuh-alerts-*",
+    "timezone": {
+      "manifest_clock": "UTC",
+      "app_timestamps": "UTC (dashboard_time.format_utc)"
+    },
+    "version": "7.10.2",
+    "distribution": null,
+    "lucene_version": "9.10.0",
+    "timestamp_mapping": {
+      "fields": {
+        "@timestamp": {
+          "format": null,
+          "type": "date"
+        },
+        "timestamp": {
+          "format": "date_optional_time||epoch_millis",
+          "type": "date"
+        }
+      },
+      "sha256": "9430f9a5bf18a948a03183444da538ee7871dedce8efdfd5f99a974338e34829"
+    }
+  },
+  "test_lock": {
+    "failures": 0,
+    "ok": 3,
+    "missing_local": 10
+  },
+  "manifest_sha256": "02e6211097ea914a2551f4321caf7be32b37b41f52c97fc23f60f7343641001c"
+}

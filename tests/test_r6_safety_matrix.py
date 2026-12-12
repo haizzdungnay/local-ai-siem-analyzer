@@ -961,10 +961,10 @@ def test_r6_matrix_wazuh_adapter_end_to_end_http_to_probe(tmp_path, monkeypatch)
     assert "iptables -F" not in cln_exec["cleanup_result"]["rollbacks"][0]["details"]["manual_recovery_cmd"]
     assert "shlex.split" in cln_exec["cleanup_result"]["rollbacks"][0]["details"]["manual_recovery_cmd"]
 
-    # H1 protocol check: every PUT /active-response uses non-! command and explicit alert.data.operation
+    # Wazuh 4.9 AR protocol check: every PUT /active-response uses !-prefixed custom script without 'custom' field
     ar_reqs = [r["json"] for r in srv.requests_log if r["url"].endswith("/active-response")]
     assert ar_reqs
-    assert all(not str(body["command"]).startswith("!") for body in ar_reqs)
+    assert all(body.get("command") == "!wazuh-active-response-block-ip-temp" and "custom" not in body for body in ar_reqs)
     ops = {body["alert"]["data"].get("operation") for body in ar_reqs}
     assert ops == {"add", "delete"}
 

@@ -14,7 +14,7 @@
 |---|---|---|
 | `git SHA` | `fc9c215` *(sẽ cập nhật SHA mới nhất ở Phần B)* | Trước khi chạy held-out `#27` phải chạy `scripts/freeze_manifest.py` |
 | `script_name` | `wazuh-active-response-block-ip-temp` | Đóng gói tại `scripts/wazuh_active_response/wazuh-active-response-block-ip-temp.sh` (LF) |
-| `script_sha256` | `31f06abe78cb2453f384269b157cf2f45d16ba29b77d67476c770c12bddfdc86` | `ActionRegistry` tự kiểm trực tiếp từ file đóng gói |
+| `script_sha256` | `9efe0c8cdbf66f71dfe35ec6e2d9d06ec6081533a7f44d475eb0d836bbb13559` | `ActionRegistry` tự kiểm trực tiếp từ file đóng gói |
 | `REMEDIATION_POLICY_VERSION` | `remediation-policy-v1` | `ai_module/remediation_actions/registry.py` |
 | `PLAN_SCHEMA_VERSION` | `remediation-plan-v1` | `ai_module/remediation_actions/registry.py` |
 | `SCHEMA_VERSION` (SQLite) | `12` | Migration v11→v12 nguyên tử (`ai_module/dashboard_store.py`) |
@@ -64,7 +64,7 @@ Chỉ chuyển từ `fake_dry_run` sang `wazuh_active_response` sau khi **xác n
 1. **Triển khai & đối chiếu SHA-256 trên victim Linux:**
    ```bash
    sha256sum scripts/wazuh_active_response/wazuh-active-response-block-ip-temp.sh
-   # Phải khớp đúng: 31f06abe78cb2453f384269b157cf2f45d16ba29b77d67476c770c12bddfdc86
+   # Phải khớp đúng: 9efe0c8cdbf66f71dfe35ec6e2d9d06ec6081533a7f44d475eb0d836bbb13559
    install -o root -g wazuh -m 0750 wazuh-active-response-block-ip-temp.sh /var/ossec/active-response/bin/wazuh-active-response-block-ip-temp
    ```
 2. **Tạo `/etc/wazuh-ai-remediation/protected_ips.conf` trên victim** (ví dụ RFC 5737):

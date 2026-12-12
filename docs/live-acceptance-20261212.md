@@ -53,7 +53,27 @@ Tài liệu ghi nhận kết quả kiểm chứng môi trường thật cho ph�
 
 ---
 
-## 4. Trạng thái Bước 2 & Bước 3 (Chờ thực hiện)
+## 4. Bước 2 — Nghiệm thu Live R4.2 (`#22`) & R6.1 Live Regression (`agent_id = "001"`)
 
-- **Bước 2 — Live R4.2 (`#22`) & R6.1 Live Regression:** `PENDING` — đã hoàn tất preflight chỉ-đọc (`Gateway PASS`, `Indexer PASS`, `Manager :55000 WARN` vì `wazuh.password` trong `config.yaml` cục bộ vẫn là `CHANGE_ME`; TCP `:22` tới Victim Linux `OPEN`, Kali `:22` chưa phản hồi); đang chờ operator xác nhận mật khẩu Manager, `agent_id`, SSH key/user, IP Kali, `protected_ips` và `ttl_seconds` trước khi deploy script Active Response.
-- **Bước 3 — Held-out `#27` & Runbook phát hành `#28`:** `PENDING` — thực hiện sau khi hoàn tất Bước 2 và verify/re-freeze manifest trên cây sạch.
+- **Phạm vi kiểm chứng:**
+  - Wazuh Manager API `:55000` (`v4.9.0`, JWT auth `wazuh-wui`), Wazuh Agent `001` (`victim-ubuntu`, Linux `active`), và Kali attacker (`<KALI_IP>` làm nguồn tấn công SSH & `traffic_probe`).
+  - Script Active Response đóng gói tại `scripts/wazuh_active_response/wazuh-active-response-block-ip-temp.sh` (LF, `sha256sum` đối chiếu trên victim khớp `ActionRegistry`: `9efe0c8cdbf66f71dfe35ec6e2d9d06ec6081533a7f44d475eb0d836bbb13559`), phân quyền `0750 root:wazuh`.
+  - `/etc/wazuh-ai-remediation/protected_ips.conf` bảo vệ đầy đủ IP SIEM/Manager/Indexer, Admin host, NAT Gateway/DNS và self-IP victim; timer `systemd` `wazuh-ai-rem-cleanup.timer` chạy `--cleanup-expired` mỗi `30s`.
+  - **2 phát hiện tương thích thực tế Wazuh `4.9.0` được vá & kiểm chứng trước khi chốt live:**
+    1. `PUT /active-response` trên Wazuh `4.9.0` từ chối trường `"custom": true` (`HTTP 400 Invalid field found {'custom'}`) và `ARMessageBuilder.validate_command()` yêu cầu tiền tố `"!"` (`"!wazuh-active-response-block-ip-temp"`). Đã cập nhật `WazuhBlockIpAdapter` (`dispatch` & `cleanup`), bổ sung retry nhẹ `4×1s` trong `SshEndpointProbe` khi chạy `subprocess.run` thật để chờ `wazuh-execd`, và cập nhật runbook `#22` + unit test mock.
+    2. Trong Bash, heredoc `<<'PY'` ở `validate_inputs_py()` ghi đè FD `0` (`stdin`), làm `sys.stdin.readline()` đọc EOF khi chạy thật dưới `wazuh-execd`. Đã sửa bằng `IFS= read -r stdin_line || true` và truyền qua `WAZUH_AR_STDIN_LINE` vào Python (bảo toàn 100% kiểm tra dòng đầu không chờ EOF), kèm regression test trong `tests/test_wazuh_block_ip_adapter.py`.
+
+| Ca kiểm chứng (Live) | Kết quả | Chi tiết quan sát được |
+|---|---|---|
+| **Allow / Block + Verify (`ttl_seconds=120`)** | PASS | Kali bắn 5 lần thử SSH sai mật khẩu vào `victim-ubuntu` → Indexer `:9200` ingest `5710`/`5503`/`5760` → `InvestigationService` tạo `evidence_snapshot` thật → duyệt 2 bước + Step-Up Reauth → `PUT /active-response` `accepted` → `wazuh-execd` chèn rule `iptables` (`wazuh-ai-rem:<execution_id>:<hash>`) → `verify()` xác nhận đồng thời `rule_present=true`, `owner_match=true`, `blocked_traffic=true` (Kali TCP:22 `DROP_TIMEOUT`), `admin_reachable=true` (Admin SSH vẫn thông), `simulated=false`, `containment_only=true`, `eradication_not_proven=true`. |
+| **Idempotent callback lặp** | PASS | Gửi lặp `adapter.dispatch()` cùng `execution_id`/`idempotency_key`/`source_ip`/`ttl_seconds=120`: số dòng `iptables` khớp handle giữ nguyên `1` (không nhân đôi rule) và `expires_at_epoch` giữ nguyên không bị reset TTL. |
+| **Durable TTL auto-expiry dưới Kill Switch** | PASS | Bật **Kill Switch** (`POST /api/remediation/kill-switch {"active": true}`), đợi qua hạn `expires_at_epoch`: `systemd` timer `--cleanup-expired` trên victim tự gỡ rule sở hữu (`--observe` → `absent`), Kali TCP:22 kết nối lại `CONNECTED`, và rule canary quản trị đặt trước (`admin-canary-preserve-test`) **vẫn nguyên vẹn 100%**. Tắt Kill Switch (có Step-Up) & `worker.run_cleanup()` trả `cleanup_status="completed"`. |
+| **Reject / Expiry / Protected IPs / Sai agent (`R6.1`)** | PASS | `reject` → `status="rejected"` (`0` dispatch, `0` rule); `expiry` → `HTTP 409` (`0` dispatch, `0` rule); `protected_ips` (SIEM, Admin, Gateway/DNS, Victim self-IP) → chặn `protected_source_ip` (`0` dispatch, `0` rule); sai agent (`"002"`) → `agent_not_in_live_allowlist` (`0` dispatch, `0` rule). |
+| **Timeout → `uncertain` → `reconcile` → `cleanup`** | PASS | Giả lập `requests.ReadTimeout` ngay sau khi `PUT /active-response` thật áp rule lên victim → worker ghi `status="uncertain"` (`dispatch_uncertain:ReadTimeout`, không retry mù) → `POST /reconcile` (`force=false`) quan sát qua `--observe` trả `200 succeeded` → `POST /cleanup` gửi `delete` và kiểm chứng `200 completed` (`absent`, Kali `CONNECTED`). |
+| **Dọn sạch cuối buổi** | PASS | Đã gỡ rule canary và kiểm tra `iptables -S INPUT` trên `victim-ubuntu`: chỉ còn `-P INPUT ACCEPT`. |
+
+---
+
+## 5. Bước 3 — Held-Out `#27` & Runbook phát hành `#28` (Chờ thực hiện)
+
+- **Bước 3 — Held-out `#27` & Runbook phát hành `#28`:** `PENDING` — thực hiện ngay sau commit Bước 2 và freeze manifest mới trên cây sạch.
