@@ -2,6 +2,13 @@
 
 Ngày cập nhật 2026-12-12
 
+## Đối chứng Ollama + RAG trên máy Trung Nguyên (`2026-12-12`)
+
+- **Đã xong (phần máy):** preflight Indexer/Manager PASS; freeze `eval/manifests/manifest-20261212T082630Z.json` → `FREEZE OK --check-services` trước & sau; `#40` job #313 (80/95 nhóm bị bỏ, 29/174 alert; tệ hơn #289 do `reserve_output_tokens`); `#14`/`#15` job #314–#316 trên SSH thật (đủ retention → `complete`; `retention_days: 1` → `partial`/`abstain_needs_evidence`). Chi tiết: `docs/ollama-rag-crosscheck-20261212.md`.
+- **Config cục bộ (không track):** đã gộp khóa `dashboard:` trùng trong `ai_module/config.yaml` (khóa sau làm mất `max_groups_in_prompt`/`max_window_prompt_chars`); bật `investigation.enabled: true`. Bản sao lưu nằm ngoài repo.
+- **Giới hạn:** Indexer lab này không có cửa sổ H01–H04 của lượt deepseek nên không so sánh cặp trên cùng alert; H03/H04 cần credential admin victim; chưa có người vận hành thứ 2 nên `analyst_active_time_s`/`approval_wait_s` = chưa đo; summary #315/#316 sai số lần thử (8 so với thực tế).
+- **Next:** (1) người vận hành thứ 2 chạy H01–H04 (sinh lại H03/H04 bằng tài khoản admin) với Arm A/B/C, bấm tay trên `/approvals`, verify freeze rồi tổng hợp `eval/study_metrics.py --require-live`; (2) reviewer độc lập replay runbook để đóng `#23`/`#28`; (3) cân nhắc tăng `num_ctx` sau held-out cho `#40`; (4) `#19`/`#20`/`#25`. Giữ `#27`, `#28`, `#46`, `#10`, `#23` **OPEN**.
+
 ## Thực nghiệm Held-Out Bước 3 (`#27`, `#28`, `2026-12-12`)
 
 - **Freeze trước & sau held-out:** `eval/manifests/manifest-20261212T072112Z.json` (`manifest_sha256=8a55656a534118db1d4cabe13eb348357208f91e1d6f417b44afb0819f25d97b`, code `f9afe4d`, `--browser "Chrome/152.0.7977.167 Antigravity/2.39.0"`): **`FREEZE OK: không có drift`** trước và sau vòng đo (`tag: bcbv-20261208` nguyên vẹn).
