@@ -1,6 +1,7 @@
 """Reusable alert/window analysis shared by CLI, eval, worker and web API."""
 import hashlib
 import json
+import os
 import posixpath
 import re
 from collections import Counter
@@ -1209,6 +1210,15 @@ class AnalysisService:
         }
 
     def window_llm_parameters(self, model: str, llm_parameters=None) -> dict:
+        target = self._resolve_window_llm_target(model)
+        if target["provider"] == "openai_compatible":
+            params = dict(llm_parameters or {})
+            if "num_ctx" not in params:
+                gw_cfg = self.cfg.get("gateway") if isinstance(self.cfg.get("gateway"), dict) else {}
+                analysis_cfg = (self.cfg.get("ollama") or {}).get("analysis") or {}
+                gw_ctx = gw_cfg.get("num_ctx") or analysis_cfg.get("num_ctx")
+                params["num_ctx"] = gw_ctx if type(gw_ctx) is int and 1024 <= gw_ctx <= 131072 else 16384
+            return params
         if not _is_loopback_host(urlsplit(self.cfg["ollama"]["base_url"]).hostname or ""):
             return dict(llm_parameters or {})
         pacing = adaptive_pacing_options(model_name=model)
@@ -1216,6 +1226,28 @@ class AnalysisService:
         if "num_ctx" in pacing and type(parameters.get("num_ctx")) is int:
             parameters["num_ctx"] = min(parameters["num_ctx"], pacing["num_ctx"])
         return parameters
+
+    def _resolve_window_llm_target(self, model: str) -> dict:
+        gw = self.cfg.get("gateway")
+        if isinstance(gw, dict) and gw.get("enabled") is True:
+            models = gw.get("models")
+            if not models or (isinstance(models, (list, tuple, set)) and model in models):
+                env_name = str(gw.get("api_key_env") or "").strip()
+                api_key = (os.environ.get(env_name) if env_name else None) or str(gw.get("api_key") or "").strip()
+                return {
+                    "provider": "openai_compatible",
+                    "base_url": str(gw.get("base_url") or ""),
+                    "api_key": api_key,
+                    "allow_remote": bool(gw.get("allow_remote", False)),
+                    "timeout": gw.get("timeout"),
+                }
+        return {
+            "provider": "ollama",
+            "base_url": self.cfg["ollama"]["base_url"],
+            "api_key": None,
+            "allow_remote": bool(self.cfg["ollama"].get("allow_remote", False)),
+            "timeout": None,
+        }
 
     def analyze_aggregate(self, aggregate: dict, model: str, language: str = "vi",
                           llm_parameters=None, timeout_seconds=None,
@@ -1478,21 +1510,32 @@ class AnalysisService:
                     return candidate
             playbook_block, outcome_legend = original_sections
             return None
+        llm_target = self._resolve_window_llm_target(model)
+        provider_kwargs = (
+            {"provider": "openai_compatible", "api_key": llm_target["api_key"]}
+            if llm_target["provider"] == "openai_compatible"
+            else {}
+        )
+        if llm_target.get("timeout") is not None and timeout_seconds is None:
+            gw_to = llm_target["timeout"]
+            if not isinstance(gw_to, bool) and isinstance(gw_to, (int, float)) and gw_to >= 1:
+                timeout = min(timeout, float(gw_to)) if self.timeout >= 1 else float(gw_to)
         trusted_evidence = security_test_evidence_contract(aggregate)
         prompt_elapsed_ms = (perf_counter() - prompt_started - rag_elapsed) * 1000
         result, provenance = analyze_window(
             prompt,
             model=model,
-            base_url=self.cfg["ollama"]["base_url"],
+            base_url=llm_target["base_url"],
             timeout=timeout,
             language=language,
             include_provenance=True,
-            allow_remote=self.cfg["ollama"].get("allow_remote", False),
+            allow_remote=llm_target["allow_remote"],
             llm_parameters=parameters,
             trusted_evidence=trusted_evidence,
             keep_alive=DASHBOARD_MODEL_KEEP_ALIVE,
             fit_prompt=fit_prompt,
             min_output_tokens=int(dashboard_cfg.get("min_output_tokens", DEFAULT_MIN_OUTPUT_TOKENS)),
+            **provider_kwargs,
             **({"citation_rules": True, "citation_ids": window_facts.citation_ids(facts_bundle)}
                if facts_block else {}),
         )

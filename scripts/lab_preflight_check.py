@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import socket
 import sys
 from pathlib import Path
@@ -103,6 +104,58 @@ def check_ollama(base_url: str, timeout: float = 5.0) -> dict[str, Any]:
             "models_found": [],
             "missing_recommended": list(RECOMMENDED_MODELS),
             "details": f"Lỗi HTTP/JSON: {exc}",
+        }
+
+
+def check_gateway(gw_cfg: dict[str, Any], timeout: float = 5.0) -> dict[str, Any]:
+    """Kiểm tra OpenAI-compatible gateway (nếu gateway.enabled=true); không in API key."""
+    base_url = str(gw_cfg.get("base_url") or "http://localhost:20128/v1").strip()
+    parsed = urlsplit(base_url)
+    host = parsed.hostname or "127.0.0.1"
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+
+    tcp_info = check_tcp_port(host, port, timeout=min(timeout, 2.0))
+    if not tcp_info["reachable"]:
+        return {
+            "service": "OpenAI-compatible Gateway",
+            "endpoint": base_url,
+            "status": "FAIL",
+            "models_found": [],
+            "details": f"TCP unreachable at {host}:{port} ({tcp_info['error']})",
+        }
+
+    env_name = str(gw_cfg.get("api_key_env") or "").strip()
+    api_key = (os.environ.get(env_name) if env_name else None) or str(gw_cfg.get("api_key") or "").strip()
+    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+    try:
+        url = f"{base_url.rstrip('/')}/models"
+        resp = requests.get(url, headers=headers, timeout=timeout)
+        resp.raise_for_status()
+        body = resp.json() if resp.content else {}
+        data = body.get("data", []) if isinstance(body, dict) else []
+        models = [str(item.get("id") or "") for item in data if isinstance(item, dict) and item.get("id")]
+        configured = [str(m) for m in (gw_cfg.get("models") or []) if m]
+        missing = [m for m in configured if models and m not in models]
+        status = "PASS" if not missing else "WARN"
+        detail = (
+            f"HTTP 200 ({len(models)} models)"
+            if not missing
+            else f"HTTP 200 nhưng thiếu model cấu hình: {', '.join(missing)}"
+        )
+        return {
+            "service": "OpenAI-compatible Gateway",
+            "endpoint": base_url,
+            "status": status,
+            "models_found": models,
+            "details": detail,
+        }
+    except Exception as exc:
+        return {
+            "service": "OpenAI-compatible Gateway",
+            "endpoint": base_url,
+            "status": "FAIL",
+            "models_found": [],
+            "details": f"Lỗi HTTP/JSON: {type(exc).__name__}",
         }
 
 
@@ -286,16 +339,40 @@ def run_preflight(config_path: Path | str, timeout: float = 5.0) -> dict[str, An
     cfg = load_lab_config(config_path)
     ollama_cfg = cfg.get("ollama", {})
     base_url = ollama_cfg.get("base_url", "http://localhost:11434")
+    gw_cfg = cfg.get("gateway") if isinstance(cfg.get("gateway"), dict) else {}
+    gw_enabled = gw_cfg.get("enabled") is True
 
-    ollama_res = check_ollama(base_url, timeout=timeout)
+    checks: dict[str, Any] = {}
+    statuses: list[str] = []
+
+    if gw_enabled:
+        gw_res = check_gateway(gw_cfg, timeout=timeout)
+        checks["gateway"] = gw_res
+        statuses.append(gw_res["status"])
+        ollama_res = check_ollama(base_url, timeout=timeout)
+        if ollama_res["status"] == "FAIL":
+            ollama_res = {
+                **ollama_res,
+                "status": "INFO",
+                "details": f"Không chạy (không bắt buộc khi gateway.enabled=true; RAG embedding có thể tạm tắt): {ollama_res['details']}",
+            }
+        checks["ollama"] = ollama_res
+    else:
+        ollama_res = check_ollama(base_url, timeout=timeout)
+        checks["ollama"] = ollama_res
+        statuses.append(ollama_res["status"])
+
     indexer_res = check_wazuh_indexer(cfg.get("wazuh_indexer", {}), timeout=timeout)
     manager_res = check_wazuh_manager(cfg.get("wazuh", {}), timeout=timeout)
     agents_res = check_wazuh_agents(cfg.get("wazuh", {}), manager_res.get("token"), timeout=timeout)
 
     # Loại bỏ raw token khỏi kết quả báo cáo
     clean_manager_res = {k: v for k, v in manager_res.items() if k != "token"}
+    checks["wazuh_indexer"] = indexer_res
+    checks["wazuh_manager"] = clean_manager_res
+    checks["wazuh_agents"] = agents_res
 
-    statuses = [ollama_res["status"], indexer_res["status"], clean_manager_res["status"]]
+    statuses.extend([indexer_res["status"], clean_manager_res["status"]])
     if "FAIL" in statuses:
         overall = "FAIL"
     elif "WARN" in statuses:
@@ -306,12 +383,7 @@ def run_preflight(config_path: Path | str, timeout: float = 5.0) -> dict[str, An
     return {
         "overall_status": overall,
         "config_file": str(config_path),
-        "checks": {
-            "ollama": ollama_res,
-            "wazuh_indexer": indexer_res,
-            "wazuh_manager": clean_manager_res,
-            "wazuh_agents": agents_res,
-        },
+        "checks": checks,
     }
 
 

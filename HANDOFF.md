@@ -2,6 +2,12 @@
 
 Ngày cập nhật 2026-12-12
 
+## Vá `SshEndpointProbe` (`#22`) & Gateway OpenAI-compatible opt-in (`2026-12-12`)
+
+- **Sửa lỗi `SshEndpointProbe._run_traffic_probe` (`ai_module/remediation_actions/wazuh_adapter.py`):** truyền `py_code` qua `stdin` (`python3 -`, `input=py_code`) thay cho `-c` rời rạc để tránh OpenSSH ghép chuỗi không bọc ngoặc trên shell từ xa; kiểm chứng qua `tests/test_wazuh_block_ip_adapter.py`.
+- **Hỗ trợ opt-in OpenAI-compatible gateway (`ai_module/llm.py`, `ai_module/analysis_service.py`, `ai_module/config.example.yaml`, `scripts/lab_preflight_check.py`):** thêm `_openai_compatible_window_chat` (hỗ trợ `json_schema` → fallback `json_object`, xử lý 400 `context_length` 1 lần `fit_prompt`, ẩn `api_key` khỏi mọi lỗi), giữ nguyên 100% hợp đồng Ollama cũ khi `gateway.enabled: false`; `window_llm_parameters` chỉ áp pacing VRAM cục bộ cho Ollama; thêm `tests/test_openai_gateway_provider.py`.
+- **Verification (offline/mock):** focused **33 passed**; full `python -m pytest tests -q -p no:cacheprovider` **1111 passed, 2 skipped**; `compileall`, `check_tracked_secrets.py`, `node --check`, `git diff --check` đều PASS.
+
 ## Chuẩn bị R6.3 (`#28`) & R6.2 (`#27`) trên `main` (2026-12-12)
 
 - **R6.3 (`#28`):**

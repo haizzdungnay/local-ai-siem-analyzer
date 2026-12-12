@@ -347,8 +347,7 @@ class SshEndpointProbe:
             "-p", str(self.traffic_probe_port),
             f"{self.traffic_probe_user}@{self.traffic_probe_host}",
             "python3",
-            "-c",
-            py_code,
+            "-",
             ip_str,
             str(self.traffic_probe_target_port),
             str(probe_timeout),
@@ -356,6 +355,7 @@ class SshEndpointProbe:
         try:
             proc = self._runner(
                 cmd,
+                input=py_code,
                 capture_output=True,
                 text=True,
                 timeout=self.timeout_seconds + 5,

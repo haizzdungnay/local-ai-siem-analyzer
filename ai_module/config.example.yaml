@@ -37,6 +37,16 @@ ollama:
   model: "qwen2.5:3b"              # đổi qua 7b khi so sánh
   timeout: 120                      # giây; 7b chậm hơn
 
+# Opt-in OpenAI-compatible local/private gateway (e.g. 9router); disabled by default.
+# Never put real API keys in Git; supply via api_key_env or local ignored config.yaml.
+gateway:
+  enabled: false
+  base_url: "http://localhost:20128/v1"
+  api_key_env: "SIEM_GATEWAY_API_KEY"
+  models: []
+  allow_remote: false
+  timeout: 120
+
 # Trích trường chính từ alert (giảm token cho LLM)
 extractor:
   fields:

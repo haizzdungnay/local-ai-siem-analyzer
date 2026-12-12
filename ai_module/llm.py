@@ -1230,19 +1230,134 @@ def _ollama_window_chat(base_url: str, timeout: float, **request) -> dict:
     raise RuntimeError(f"Ollama window request failed (HTTP {response.status_code})")
 
 
+def _extract_openai_error_text(response) -> str:
+    try:
+        body = response.json()
+    except (ValueError, AttributeError):
+        return (getattr(response, "text", "") or "")[:500]
+    if isinstance(body, dict):
+        err = body.get("error")
+        if isinstance(err, dict):
+            return str(err.get("message") or err.get("type") or err.get("code") or "")[:500]
+        if isinstance(err, str):
+            return err[:500]
+        if isinstance(body.get("message"), str):
+            return body["message"][:500]
+    return ""
+
+
+def _is_context_length_error(text: str) -> bool:
+    low = (text or "").lower()
+    return any(
+        tok in low
+        for tok in ("context_length", "context length", "maximum context length", "longer than", "exceed_context_size", "exceed")
+    )
+
+
+def _openai_compatible_window_chat(
+    base_url: str,
+    api_key: str,
+    timeout: float,
+    *,
+    model: str,
+    messages: list[dict],
+    schema: dict,
+    options: dict,
+) -> dict:
+    """Call an OpenAI-compatible /chat/completions endpoint and normalize to window chat dict."""
+    url = f"{base_url.rstrip('/')}/chat/completions"
+    headers = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+
+    base_payload = {
+        "model": model,
+        "messages": messages,
+        "temperature": options.get("temperature", 0),
+        "top_p": options.get("top_p", 1),
+        "max_tokens": options.get("num_predict", 2048),
+        "stream": False,
+    }
+    response_formats = [
+        {
+            "type": "json_schema",
+            "json_schema": {
+                "name": "window_analysis",
+                "strict": True,
+                "schema": schema,
+            },
+        },
+        {"type": "json_object"},
+    ]
+
+    last_status = None
+    for idx, resp_fmt in enumerate(response_formats):
+        payload = {**base_payload, "response_format": resp_fmt}
+        try:
+            response = requests.post(
+                url,
+                headers=headers,
+                json=payload,
+                timeout=timeout,
+                allow_redirects=False,
+            )
+        except requests.RequestException as exc:
+            raise RuntimeError(f"OpenAI-compatible window request failed ({type(exc).__name__})") from None
+
+        last_status = response.status_code
+        if response.status_code == 200:
+            try:
+                body = response.json()
+            except ValueError:
+                raise RuntimeError("OpenAI-compatible window request failed (invalid_json)") from None
+            if not isinstance(body, dict):
+                raise RuntimeError("OpenAI-compatible window request failed (invalid_body)")
+            choices = body.get("choices")
+            first = choices[0] if isinstance(choices, list) and choices and isinstance(choices[0], dict) else {}
+            msg = first.get("message") if isinstance(first.get("message"), dict) else {}
+            content = msg.get("content")
+            finish_reason = first.get("finish_reason")
+            done_reason = "length" if finish_reason == "length" else (str(finish_reason) if finish_reason else "")
+            usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
+            normalized = {
+                "model": body.get("model") or model,
+                "message": {"content": content},
+                "done_reason": done_reason,
+            }
+            if positive_count(usage.get("prompt_tokens")) is not None:
+                normalized["prompt_eval_count"] = usage["prompt_tokens"]
+            if positive_count(usage.get("completion_tokens")) is not None:
+                normalized["eval_count"] = usage["completion_tokens"]
+            return normalized
+
+        if response.status_code == 400:
+            err_text = _extract_openai_error_text(response)
+            if _is_context_length_error(err_text):
+                return {"done_reason": "context_length"}
+            low_err = err_text.lower()
+            if idx == 0 and any(tok in low_err for tok in ("response_format", "json_schema")):
+                continue
+        break
+
+    raise RuntimeError(f"OpenAI-compatible window request failed (HTTP {last_status})")
+
+
 def analyze_window(window_text: str, model: str = "qwen2.5:3b",
                     base_url: str = "http://localhost:11434", timeout: float = 120,
                     language: str = "vi", include_provenance: bool = False,
                     allow_remote: bool = False, llm_parameters=None,
                     trusted_evidence=None, keep_alive: str | None = None, fit_prompt=None,
                     citation_rules: bool = False, citation_ids=None,
-                    min_output_tokens: int = DEFAULT_WINDOW_MIN_OUTPUT_TOKENS):
+                    min_output_tokens: int = DEFAULT_WINDOW_MIN_OUTPUT_TOKENS,
+                    provider: str = "ollama", api_key: str | None = None):
     """Analyze a bounded aggregate; the input remains untrusted evidence.
 
     citation_ids (ID F*/SEQ* của CODE_FACTS) bật constrained decoding cho trích dẫn: key_findings và
     assessment_basis.inferences là {text, cites[enum]} rồi được đưa về chuỗi "<text> [F3, SEQ1]" trước validate.
     """
     _assert_language(language)
+    if provider not in {"ollama", "openai_compatible"}:
+        raise ValueError("provider must be 'ollama' or 'openai_compatible'")
     citation_ids = list(dict.fromkeys(str(i) for i in citation_ids or [] if i))
     citation_rules = citation_rules or bool(citation_ids)
     schema = build_window_output_schema(citation_ids)
@@ -1255,12 +1370,19 @@ def analyze_window(window_text: str, model: str = "qwen2.5:3b",
     )
     options = ollama_options(parameters)
     metadata_started = perf_counter()
-    metadata_timeout = min(timeout, 5)
-    client = ollama_sdk.Client(host=base_url, timeout=metadata_timeout)
-    model_context = _ollama_model_context(client, model)
-    guarded = _ollama_truncation_guard(base_url, metadata_timeout)
-    resident = _ollama_resident(client, model)
-    metadata_elapsed = perf_counter() - metadata_started
+    client = None
+    if provider == "ollama":
+        metadata_timeout = min(timeout, 5)
+        client = ollama_sdk.Client(host=base_url, timeout=metadata_timeout)
+        model_context = _ollama_model_context(client, model)
+        guarded = _ollama_truncation_guard(base_url, metadata_timeout)
+        resident = _ollama_resident(client, model)
+        metadata_elapsed = perf_counter() - metadata_started
+    else:
+        model_context = None
+        guarded = True
+        resident = None
+        metadata_elapsed = 0.0
     requested_ctx = options["num_ctx"]
     if model_context is not None:
         options["num_ctx"] = min(requested_ctx, model_context)
@@ -1295,13 +1417,35 @@ def analyze_window(window_text: str, model: str = "qwen2.5:3b",
     if output_fit in ("fitted", "unreachable"):
         context_budget["output_fit_reason"] = "reserve_output_tokens"
     context_budget.update(requested_num_ctx=requested_ctx, model_context_limit=model_context,
-                          server_truncation_guard=guarded)
+                          server_truncation_guard=(guarded if provider == "ollama" else None))
     request_data = _untrusted_message("WINDOW_DATA", window_text)
     timings = {"prompt": round((perf_counter() - prompt_started - metadata_elapsed) * 1000, 3),
                "model_metadata": round(metadata_elapsed * 1000, 3), "model": None}
     digest = digest_source = digest_observed_at = ""
     response = content = None
     citations_out: dict = {}
+
+    def _call_window_provider(messages_arg, options_arg):
+        if provider == "openai_compatible":
+            return _openai_compatible_window_chat(
+                base_url,
+                api_key or "",
+                timeout,
+                model=model,
+                messages=messages_arg,
+                schema=schema,
+                options=options_arg,
+            )
+        return _ollama_window_chat(
+            base_url,
+            timeout,
+            model=model,
+            messages=messages_arg,
+            format=schema,
+            options=options_arg,
+            **({"keep_alive": keep_alive} if keep_alive is not None else {}),
+        )
+
     # Leave space for the structured response, including its public assessment basis.
     if context_budget["num_predict"] < minimum_output:
         context_budget["status"] = "blocked"
@@ -1311,13 +1455,10 @@ def analyze_window(window_text: str, model: str = "qwen2.5:3b",
         base_options = dict(options)
         options["num_predict"] = context_budget["num_predict"]
         started = perf_counter()
-        response = _ollama_window_chat(base_url, timeout,
-            model=model,
-            messages=[{"role": "system", "content": prompt},
-                      {"role": "user", "content": user_msg}],
-            format=schema,
-            options=options,
-            **({"keep_alive": keep_alive} if keep_alive is not None else {}),
+        response = _call_window_provider(
+            [{"role": "system", "content": prompt},
+             {"role": "user", "content": user_msg}],
+            options,
         )
         model_elapsed_ms = (perf_counter() - started) * 1000
         context_length_retry = "not_needed"
@@ -1355,17 +1496,14 @@ def analyze_window(window_text: str, model: str = "qwen2.5:3b",
                     output_fit_reason=retry_reason,
                     requested_num_ctx=requested_ctx,
                     model_context_limit=model_context,
-                    server_truncation_guard=guarded,
+                    server_truncation_guard=(guarded if provider == "ollama" else None),
                 )
                 options["num_predict"] = context_budget["num_predict"]
                 retry_started = perf_counter()
-                response = _ollama_window_chat(base_url, timeout,
-                    model=model,
-                    messages=[{"role": "system", "content": prompt},
-                              {"role": "user", "content": user_msg}],
-                    format=schema,
-                    options=options,
-                    **({"keep_alive": keep_alive} if keep_alive is not None else {}),
+                response = _call_window_provider(
+                    [{"role": "system", "content": prompt},
+                     {"role": "user", "content": user_msg}],
+                    options,
                 )
                 model_elapsed_ms += (perf_counter() - retry_started) * 1000
                 context_length_retry = "retried"
@@ -1374,7 +1512,7 @@ def analyze_window(window_text: str, model: str = "qwen2.5:3b",
         timings["model"] = round(model_elapsed_ms, 3)
         context_budget["context_length_retry"] = context_length_retry
         context_budget["status"] = _window_context_status(response, context_budget)
-        if not guarded and context_budget["status"] == "within_estimate":
+        if provider == "ollama" and not guarded and context_budget["status"] == "within_estimate":
             context_budget["status"] = "unverified"
         content = _response_content(response)
         if not isinstance(content, str):
@@ -1383,7 +1521,7 @@ def analyze_window(window_text: str, model: str = "qwen2.5:3b",
         else:
             result, origin = _parse_window_payload(content, language=language, citation_ids=citation_ids,
                                                    citations_out=citations_out)
-        if include_provenance:
+        if include_provenance and provider == "ollama":
             digest, digest_source, digest_observed_at = _model_digest_metadata(
                 client, model, _response_field(response, "model"),
             )
@@ -1408,7 +1546,10 @@ def analyze_window(window_text: str, model: str = "qwen2.5:3b",
         if key in provenance:
             timings[f"ollama_{key.removesuffix('_duration')}"] = round(provenance[key] / 1_000_000, 3)
     provenance.update(context_budget=context_budget, timings_ms=timings)
-    provenance["transport"] = "ollama /api/chat"
+    provenance["provider"] = provider
+    provenance["transport"] = (
+        "openai /chat/completions" if provider == "openai_compatible" else "ollama /api/chat"
+    )
     provenance["model_resident_before_call"] = resident
     if normalized_evidence is not None:
         canonical_evidence = json.dumps(

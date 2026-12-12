@@ -793,7 +793,11 @@ def test_wazuh_dispatch_m1_connection_error_classification_and_ssh_probe(tmp_pat
             "remediation": {"endpoint_probe": {"enabled": True, "mode": "ssh_observe", "ssh_user": "", "ssh_identity_path": "/k"}}
         })
 
-    def fake_runner(cmd, **_kw):
+    runner_calls = []
+
+    def fake_runner(cmd, **kw):
+        runner_calls.append({"cmd": list(cmd), "input": kw.get("input")})
+
         class _P:
             def __init__(self, rc, out):
                 self.returncode = rc
@@ -826,6 +830,13 @@ def test_wazuh_dispatch_m1_connection_error_classification_and_ssh_probe(tmp_pat
         "admin_reachable": True,
         "traffic_probe_reason": "traffic_dropped_timeout",
     }
+    traffic_calls = [c for c in runner_calls if "python3" in c["cmd"]]
+    assert len(traffic_calls) == 1
+    tc = traffic_calls[0]
+    py_idx = tc["cmd"].index("python3")
+    assert tc["cmd"][py_idx + 1] == "-"
+    assert isinstance(tc["input"], str) and "DROP_TIMEOUT" in tc["input"]
+    assert all("\n" not in arg and ";" not in arg for arg in tc["cmd"])
 
     probe_no_traffic = SshEndpointProbe(
         ssh_host="198.51.100.20",
