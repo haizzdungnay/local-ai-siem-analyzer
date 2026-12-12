@@ -2,6 +2,14 @@
 
 Ngày cập nhật 2026-12-12
 
+## Held-out AI operator (`2026-12-12`)
+
+- **Đã chạy:** H01/H02 sinh mới × Arm A/B/C do AI operator thao tác (`eval/heldout-study-ai-operator-20261212.json` → `docs/heldout-report-ai-operator-20261212.md`), freeze `manifest-20261212T085558Z` OK trước & sau. Tổng hợp bằng `python eval/study_metrics.py --input eval/heldout-study-ai-operator-20261212.json --require-live-ai-operator`.
+- **Blocker sản phẩm:** plan đã duyệt trên `/approvals` không bao giờ được thực thi. `create_app` chỉ start `RemediationMaintenanceLoop` (cleanup/reconcile), không có executor gọi `claim_and_execute`, nên execution nằm `queued`, `attempt_count=0`. Execution quá `deadline_at` cũng không chuyển trạng thái (kiểm lúc 09:17:45Z); DB local còn 2 execution `queued` cần reconcile/hủy trước khi bật executor. Cần sửa trước khi nghiệm thu `#23`/`#28`; lượt live trước có thể đã đi qua script gọi trực tiếp hàm này.
+- **Giới hạn:** chưa có H03/H04 (cần credential admin victim); Manager lab này chưa có command `wazuh-active-response-block-ip-temp` nên chỉ chạy được `fake_dry_run`; số liệu AI **không** đóng gate người thật.
+- **Config local:** sau lượt đo đã khôi phục `ai_module/config.yaml` về trạng thái trước Arm C (`operator_auth`/`remediation` tắt); bản sao lưu nằm ngoài repo.
+- **Next:** sửa executor loop (kèm test) → chạy lại Arm C; người thật/reviewer cho `#27`/`#23`/`#28`; H03/H04.
+
 ## Nhãn `live_lab_ai_operator` (`2026-12-12`)
 
 - `eval/study_metrics.py` nhận `data_origin=live_lab_ai_operator`; dùng `--require-live-ai-operator` để tổng hợp. Số liệu AI thao tác **không** dùng để đóng gate người thật (`--require-live` từ chối). Verify: `tests/test_study_metrics.py` pass; báo cáo `heldout-report-20261212` tái tạo không đổi.

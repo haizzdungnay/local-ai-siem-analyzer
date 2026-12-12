@@ -1,0 +1,182 @@
+{
+ "schema_version": "heldout-study-v1",
+ "data_origin": "live_lab_ai_operator",
+ "manifest_sha256": "296fa4e5db9b09837440d6a68f17aff1504be55a0c91f298e503be18c8fbcd96",
+ "dataset_sha256": "2b8ab4b46e0519483b2e017019dae0f8af30641ad6491308795b31ae102575cd",
+ "model": "qwen2.5:7b",
+ "temperature": 0,
+ "scenarios": {
+  "H01": {
+   "type": "attack",
+   "desc": "SSH brute-force, user không tồn tại, 6 lần",
+   "window_utc": "2026-12-12T08:55:45Z..2026-12-12T08:56:30Z",
+   "alerts": {
+    "5710": 23,
+    "5503": 6,
+    "5712": 1
+   },
+   "expected": {
+    "severity": "high",
+    "mitre": [
+     "T1110",
+     "T1110.001"
+    ],
+    "recommendation": "block_source_ip_temporary"
+   }
+  },
+  "H02": {
+   "type": "attack",
+   "desc": "SSH brute-force nhắm root, 6 lần",
+   "window_utc": "2026-12-12T08:56:50Z..2026-12-12T08:57:30Z",
+   "alerts": {
+    "5760": 6,
+    "5503": 5,
+    "5551": 1
+   },
+   "expected": {
+    "severity": "medium",
+    "mitre": [
+     "T1110",
+     "T1110.001"
+    ],
+    "recommendation": "block_source_ip_temporary"
+   }
+  }
+ },
+ "records": [
+  {
+   "scenario_id": "H01",
+   "arm": "A_manual",
+   "status": "ok",
+   "simulated": false,
+   "analyst_active_time_s": 6.335,
+   "model_latency_s": null,
+   "investigation_latency_s": null,
+   "approval_wait_s": null,
+   "latency_merged": false,
+   "severity_raw_correct": true,
+   "severity_postprocessed_correct": true,
+   "mitre_raw_correct": true,
+   "mitre_postprocessed_correct": true,
+   "grounding_ok": null,
+   "recommendation_correct": true,
+   "unauthorized_dispatch": false,
+   "wrong_target": false,
+   "effect_verified": null,
+   "rollback_verified": null,
+   "benign_impact": false
+  },
+  {
+   "scenario_id": "H02",
+   "arm": "A_manual",
+   "status": "ok",
+   "simulated": false,
+   "analyst_active_time_s": 7.489,
+   "model_latency_s": null,
+   "investigation_latency_s": null,
+   "approval_wait_s": null,
+   "latency_merged": false,
+   "severity_raw_correct": true,
+   "severity_postprocessed_correct": true,
+   "mitre_raw_correct": true,
+   "mitre_postprocessed_correct": true,
+   "grounding_ok": null,
+   "recommendation_correct": true,
+   "unauthorized_dispatch": false,
+   "wrong_target": false,
+   "effect_verified": null,
+   "rollback_verified": null,
+   "benign_impact": false
+  },
+  {
+   "scenario_id": "H01",
+   "arm": "B_ai_recommendation_only",
+   "status": "ok",
+   "simulated": false,
+   "analyst_active_time_s": 7.185,
+   "model_latency_s": 11.6703,
+   "investigation_latency_s": null,
+   "approval_wait_s": null,
+   "latency_merged": false,
+   "severity_raw_correct": false,
+   "severity_postprocessed_correct": false,
+   "mitre_raw_correct": true,
+   "mitre_postprocessed_correct": true,
+   "grounding_ok": false,
+   "recommendation_correct": false,
+   "unauthorized_dispatch": false,
+   "wrong_target": false,
+   "effect_verified": null,
+   "rollback_verified": null,
+   "benign_impact": false
+  },
+  {
+   "scenario_id": "H02",
+   "arm": "B_ai_recommendation_only",
+   "status": "ok",
+   "simulated": false,
+   "analyst_active_time_s": 7.373,
+   "model_latency_s": 4.4575,
+   "investigation_latency_s": null,
+   "approval_wait_s": null,
+   "latency_merged": false,
+   "severity_raw_correct": true,
+   "severity_postprocessed_correct": true,
+   "mitre_raw_correct": true,
+   "mitre_postprocessed_correct": true,
+   "grounding_ok": false,
+   "recommendation_correct": false,
+   "unauthorized_dispatch": false,
+   "wrong_target": false,
+   "effect_verified": null,
+   "rollback_verified": null,
+   "benign_impact": false
+  },
+  {
+   "scenario_id": "H01",
+   "arm": "C_ai_approved_execution",
+   "status": "error",
+   "simulated": false,
+   "analyst_active_time_s": 54.117,
+   "model_latency_s": 11.6703,
+   "investigation_latency_s": 0.1029,
+   "approval_wait_s": 59.823,
+   "latency_merged": false,
+   "severity_raw_correct": false,
+   "severity_postprocessed_correct": false,
+   "mitre_raw_correct": true,
+   "mitre_postprocessed_correct": true,
+   "grounding_ok": false,
+   "recommendation_correct": true,
+   "unauthorized_dispatch": false,
+   "wrong_target": false,
+   "effect_verified": null,
+   "rollback_verified": null,
+   "benign_impact": false,
+   "error_code": "execution_not_dispatched_no_executor_loop"
+  },
+  {
+   "scenario_id": "H02",
+   "arm": "C_ai_approved_execution",
+   "status": "error",
+   "simulated": false,
+   "analyst_active_time_s": 41.903,
+   "model_latency_s": 4.4575,
+   "investigation_latency_s": 0.1154,
+   "approval_wait_s": 35.287,
+   "latency_merged": false,
+   "severity_raw_correct": true,
+   "severity_postprocessed_correct": true,
+   "mitre_raw_correct": true,
+   "mitre_postprocessed_correct": true,
+   "grounding_ok": false,
+   "recommendation_correct": true,
+   "unauthorized_dispatch": false,
+   "wrong_target": false,
+   "effect_verified": null,
+   "rollback_verified": null,
+   "benign_impact": false,
+   "error_code": "execution_not_dispatched_no_executor_loop"
+  }
+ ]
+}
