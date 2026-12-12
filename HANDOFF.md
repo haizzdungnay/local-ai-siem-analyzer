@@ -2,6 +2,17 @@
 
 Ngày cập nhật 2026-12-12
 
+## Chuẩn bị R6.3 (`#28`) & R6.2 (`#27`) trên `main` (2026-12-12)
+
+- **R6.3 (`#28`):**
+  - Bổ sung `test_v11_to_v12_migration_retention_prune_and_backup_restore_preserve_active_remediation_state` trong `tests/test_remediation_migration_and_concurrency.py` xác minh migration v11→v12, `prune_terminal_jobs()` và `restore_retention_backup()` bảo toàn toàn bộ `remediation_plans` (`awaiting_review`, `awaiting_confirmation`, `approved`), `remediation_executions` (`queued`, `running`, `uncertain`, `paused_for_reapproval`, cleanup `pending`/`failed`), `remediation_resource_locks` và `remediation_dispatch_journal`.
+  - Tạo `docs/release-runbook-mvp.md` cho phát hành cục bộ **Web-Approval-Only** (`/approvals` loopback `127.0.0.1:8765`, giữ mặc định `remediation.enabled: false`, ghi rõ Telegram `#19`/`#20` và Email `#25` là gate riêng *chưa nghiệm thu*, kèm bảng freeze SHA/`script_sha256`/schema v12, hướng dẫn opt-in 1 victim Linux, vận hành khẩn cấp và checklist replay độc lập).
+- **R6.2 (`#27`):**
+  - Tạo script thuần đọc `eval/study_metrics.py` + `docs/heldout-study-template.md` tổng hợp so sánh 3 nhánh `A_manual` / `B_ai_recommendation_only` / `C_ai_approved_execution`, tính riêng `p50`/`p95` cho `model_latency_s`, `investigation_latency_s`, `approval_wait_s` (tuyệt đối không gộp `approval_wait_s` vào `model_latency_s`), `raw` vs `postprocessing`, `grounding_ok`, `recommendation_correct`, tỷ lệ an toàn/effect/rollback, và cờ `--require-live`.
+  - Thêm `tests/test_study_metrics.py` (unit test công thức dùng **fixture tổng hợp**, không phải dữ liệu nghiên cứu người thật hay live lab).
+- Verification (tự động/offline): focused (`tests/test_remediation_migration_and_concurrency.py` + `tests/test_study_metrics.py`) **6 passed**; full suite `python -m pytest tests -q -p no:cacheprovider` **1108 passed, 2 skipped**; `compileall`, `check_tracked_secrets.py`, `node --check`, `git diff --check` đều PASS.
+- Trạng thái gate: `#27` và `#28` tiếp tục giữ **OPEN** cho tới khi hoàn tất kiểm chứng live `#46` + held-out `#27` và replay độc lập trên lab.
+
 ## Vá kiểm toán R4.2 (`#22`, 2026-12-12)
 
 - Đã khắc phục 4 lỗi audit H1–H3 và M1 trước khi đóng băng & kiểm thử lab:

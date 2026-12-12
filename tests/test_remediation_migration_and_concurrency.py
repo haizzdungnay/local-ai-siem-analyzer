@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 import sqlite3
 
@@ -404,3 +405,181 @@ def test_backup_restore_enters_recovery_revokes_active_tokens_and_prevents_repla
             challenge_token=rev["challenge_token"], session_ctx=fresh_ctx,
         )
     assert stale_chg.value.code == "challenge_consumed"
+
+
+def test_v11_to_v12_migration_retention_prune_and_backup_restore_preserve_active_remediation_state(tmp_path):
+    db_path = tmp_path / "v11_retention.db"
+    _make_v9_db(db_path)
+
+    conn = sqlite3.connect(db_path)
+    dashboard_store._operator_auth_schema(conn)
+    dashboard_store._remediation_approval_schema(conn)
+    conn.execute(
+        """INSERT INTO jobs(id, job_type, status, phase, window_start, window_end, model, analysis_version, created_at, finished_at)
+           VALUES(77, 'manual_window', 'succeeded', 'completed', '2020-01-01T00:00:00Z', '2020-01-01T01:00:00Z',
+                  'qwen2.5:3b', 'v1', '2020-01-01T01:00:00Z', '2020-01-01T01:05:00Z')"""
+    )
+    conn.execute(
+        """INSERT INTO operator_identities(operator_id, username, password_hash, role, role_version, disabled, created_at, updated_at)
+           VALUES('op-ret', 'ret-admin', 'scrypt:fake', 'approver', 1, 0, '2026-12-10T00:00:00Z', '2026-12-10T00:00:00Z')"""
+    )
+    conn.execute(
+        """INSERT INTO operator_sessions(session_id, operator_id, token_sha256, csrf_token, role_version, created_at, expires_at)
+           VALUES('sess-ret', 'op-ret', 'tok-sha-ret', 'csrf-ret', 1, '2026-12-12T00:00:00Z', '2026-12-12T02:00:00Z')"""
+    )
+    conn.execute(
+        """INSERT INTO remediation_requests(request_id, agent_id, created_by, status, scope_json, deadline_at, created_at, updated_at)
+           VALUES('req-ret-1', '001', 'op-ret', 'open', '{}', '2026-12-12T12:00:00Z', '2026-12-12T00:00:00Z', '2026-12-12T00:00:00Z')"""
+    )
+    for idx, (pid, status) in enumerate((
+        ("plan-rev", "awaiting_review"),
+        ("plan-conf", "awaiting_confirmation"),
+        ("plan-app", "approved"),
+    ), start=1):
+        conn.execute(
+            """INSERT INTO remediation_plans(
+                   plan_id, request_id, plan_version, plan_sha256, target_agent_id, target_ip, inventory_revision,
+                   risk_level, requires_step_up, canonical_payload_json, presentation_json, status,
+                   submitted_by, expires_at, created_at, updated_at
+               ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                pid, "req-ret-1", idx, f"sha-{pid}", "001", "198.51.100.20", "rev-1",
+                "medium", 1, "{}", "{}", status, "op-ret",
+                "2026-12-12T12:00:00Z", "2026-12-12T00:00:00Z", "2026-12-12T00:00:00Z",
+            ),
+        )
+    conn.execute(
+        """INSERT INTO approval_challenges(
+               challenge_id, plan_id, plan_sha256, operator_id, session_id, role_version,
+               challenge_sha256, status, created_at, expires_at
+           ) VALUES('chg-ret-1', 'plan-conf', 'sha-plan-conf', 'op-ret', 'sess-ret', 1, 'chg-sha-1', 'active', '2026-12-12T00:00:00Z', '2026-12-12T01:00:00Z')"""
+    )
+    for idx, (eid, status, cleanup_status) in enumerate((
+        ("exec-q", "queued", "pending"),
+        ("exec-r", "running", "pending"),
+        ("exec-u", "uncertain", "pending"),
+        ("exec-cp", "succeeded", "pending"),
+        ("exec-cf", "succeeded", "failed"),
+    ), start=1):
+        pid = f"plan-app-{idx}"
+        psha = f"sha-{pid}"
+        chg_id = f"chg-ex-{idx}"
+        app_id = f"app-ex-{idx}"
+        conn.execute(
+            """INSERT INTO remediation_plans(
+                   plan_id, request_id, plan_version, plan_sha256, target_agent_id, target_ip, inventory_revision,
+                   risk_level, requires_step_up, canonical_payload_json, presentation_json, status,
+                   submitted_by, expires_at, created_at, updated_at
+               ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                pid, "req-ret-1", 10 + idx, psha, "001", "198.51.100.20", "rev-1",
+                "medium", 1, "{}", "{}", "approved", "op-ret",
+                "2026-12-12T12:00:00Z", "2026-12-12T00:00:00Z", "2026-12-12T00:00:00Z",
+            ),
+        )
+        conn.execute(
+            """INSERT INTO approval_challenges(
+                   challenge_id, plan_id, plan_sha256, operator_id, session_id, role_version,
+                   challenge_sha256, status, created_at, expires_at
+               ) VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            (chg_id, pid, psha, "op-ret", "sess-ret", 1, f"chg-sha-ex-{idx}", "consumed", "2026-12-12T00:00:00Z", "2026-12-12T01:00:00Z"),
+        )
+        conn.execute(
+            """INSERT INTO plan_approvals(
+                   approval_id, plan_id, plan_sha256, challenge_id, operator_id, operator_role,
+                   role_version, channel, channel_event_id, approved_at, execution_deadline_at
+               ) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+            (app_id, pid, psha, chg_id, "op-ret", "approver", 1, "web_host", f"evt-{idx}", "2026-12-12T00:01:00Z", "2026-12-12T12:00:00Z"),
+        )
+        conn.execute(
+            """INSERT INTO remediation_executions(
+                   execution_id, approval_id, plan_id, plan_sha256, request_id, target_agent_id,
+                   status, deadline_at, cleanup_required, cleanup_status, created_at, updated_at
+               ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (eid, app_id, pid, psha, "req-ret-1", "001", status, "2026-12-12T12:00:00Z", 1, cleanup_status, "2026-12-12T00:01:00Z", "2026-12-12T00:01:00Z"),
+        )
+    conn.execute("PRAGMA user_version=11")
+    conn.commit()
+    conn.close()
+
+    expected_plans = {"plan-rev", "plan-conf", "plan-app", "plan-app-1", "plan-app-2", "plan-app-3", "plan-app-4", "plan-app-5"}
+
+    # Migration v11 -> v12 preserves all existing active remediation rows
+    store = DashboardStore(db_path)
+    with closing(store._connect()) as c:
+        assert c.execute("PRAGMA user_version").fetchone()[0] == 12
+        assert {r[0] for r in c.execute("SELECT plan_id FROM remediation_plans").fetchall()} == expected_plans
+        assert {r[0] for r in c.execute("SELECT execution_id FROM remediation_executions").fetchall()} == {
+            "exec-q", "exec-r", "exec-u", "exec-cp", "exec-cf"
+        }
+
+    # Add v12 paused_for_reapproval, resource locks, and dispatch journal rows
+    with store.transaction() as c:
+        c.execute(
+            """INSERT INTO approval_challenges(
+                   challenge_id, plan_id, plan_sha256, operator_id, session_id, role_version,
+                   challenge_sha256, status, created_at, expires_at
+               ) VALUES('chg-ex-6', 'plan-app', 'sha-plan-app', 'op-ret', 'sess-ret', 1, 'chg-sha-ex-6', 'consumed', '2026-12-12T00:00:00Z', '2026-12-12T01:00:00Z')"""
+        )
+        c.execute(
+            """INSERT INTO plan_approvals(
+                   approval_id, plan_id, plan_sha256, challenge_id, operator_id, operator_role,
+                   role_version, channel, channel_event_id, approved_at, execution_deadline_at
+               ) VALUES('app-ex-6', 'plan-app', 'sha-plan-app', 'chg-ex-6', 'op-ret', 'approver', 1, 'web_host', 'evt-6', '2026-12-12T00:01:00Z', '2026-12-12T12:00:00Z')"""
+        )
+        c.execute(
+            """INSERT INTO remediation_executions(
+                   execution_id, approval_id, plan_id, plan_sha256, request_id, target_agent_id,
+                   status, deadline_at, cleanup_required, cleanup_status, fencing_token, resource_key, created_at, updated_at
+               ) VALUES('exec-p', 'app-ex-6', 'plan-app', 'sha-plan-app', 'req-ret-1', '001',
+                        'paused_for_reapproval', '2026-12-12T12:00:00Z', 1, 'pending', 1, 'agent:001:block_ip:203.0.113.50',
+                        '2026-12-12T00:01:00Z', '2026-12-12T00:01:00Z')"""
+        )
+        c.execute(
+            """INSERT INTO remediation_resource_locks(
+                   resource_key, execution_id, plan_id, lease_owner, fencing_token, status, lease_expires_at, acquired_at, updated_at
+               ) VALUES('agent:001:block_ip:203.0.113.50', 'exec-r', 'plan-app-2', 'w-1', 1, 'locked', '2026-12-12T12:00:00Z', '2026-12-12T00:01:00Z', '2026-12-12T00:01:00Z'),
+                       ('agent:001:block_ip:203.0.113.51', 'exec-u', 'plan-app-3', 'w-1', 1, 'uncertain_hold', '2026-12-12T12:00:00Z', '2026-12-12T00:01:00Z', '2026-12-12T00:01:00Z')"""
+        )
+        c.execute(
+            """INSERT INTO remediation_dispatch_journal(
+                   dispatch_id, execution_id, plan_id, step_index, idempotency_key, resource_key, lease_owner, fencing_token, phase, created_at, updated_at
+               ) VALUES('dsp-1', 'exec-r', 'plan-app-2', 0, 'ik-1', 'agent:001:block_ip:203.0.113.50', 'w-1', 1, 'dispatched', '2026-12-12T00:01:00Z', '2026-12-12T00:01:00Z'),
+                       ('dsp-2', 'exec-u', 'plan-app-3', 0, 'ik-2', 'agent:001:block_ip:203.0.113.51', 'w-1', 1, 'uncertain', '2026-12-12T00:01:00Z', '2026-12-12T00:01:00Z')"""
+        )
+
+    # Retention prune removes ONLY old terminal jobs, NEVER active remediation plans/executions/locks/journal
+    prune_res = store.prune_terminal_jobs(retention_days=7, keep_latest=0, backup=True)
+    assert prune_res["deleted_jobs"] == 1
+    backup_filename = prune_res["backup"]["filename"]
+
+    with closing(store._connect()) as c:
+        assert c.execute("SELECT id FROM jobs WHERE id=77").fetchone() is None
+        assert {r[0] for r in c.execute("SELECT plan_id FROM remediation_plans").fetchall()} == expected_plans
+        assert {r[0] for r in c.execute("SELECT execution_id FROM remediation_executions").fetchall()} == {
+            "exec-q", "exec-r", "exec-u", "exec-cp", "exec-cf", "exec-p"
+        }
+        assert c.execute("SELECT COUNT(*) FROM remediation_resource_locks").fetchone()[0] == 2
+        assert c.execute("SELECT COUNT(*) FROM remediation_dispatch_journal").fetchone()[0] == 2
+
+    # Backup restore keeps all remediation/cleanup state intact while enforcing recovery & revoking tokens
+    store.restore_retention_backup(backup_filename)
+    with closing(store._connect()) as c:
+        assert c.execute("SELECT id FROM jobs WHERE id=77").fetchone() is not None
+        assert {r[0] for r in c.execute("SELECT plan_id FROM remediation_plans").fetchall()} == expected_plans
+        assert {r[0] for r in c.execute("SELECT execution_id FROM remediation_executions").fetchall()} == {
+            "exec-q", "exec-r", "exec-u", "exec-cp", "exec-cf", "exec-p"
+        }
+        assert c.execute("SELECT recovery_required FROM remediation_runtime_state WHERE singleton=1").fetchone()[0] == 1
+        assert c.execute("SELECT revoked_at IS NOT NULL FROM operator_sessions WHERE session_id='sess-ret'").fetchone()[0] == 1
+        assert c.execute("SELECT status FROM approval_challenges WHERE challenge_id='chg-ret-1'").fetchone()[0] == "revoked"
+        lock_statuses = {
+            r["execution_id"]: r["status"]
+            for r in c.execute("SELECT execution_id, status FROM remediation_resource_locks").fetchall()
+        }
+        assert lock_statuses == {"exec-r": "uncertain_hold", "exec-u": "uncertain_hold"}
+        journal_phases = {
+            r["dispatch_id"]: r["phase"]
+            for r in c.execute("SELECT dispatch_id, phase FROM remediation_dispatch_journal").fetchall()
+        }
+        assert journal_phases == {"dsp-1": "uncertain", "dsp-2": "uncertain"}

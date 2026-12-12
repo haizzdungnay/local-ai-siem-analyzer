@@ -1,0 +1,116 @@
+# Runbook Phát hành & Nghiệm thu Độc lập MVP (`#28` / R6.3)
+
+> **Phạm vi phát hành cục bộ hiện tại:** **Web-Approval-Only** (`/approvals` trên loopback `127.0.0.1:8765`).
+> - Kênh **Telegram (`#19`, `#20`)** và **Email / đồng bộ đa kênh (`#25`)** là các gate riêng **CHƯA NGHIỆM THU** (không dùng mock để đóng gate).
+> - Không mở thêm bất kỳ action ghi nào ngoài `block_source_ip_temporary` (TTL mặc định `300s`, khoảng `60..600s`) trên **1 victim Linux lab** duy nhất trong `remediation.allowed_live_agent_ids`.
+> - **Mặc định fail-closed trên Git:** `remediation.enabled: false`, `remediation.execution_mode: "fake_dry_run"`, `operator_auth.enabled: false`, `investigation.enabled: false`, `endpoint_probe.enabled: false`, bind `127.0.0.1:8765`.
+> - **Containment ≠ Xử lý sạch xâm nhập (`eradication_not_proven=true`):** chặn tạm một IP nguồn chỉ chứng minh gói tin từ IP đó bị DROP trong TTL, không chứng minh victim sạch persistence/tài khoản mới/SUID/cron.
+
+---
+
+## 1. Bảng Freeze Release & Ranh giới Bằng chứng
+
+| Thuộc tính | Giá trị đóng băng (`main`) | Ghi chú |
+|---|---|---|
+| `git SHA` | `fc9c215` *(sẽ cập nhật SHA mới nhất ở Phần B)* | Trước khi chạy held-out `#27` phải chạy `scripts/freeze_manifest.py` |
+| `script_name` | `wazuh-active-response-block-ip-temp` | Đóng gói tại `scripts/wazuh_active_response/wazuh-active-response-block-ip-temp.sh` (LF) |
+| `script_sha256` | `31f06abe78cb2453f384269b157cf2f45d16ba29b77d67476c770c12bddfdc86` | `ActionRegistry` tự kiểm trực tiếp từ file đóng gói |
+| `REMEDIATION_POLICY_VERSION` | `remediation-policy-v1` | `ai_module/remediation_actions/registry.py` |
+| `PLAN_SCHEMA_VERSION` | `remediation-plan-v1` | `ai_module/remediation_actions/registry.py` |
+| `SCHEMA_VERSION` (SQLite) | `12` | Migration v11→v12 nguyên tử (`ai_module/dashboard_store.py`) |
+| Suite kiểm thử tự động | `1105 passed, 2 skipped` (`fc9c215`, CI run `48937575637`) | 100% giả lập/mock HTTP & probe; live thuộc `#46` |
+
+### Phân biệt rõ trạng thái `implemented` / `mock` / `live`
+
+| Thành phần | Trạng thái mã nguồn (`implemented`) | Kiểm chứng giả lập (`mock`) | Kiểm chứng lab thật (`live`) |
+|---|---|---|---|
+| R0/R1 Phân tích + Điều tra chỉ đọc Indexer `:9200` (`#14`, `#15`) | Đã cài đặt (`investigation.enabled: false` mặc định) | PASS (`test_investigation_service.py`, `test_window_investigation.py`) | Theo dõi ở `#46` (R1.1, R1.2) |
+| R2.1 Auth, RBAC, CSRF, Step-Up (`/api/auth/*`) | Đã cài đặt (`operator_auth.enabled: false` mặc định) | PASS (`test_operator_auth.py`, `test_r6_safety_matrix.py`) | Theo dõi ở `#46` (R2.1) |
+| R5.1 Web Approval UI (`/approvals`, 2-step + diff) | Đã cài đặt (loopback `127.0.0.1:8765`) | PASS (`test_web_approval_ui.py`) | Theo dõi ở `#46` (R5.1) |
+| R4.1 Worker durable journal, fencing CAS, reconcile, kill switch | Đã cài đặt (`remediation.enabled: false` mặc định) | PASS (`test_remediation_worker.py`, `test_r6_safety_matrix.py`) | Theo dõi ở `#46` (R4.1) |
+| R4.2 `WazuhBlockIpAdapter` + `SshEndpointProbe` + script `.sh` | Đã cài đặt (`execution_mode: "fake_dry_run"` mặc định) | PASS (`test_wazuh_block_ip_adapter.py`) | Theo dõi ở `#46` (R4.2, cần xác nhận operator) |
+| R3/R5 Telegram (`#19`, `#20`) & Email (`#25`) | Không chạy trong phát hành cục bộ | Mock unit tests notifier | **CHƯA NGHIỆM THU** (ngoài phạm vi Web-Approval-Only) |
+
+---
+
+## 2. Thiết lập ban đầu & Kiểm chứng Dry-Run trên `/approvals`
+
+Mọi thay đổi opt-in **chỉ** thực hiện trên file local bị gitignore `ai_module/config.yaml` (không sửa default an toàn trong `ai_module/config.example.yaml` hay commit credential lên Git).
+
+1. **Sinh hash mật khẩu operator** (dùng `werkzeug.security` scrypt qua `hash_operator_password`) và nạp qua biến môi trường:
+   ```powershell
+   $env:SIEM_OPERATOR_PASSWORD_HASH = python -c "import sys; sys.path.insert(0,'ai_module'); from operator_auth import hash_operator_password; print(hash_operator_password('Replace-With-Strong-Operator-Pass!'))"
+   ```
+2. **Cấu hình local `ai_module/config.yaml`** (ví dụ dùng IP RFC 5737):
+   - Bật `operator_auth.enabled: true` với `bootstrap_operator.password_hash_env: "SIEM_OPERATOR_PASSWORD_HASH"` (`role: "approver"`).
+   - Khai báo `remediation`:
+     - `enabled: true`
+     - `execution_mode: "fake_dry_run"` (luôn kiểm chứng dry-run trước khi chuyển live)
+     - `inventory`: liệt kê `asset_id`, `agent_id`, `hostname`, `ip_address`, `os_family: "linux"`, `inventory_revision`
+     - `protected_ips`: IP Manager (`192.0.2.10`), Indexer, Gateway (`192.0.2.1`), DNS, máy trạm quản trị (`198.51.100.1`)
+     - `protected_cidrs`: dải quản trị nội bộ (nếu có)
+     - `nat_shared_source_ips`: các IP NAT/dùng chung cần chặn auto-block
+3. **Chạy kiểm chứng dry-run:**
+   - Khởi động dashboard trên `127.0.0.1:8765` (chỉ truy cập từ xa qua TLS reverse proxy nội bộ có xác thực riêng theo `docs/security-governance.md`).
+   - Mở `/approvals`, đăng nhập, kiểm tra cookie `HttpOnly` + `SameSite=Strict`, xem diff/effects/rollback, thực hiện Review (Bước 1) → Step-Up Reauth (`/api/auth/reauth`) → Confirm (Bước 2).
+   - Xác nhận execution hoàn tất ở `execution_mode: "fake_dry_run"` (`simulated: true`) và tự cleanup sau TTL.
+
+---
+
+## 3. Kích hoạt Opt-In Live `wazuh_active_response` (1 Victim Linux duy nhất)
+
+Chỉ chuyển từ `fake_dry_run` sang `wazuh_active_response` sau khi **xác nhận rõ** với operator về `agent_id`, danh sách `protected_ips`, IP nguồn tấn công thử nghiệm và `ttl_seconds` (mặc định `300s`):
+
+1. **Triển khai & đối chiếu SHA-256 trên victim Linux:**
+   ```bash
+   sha256sum scripts/wazuh_active_response/wazuh-active-response-block-ip-temp.sh
+   # Phải khớp đúng: 31f06abe78cb2453f384269b157cf2f45d16ba29b77d67476c770c12bddfdc86
+   install -o root -g wazuh -m 0750 wazuh-active-response-block-ip-temp.sh /var/ossec/active-response/bin/wazuh-active-response-block-ip-temp
+   ```
+2. **Tạo `/etc/wazuh-ai-remediation/protected_ips.conf` trên victim** (ví dụ RFC 5737):
+   ```text
+   192.0.2.10   # Wazuh Manager / Indexer
+   192.0.2.1    # Lab Gateway / DNS
+   198.51.100.1 # Workstation quản trị
+   ```
+3. **Cài timer cleanup độc lập trên victim** (chạy mỗi 30s qua systemd timer/cron, độc lập dashboard/LLM):
+   ```bash
+   /var/ossec/active-response/bin/wazuh-active-response-block-ip-temp --cleanup-expired
+   ```
+4. **Cập nhật `ai_module/config.yaml` (local):**
+   - Đặt `remediation.execution_mode: "wazuh_active_response"` và `remediation.allowed_live_agent_ids: ["001"]` (tối đa 1 victim Linux cụ thể, cấm `"all"`/`"*"`).
+   - Cấu hình `wazuh` (`host`, `port: 55000`, `user`, `password` thực trong config local/env).
+   - Bật `remediation.endpoint_probe`: `enabled: true`, `mode: "ssh_observe"`, `ssh_user`, `ssh_identity_path`, và `traffic_probe_*` (để `verify()` và `cleanup()` đo thật `rule_present`, `owner_execution_id`, `blocked_traffic`, `admin_reachable` thay vì fail-closed `endpoint_probe_unconfigured`).
+
+---
+
+## 4. Quy trình Vận hành Khẩn cấp & Khôi phục
+
+| Tình huống | Lệnh / API thao tác | Tác dụng & Nguyên tắc an toàn |
+|---|---|---|
+| **Hạ quyền / thu hồi role** | `OperatorAuthService.update_operator_role(..., role_version+1)` | Tăng `role_version`, vô hiệu ngay cả session hiện hữu lẫn pending `confirm` |
+| **Thu hồi toàn bộ phiên** | `POST /api/auth/revoke-all` (`{"confirm": true}`, kèm `X-CSRF-Token`) | Hủy toàn bộ `operator_sessions` & `approval_challenges` đang hoạt động |
+| **Kích hoạt Kill Switch** | `POST /api/remediation/kill-switch` (`{"active": true, "reason": "..."}`) | Hủy queued execution, chặn mọi dispatch mới (`kill_switch_active`), thu hồi grant; **vẫn giữ nguyên** quyền chạy durable cleanup (`run_due_cleanups`) để gỡ rule hết TTL |
+| **Tắt hẳn remediation** | Đặt `remediation.enabled: false` trong `config.yaml` và khởi động lại | Fail-closed mọi API/worker remediation mới |
+| **Xử lý `uncertain`** | `GET /api/remediation/executions/<id>/journal` → `POST /api/remediation/executions/<id>/reconcile` (`force=false`) | Quan sát trạng thái thật qua `--observe` (không blind retry); cập nhật `succeeded` hoặc `failed` (`reconciled_absent`) |
+| **Cleanup thất bại (`cleanup_status=failed`)** | Chạy đúng `manual_recovery_cmd` trên victim (xem mục 4 `docs/r4-wazuh-block-ip-runbook.md`) | Dùng `python3 -c` + `shlex.split` khớp chính xác `--comment <resource_handle>`, **cấm `iptables -F`** và không dùng `xargs` |
+| **Backup / Restore DB** | `GET /api/maintenance/preview` → `POST /api/maintenance/backup` → `POST /api/maintenance/restore` | Restore tự đặt `recovery_required=1`, thu hồi session/challenge/grant, chuyển lock sang `uncertain_hold`; yêu cầu `POST /api/remediation/recovery/reconcile` sau step-up trước khi chạy lại |
+
+---
+
+## 5. Checklist Replay cho Reviewer Độc lập
+
+1. **Chuẩn bị:** xác nhận `git status` sạch, `script_sha256` khớp, `protected_ips.conf` đủ Manager/Admin/Gateway/DNS, và `remediation.enabled: false` ở baseline Git.
+2. **Luồng chính End-to-End (SSH lab → Evidence → Web 2 bước → Block verified → Rollback verified):**
+   - Bắn kịch bản SSH brute-force từ nguồn thử nghiệm sang victim Linux; chạy điều tra chỉ đọc qua Indexer `:9200` (`InvestigationService`).
+   - Mở `/approvals` bằng tài khoản `approver`, kiểm tra diff/effects/rollback/evidence refs; thực hiện **Review (Bước 1)** → **Step-Up Reauth** → **Confirm (Bước 2)**.
+   - Xác nhận execution đạt `status = "succeeded"`, `simulated = false`, `verify.details.containment_only = true`, `eradication_not_proven = true`, gói tin từ IP nguồn bị DROP thật và đường SSH/dashboard quản trị vẫn thông.
+   - Đợi hết TTL (hoặc gọi `/api/remediation/executions/<id>/cleanup`), xác nhận `cleanup_status = "completed"` và `--observe <handle>` trả `{"state": "absent"}` trong khi rule quản trị có sẵn vẫn nguyên vẹn.
+3. **Các ca kiểm tra bắt buộc:**
+   - [ ] **Reject:** bấm Reject ở Bước 1/Bước 2 → `plan.status = "rejected"`, 0 dispatch.
+   - [ ] **Expiry:** để quá `expires_at` của challenge hoặc plan → bị từ chối, 0 dispatch.
+   - [ ] **Sai người / sai quyền:** `viewer`/`reviewer` hoặc `approver-2` dùng challenge của `approver-1` → `403`, 0 dispatch.
+   - [ ] **Đổi kế hoạch / hash cũ:** gửi `expected_plan_sha256` của bản cũ → `409 plan_hash_mismatch`; sửa scope sau duyệt → `paused_for_reapproval`.
+   - [ ] **Duplicate / race:** gửi confirm/worker trùng → `UNIQUE` + lock + CAS chỉ tạo tối đa 1 execution và 1 rule, không reset TTL khi callback lặp.
+   - [ ] **Crash / timeout:** ngắt hoặc timeout sau dispatch → `uncertain` (`uncertain_hold`) → `reconcile` qua `--observe` (0 blind retry) → cleanup thành công.
+   - [ ] **Retention prune & backup restore:** chạy prune job cũ không xóa mất `remediation_plans` / `remediation_executions` / `remediation_resource_locks` / `remediation_dispatch_journal` đang hoạt động; restore backup kích hoạt `recovery_required=1` và thu hồi token cũ.
