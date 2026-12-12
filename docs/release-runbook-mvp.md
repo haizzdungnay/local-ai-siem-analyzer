@@ -12,23 +12,24 @@
 
 | Thuộc tính | Giá trị đóng băng (`main`) | Ghi chú |
 |---|---|---|
-| `git SHA` | `fc9c215` *(sẽ cập nhật SHA mới nhất ở Phần B)* | Trước khi chạy held-out `#27` phải chạy `scripts/freeze_manifest.py` |
+| `git SHA` | `f9afe4d` *(cộng commit chốt Bước 3 & tài liệu held-out/runbook)* | Manifest tiền held-out: [manifest-20261212T072112Z.json](../eval/manifests/manifest-20261212T072112Z.json) (`manifest_sha256=8a55656a534118db1d4cabe13eb348357208f91e1d6f417b44afb0819f25d97b`, `FREEZE OK` trước & sau held-out) |
 | `script_name` | `wazuh-active-response-block-ip-temp` | Đóng gói tại `scripts/wazuh_active_response/wazuh-active-response-block-ip-temp.sh` (LF) |
-| `script_sha256` | `9efe0c8cdbf66f71dfe35ec6e2d9d06ec6081533a7f44d475eb0d836bbb13559` | `ActionRegistry` tự kiểm trực tiếp từ file đóng gói |
+| `script_sha256` | `9efe0c8cdbf66f71dfe35ec6e2d9d06ec6081533a7f44d475eb0d836bbb13559` | `ActionRegistry` tự kiểm trực tiếp từ file đóng gói (đã đối chiếu khớp trên victim Linux) |
 | `REMEDIATION_POLICY_VERSION` | `remediation-policy-v1` | `ai_module/remediation_actions/registry.py` |
 | `PLAN_SCHEMA_VERSION` | `remediation-plan-v1` | `ai_module/remediation_actions/registry.py` |
 | `SCHEMA_VERSION` (SQLite) | `12` | Migration v11→v12 nguyên tử (`ai_module/dashboard_store.py`) |
-| Suite kiểm thử tự động | `1105 passed, 2 skipped` (`fc9c215`, CI run `48937575637`) | 100% giả lập/mock HTTP & probe; live thuộc `#46` |
+| Suite kiểm thử tự động | `1112 passed, 2 skipped` (`f9afe4d`, kiểm lại sau Bước 3) | Kết hợp cùng kiểm chứng live Bước 1–3 trong `docs/live-acceptance-20261212.md` & `docs/heldout-report-20261212.md` |
 
 ### Phân biệt rõ trạng thái `implemented` / `mock` / `live`
 
 | Thành phần | Trạng thái mã nguồn (`implemented`) | Kiểm chứng giả lập (`mock`) | Kiểm chứng lab thật (`live`) |
 |---|---|---|---|
-| R0/R1 Phân tích + Điều tra chỉ đọc Indexer `:9200` (`#14`, `#15`) | Đã cài đặt (`investigation.enabled: false` mặc định) | PASS (`test_investigation_service.py`, `test_window_investigation.py`) | Theo dõi ở `#46` (R1.1, R1.2) |
-| R2.1 Auth, RBAC, CSRF, Step-Up (`/api/auth/*`) | Đã cài đặt (`operator_auth.enabled: false` mặc định) | PASS (`test_operator_auth.py`, `test_r6_safety_matrix.py`) | Theo dõi ở `#46` (R2.1) |
-| R5.1 Web Approval UI (`/approvals`, 2-step + diff) | Đã cài đặt (loopback `127.0.0.1:8765`) | PASS (`test_web_approval_ui.py`) | Theo dõi ở `#46` (R5.1) |
-| R4.1 Worker durable journal, fencing CAS, reconcile, kill switch | Đã cài đặt (`remediation.enabled: false` mặc định) | PASS (`test_remediation_worker.py`, `test_r6_safety_matrix.py`) | Theo dõi ở `#46` (R4.1) |
-| R4.2 `WazuhBlockIpAdapter` + `SshEndpointProbe` + script `.sh` | Đã cài đặt (`execution_mode: "fake_dry_run"` mặc định) | PASS (`test_wazuh_block_ip_adapter.py`) | Theo dõi ở `#46` (R4.2, cần xác nhận operator) |
+| R0/R1 Phân tích + Điều tra chỉ đọc Indexer `:9200` (`#14`, `#15`) | Đã cài đặt (`investigation.enabled: false` mặc định) | PASS (`test_investigation_service.py`, `test_window_investigation.py`) | **PASS (Gateway + Indexer `:9200` + `SiemMcpServer`)** — xem `docs/live-acceptance-20261212.md` *(chưa chạy Ollama `qwen2.5:7b` + RAG / Hermes)* |
+| R2.1 Auth, RBAC, CSRF, Step-Up (`/api/auth/*`) | Đã cài đặt (`operator_auth.enabled: false` mặc định) | PASS (`test_operator_auth.py`, `test_r6_safety_matrix.py`) | **PASS (loopback + trình duyệt thật `Chrome/152.0.7977.167`)** *(TLS reverse proxy ngoài loopback giữ là gate riêng)* |
+| R5.1 Web Approval UI (`/approvals`, 2-step + diff) | Đã cài đặt (loopback `127.0.0.1:8765`) | PASS (`test_web_approval_ui.py`) | **PASS (trình duyệt thật, `fake_dry_run` + live Bước 2–3)** *(ghi nhận lỗi CSS nhỏ tràn ngang `<header>` sticky ở `390px`)* |
+| R4.1 Worker durable journal, fencing CAS, reconcile, kill switch | Đã cài đặt (`remediation.enabled: false` mặc định) | PASS (`test_remediation_worker.py`, `test_r6_safety_matrix.py`) | **PASS** (preflight, journal, Kill Switch, `timeout → uncertain → reconcile → cleanup` trên victim Linux `agent_id="001"`) |
+| R4.2 `WazuhBlockIpAdapter` + `SshEndpointProbe` + script `.sh` | Đã cài đặt (`execution_mode: "fake_dry_run"` mặc định) | PASS (`test_wazuh_block_ip_adapter.py`) | **PASS** (`allow/block`, `blocked_traffic=true`, `admin_reachable=true`, idempotent không reset TTL, systemd timer 30s tự gỡ dưới Kill Switch giữ nguyên rule canary) |
+| R6.2 Thực nghiệm Held-Out (`#27`) | Bộ tổng hợp `eval/study_metrics.py` | PASS (`test_study_metrics.py`) | **PARTIAL-LIVE (Gateway `gwai/deepseek-v4.1-flash-1017`, `rag.enabled: false`, 1 operator, 4 kịch bản × 3 nhánh)** — `docs/heldout-report-20261212.md`; *chờ đối chứng Ollama/RAG & reviewer thứ 2* |
 | R3/R5 Telegram (`#19`, `#20`) & Email (`#25`) | Không chạy trong phát hành cục bộ | Mock unit tests notifier | **CHƯA NGHIỆM THU** (ngoài phạm vi Web-Approval-Only) |
 
 ---

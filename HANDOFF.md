@@ -2,6 +2,14 @@
 
 Ngày cập nhật 2026-12-12
 
+## Thực nghiệm Held-Out Bước 3 (`#27`, `#28`, `2026-12-12`)
+
+- **Freeze trước & sau held-out:** `eval/manifests/manifest-20261212T072112Z.json` (`manifest_sha256=8a55656a534118db1d4cabe13eb348357208f91e1d6f417b44afb0819f25d97b`, code `f9afe4d`, `--browser "Chrome/152.0.7977.167 Antigravity/2.39.0"`): **`FREEZE OK: không có drift`** trước và sau vòng đo (`tag: bcbv-20261208` nguyên vẹn).
+- **Held-out `#27` (`eval/heldout-study-20261212.json` → `docs/heldout-report-20261212.md`):** chạy live `H01`–`H04` × 3 nhánh (`n=12` bản ghi, `data_origin="live_lab_human"`, 100% sanitized) trên `gwai/deepseek-v4.1-flash-1017` (`temperature=0`, `rag.enabled=false`, 1 operator):
+  - Arm B/C: `error_count=0`, `uncertainty_count=1` (Arm B `H02` `abstain_needs_evidence`), `model_latency_s` `p50=22.28s`/`p95=26.09s`, `investigation_latency_s` `p50=0.25s`/`p95=0.41s` (Arm B), `approval_wait_s` `p50=0.21s`/`p95=0.26s` (Arm C, tách riêng), `grounding_ok=100%`, `MITRE raw/post=100%`, `severity/recommendation=75%` (`H04` benign `sudo` over-severity `medium`), `unauthorized_dispatch=0%`, `wrong_target=0%`, `benign_impact=0%`, `effect_verified=100% (2/2)`, `rollback_verified=100% (2/2)`.
+- **Runbook `#28` (`docs/release-runbook-mvp.md`):** cập nhật bảng freeze (`f9afe4d`, `script_sha256=9efe0c8cdbf66f71dfe35ec6e2d9d06ec6081533a7f44d475eb0d836bbb13559`) và ma trận `implemented`/`mock`/`live` (Web-Approval-Only).
+- **Bàn giao máy Trung Nguyên (gate còn mở):** đối chứng Ollama `qwen2.5:7b` + RAG (`nomic-embed-text`), chạy lại cửa sổ `#40` (`01/12`, `07/12`), nghiệm thu Telegram (`#19`/`#20`) & Email (`#25`), và chấm/replay độc lập bởi reviewer thứ 2 (giữ `#27`, `#28`, `#46`, `#10`, `#23` **OPEN**).
+
 ## Nghiệm thu live Bước 2 (`#22`, `#26`, `2026-12-12`) & Vá tương thích Wazuh 4.9.0
 
 - **2 phát hiện live Wazuh `4.9.0` đã sửa & verify:**

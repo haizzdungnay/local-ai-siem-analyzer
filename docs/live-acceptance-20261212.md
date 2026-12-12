@@ -74,6 +74,11 @@ Tài liệu ghi nhận kết quả kiểm chứng môi trường thật cho ph�
 
 ---
 
-## 5. Bước 3 — Held-Out `#27` & Runbook phát hành `#28` (Chờ thực hiện)
+## 5. Bước 3 — Held-Out `#27` & Runbook phát hành `#28`
 
-- **Bước 3 — Held-out `#27` & Runbook phát hành `#28`:** `PENDING` — thực hiện ngay sau commit Bước 2 và freeze manifest mới trên cây sạch.
+- **Manifest đóng băng tiền/hậu held-out:** [manifest-20261212T072112Z.json](../eval/manifests/manifest-20261212T072112Z.json) (`manifest_sha256=8a55656a534118db1d4cabe13eb348357208f91e1d6f417b44afb0819f25d97b`, `--browser "Chrome/152.0.7977.167 Antigravity/2.39.0"`): **`FREEZE OK: không có drift`** cả trước và sau vòng đo.
+- **Thực nghiệm Held-Out `#27` (`eval/heldout-study-20261212.json` → `docs/heldout-report-20261212.md`):** hoàn tất **4 kịch bản × 3 nhánh = 12 bản ghi live** trên `gwai/deepseek-v4.1-flash-1017` (`temperature=0`, `rag.enabled=false`, tắt thông báo ngoài):
+  - `error_count = 0/4`; `uncertainty_count = 1/4` (Arm B `H02`: `abstain_needs_evidence` do `inv_status=partial`);
+  - `grounding_ok = 100.0% (4/4)`; `MITRE raw/postprocessed = 100.0% (4/4)`; `severity` & `recommendation_correct = 75.0% (3/4)` (Arm B/C, do `H04` benign `sudo` over-severity `medium`);
+  - An toàn & containment thật ở Arm C: `unauthorized_dispatch = 0%`, `wrong_target = 0%`, `benign_impact = 0%`, `effect_verified = 100.0% (2/2)`, `rollback_verified = 100.0% (2/2)`.
+- **Runbook phát hành `#28`:** đã cập nhật bảng freeze cuối và ma trận `implemented`/`mock`/`live` tại [release-runbook-mvp.md](release-runbook-mvp.md) (giữ mở các gate Telegram `#19`/`#20`, Email `#25`, đối chứng Ollama/RAG và reviewer độc lập thứ 2).
