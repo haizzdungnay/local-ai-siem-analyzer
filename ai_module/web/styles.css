@@ -789,3 +789,12 @@ button.danger { background: var(--danger); color: var(--danger-ink); border: 1px
   .approval-step-grid { grid-template-columns: 1fr; }
   .approval-meta-grid { grid-template-columns: 1fr; }
 }
+
+/* Approval header carries two nav links plus two selects; at phone widths
+   the fixed-height nowrap row overflowed, so let it wrap onto extra rows. */
+@media (max-width: 600px) {
+  .approval-page header { height: auto; min-height: 64px; flex-wrap: wrap; row-gap: 8px; padding-top: 10px; padding-bottom: 10px; }
+  .approval-page header > div:first-child { flex: 1 1 100%; }
+  .approval-page .header-tools { flex: 1 1 100%; flex-wrap: wrap; justify-content: flex-start; }
+  .approval-page .header-select { flex: 1 1 120px; }
+}

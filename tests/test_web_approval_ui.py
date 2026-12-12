@@ -563,6 +563,9 @@ def test_web_approval_static_ui_contract_accessibility_vi_en_and_no_innerhtml():
     assert "localStorage.setItem('csrf" not in js
     assert "localStorage.setItem('challenge" not in js
     assert ".approval-step-grid { grid-template-columns: 1fr; }" in css
+    # Mobile (390px) header must wrap instead of overflowing horizontally
+    assert ".approval-page header { height: auto; min-height: 64px; flex-wrap: wrap;" in css
+    assert ".approval-page .header-tools { flex: 1 1 100%; flex-wrap: wrap;" in css
 
     # Verify step-up expiry uses computed expiry rather than raw reauth_at timestamp
     assert "${t('stepUpFresh')} (${state.operator.reauth_at})" not in js
