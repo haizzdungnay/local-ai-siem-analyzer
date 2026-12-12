@@ -48,12 +48,14 @@ class ApprovalService:
         planner: RemediationPlanner | None = None,
         registry: ActionRegistry | None = None,
         *,
+        execution_mode: str = "fake_dry_run",
         clock: Callable[[], datetime] | None = None,
     ):
         self.rem_store = rem_store
         self.auth_service = auth_service
         self.planner = planner
         self.registry = registry or (planner.registry if planner is not None else ActionRegistry())
+        self.execution_mode = str(execution_mode or "fake_dry_run")
         self._clock = clock or (lambda: datetime.now(timezone.utc))
 
     def _now(self, now: datetime | None = None) -> datetime:
@@ -486,7 +488,7 @@ class ApprovalService:
                        status, execution_mode, lease_owner, lease_expires_at, deadline_at,
                        attempt_count, result_json, error_code, cleanup_required, cleanup_status,
                        cleanup_owner, cleanup_result_json, created_at, updated_at, finished_at
-                   ) VALUES(?,?,?,?,?,?,'queued','fake_dry_run',NULL,NULL,?,0,'{}','',1,'pending','','{}',?,?,NULL)""",
+                   ) VALUES(?,?,?,?,?,?,'queued',?,NULL,NULL,?,0,'{}','',1,'pending','','{}',?,?,NULL)""",
                 (
                     execution_id,
                     approval_id,
@@ -494,6 +496,7 @@ class ApprovalService:
                     expected_plan_sha256,
                     plan["request_id"],
                     plan["target_agent_id"],
+                    self.execution_mode,
                     execution_deadline_at,
                     now_iso,
                     now_iso,
@@ -534,7 +537,7 @@ class ApprovalService:
                 "plan_sha256": expected_plan_sha256,
                 "status": "approved",
                 "execution_status": "queued",
-                "execution_mode": "fake_dry_run",
+                "execution_mode": self.execution_mode,
                 "execution_deadline_at": execution_deadline_at,
                 "idempotent_replay": False,
             }

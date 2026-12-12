@@ -13,6 +13,10 @@ from remediation_actions.registry import (
     FakeBlockIpAdapter,
     RemediationPolicyError,
 )
+from remediation_actions.wazuh_adapter import (
+    WazuhBlockIpAdapter,
+    normalize_remediation_config,
+)
 
 __all__ = [
     "REMEDIATION_POLICY_VERSION",
@@ -26,4 +30,6 @@ __all__ = [
     "ActionSpec",
     "FakeBlockIpAdapter",
     "ActionRegistry",
+    "WazuhBlockIpAdapter",
+    "normalize_remediation_config",
 ]

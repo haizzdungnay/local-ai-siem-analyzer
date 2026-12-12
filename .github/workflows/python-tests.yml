@@ -59,11 +59,13 @@ jobs:
           path: sbom.cdx.json
 
       - name: Check browser JavaScript syntax
-        run: node --check ai_module/web/app.js
+        run: |
+          node --check ai_module/web/app.js
+          node --check ai_module/web/approvals.js
 
       - name: Check shell script syntax
         if: runner.os == 'Linux'
-        run: bash -n scripts/attacks/fim-trigger.sh scripts/attacks/ssh-bruteforce.sh scripts/attacks/web-attack.sh .githooks/pre-commit
+        run: bash -n scripts/attacks/fim-trigger.sh scripts/attacks/ssh-bruteforce.sh scripts/attacks/web-attack.sh scripts/wazuh_active_response/wazuh-active-response-block-ip-temp.sh .githooks/pre-commit
 
       - name: Check commit whitespace and credential placeholders
         if: runner.os == 'Linux' && matrix.python-version == '3.11'

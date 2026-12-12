@@ -195,7 +195,16 @@ operator_auth:
     role: "approver"
     password_hash_env: "SIEM_OPERATOR_PASSWORD_HASH"
 
-# Remediation & approval (R2.2–R2.3): mac dinh tat va chi dung fake_dry_run.
+# Remediation & approval (R2.2–R4.2): mặc định TẮT và chỉ dùng fake_dry_run.
+# Khi bật R4.2 thật phải cấu hình rõ allowed_live_agent_ids (tối đa 1 victim Linux lab),
+# protected_ips/protected_cidrs và deploy script đã ký SHA-256 trên victim/manager.
 remediation:
   enabled: false
-  mode: "fake_dry_run"
+  execution_mode: "fake_dry_run"       # fake_dry_run | wazuh_active_response
+  allowed_live_agent_ids: []           # ví dụ ["001"] — KHÔNG BAO GIỜ dùng ["all"]
+  protected_ips: []                    # thêm IP quản trị, gateway, DNS dự phòng
+  protected_cidrs: []                  # ví dụ ["192.0.2.0/24"]
+  nat_shared_source_ips: []            # IP NAT/shared cần chặn auto-block
+  min_wazuh_version: "4.7.0"
+  cleanup_poll_seconds: 15
+  backup_admin_path_verified: false

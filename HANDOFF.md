@@ -2,6 +2,12 @@
 
 Ngày cập nhật 2026-12-12
 
+## R4.2 (#22) — Wazuh Active Response Block IP Lab Tạm Thời (2026-12-12)
+
+- Đóng gói `scripts/wazuh_active_response/wazuh-active-response-block-ip-temp.sh` (LF, `script_sha256` tính thực tế trong `ai_module/remediation_actions/registry.py`, chỉ duy nhất `block_source_ip_temporary`), xây dựng `WazuhBlockIpAdapter` & `normalize_remediation_config` (`ai_module/remediation_actions/wazuh_adapter.py`), nối opt-in vào `ai_module/dashboard.py` (`RemediationMaintenanceLoop` tắt khi `remediation.enabled: false`), `ai_module/approval_service.py`, `ai_module/config.example.yaml`, bổ sung runbook `docs/r4-wazuh-block-ip-runbook.md`, cập nhật CI `.github/workflows/python-tests.yml` và thêm `tests/test_wazuh_block_ip_adapter.py`.
+- Verification (`#22`, 100% mock HTTP/probe): focused **103 passed**, full suite `python -m pytest tests -q -p no:cacheprovider` **1097 passed, 2 skipped**, `compileall`, `check_tracked_secrets.py`, `node --check ai_module/web/app.js`, `node --check ai_module/web/approvals.js`, `git diff --check` đều PASS.
+- Giới hạn & khôi phục: giữ mặc định `remediation.enabled: false`, `execution_mode: "fake_dry_run"`, `allowed_live_agent_ids: []`. Toàn bộ phần deploy script & kiểm thử live trên victim Linux lab chuyển sang `#46`. Khôi phục nhanh bằng đặt `remediation.enabled: false` và gỡ đúng rule theo `--comment wazuh-ai-rem:<execution_id>:<hash>` (không dùng `iptables -F`).
+
 ## Vá kiểm toán Chặng 1 (`#21`, `#24`, 2026-12-12)
 
 - Đã khắc phục triệt để 6 lỗi kiểm toán sau `5b164ed`: H1 (CAS `fencing_token` + kiểm `lease_expires_at` Phase 3 + `reconcile_execution` CAS + `force=False` mặc định ở endpoint `/reconcile`), H2 (`try/except` quanh `preflight`/`observe`/`cleanup` + abort sạch khi grant cạn lượt để 0 lock leak), H3 (bỏ `executescript()` trong `_migrate_v11_to_v12()` để đảm bảo transaction nguyên tử), H4 (sửa test race dùng `threading.Event` xác định rõ winner/loser + thêm regression tests H1/H2/H3/M1), M1 (đọc metadata mode từ adapter, chặn multi-step fail-closed `unsupported_multi_step`, bỏ fallback `"0.0.0.0"` & CAS `cleanup_status='pending'`), và M2 (trả & tính đúng hạn step-up thật + đủ 40 nhãn VI/EN `th-*`/`dt-plan-*` ở `/approvals`).

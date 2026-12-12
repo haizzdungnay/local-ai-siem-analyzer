@@ -7,6 +7,7 @@ import inspect
 import ipaddress
 import json
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from investigation_service import _build_default_catalog
@@ -39,10 +40,24 @@ _DISALLOWED_GENERIC_ACTIONS = frozenset({
 
 _BLOCK_IP_SCRIPT_SPEC = {
     "script_name": "wazuh-active-response-block-ip-temp",
-    "runtime": "fake_dry_run_in_r2",
+    "runtime": "wazuh_active_response_linux_v1",
     "effect": "temporary_firewall_drop_source_ip",
     "cleanup_on_ttl": True,
 }
+_PACKAGED_BLOCK_IP_SCRIPT_PATH = (
+    Path(__file__).resolve().parents[2]
+    / "scripts"
+    / "wazuh_active_response"
+    / "wazuh-active-response-block-ip-temp.sh"
+)
+
+
+def _compute_script_file_sha256(path: Path) -> str:
+    """Compute normalized LF SHA-256 digest of the packaged Active Response script."""
+    if not path.is_file():
+        raise FileNotFoundError(f"Packaged remediation script not found: {path}")
+    normalized = path.read_bytes().replace(b"\r\n", b"\n")
+    return hashlib.sha256(normalized).hexdigest()
 
 
 class RemediationPolicyError(ValueError):
@@ -218,7 +233,7 @@ class ActionRegistry:
             risk_level="medium",
             requires_step_up=True,
             script_name=_BLOCK_IP_SCRIPT_SPEC["script_name"],
-            script_sha256=_canonical_sha256(_BLOCK_IP_SCRIPT_SPEC),
+            script_sha256=_compute_script_file_sha256(_PACKAGED_BLOCK_IP_SCRIPT_PATH),
             input_schema={
                 "type": "object",
                 "properties": {

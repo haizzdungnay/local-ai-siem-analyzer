@@ -7,6 +7,7 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -78,7 +79,12 @@ from blueprints import (
     security_tests_bp,
     ui_bp,
 )
-from remediation_actions import ActionRegistry, RemediationPolicyError
+from remediation_actions import (
+    ActionRegistry,
+    RemediationPolicyError,
+    WazuhBlockIpAdapter,
+    normalize_remediation_config,
+)
 from remediation_planner import AssetInventory, ProtectedNetworkPolicy, RemediationPlanner, TargetAsset
 from remediation_store import ApprovalError, RemediationStore
 from remediation_worker import RemediationWorker, StatefulFakeAdapter
@@ -528,6 +534,52 @@ def _is_allowed_host(hostname, allowed_origins):
     return False
 
 
+def _build_remediation_adapter(cfg, rem_cfg, planner):
+    if rem_cfg["enabled"] and rem_cfg["execution_mode"] == "wazuh_active_response":
+        return WazuhBlockIpAdapter(
+            cfg.get("wazuh") or {},
+            allowed_live_agent_ids=rem_cfg["allowed_live_agent_ids"],
+            network_policy=planner.network_policy,
+            inventory=planner.inventory,
+            nat_shared_source_ips=rem_cfg["nat_shared_source_ips"],
+            min_wazuh_version=rem_cfg["min_wazuh_version"],
+        )
+    return StatefulFakeAdapter()
+
+
+class RemediationMaintenanceLoop:
+    """Opt-in daemon running durable remediation cleanups & stale lease reconciles."""
+
+    def __init__(self, worker: RemediationWorker, *, poll_seconds: int = 15):
+        self.worker = worker
+        self.poll_seconds = max(5, int(poll_seconds))
+        self.stop_event = threading.Event()
+        self.thread: threading.Thread | None = None
+
+    def run_once(self) -> None:
+        self.worker.run_due_cleanups()
+        self.worker.reconcile_stale_leases()
+
+    def _loop(self) -> None:
+        while not self.stop_event.wait(self.poll_seconds):
+            try:
+                self.run_once()
+            except Exception:
+                pass
+
+    def start(self) -> None:
+        if self.thread and self.thread.is_alive():
+            return
+        self.stop_event.clear()
+        self.thread = threading.Thread(target=self._loop, name="remediation-maintenance", daemon=True)
+        self.thread.start()
+
+    def stop(self, timeout: float = 5.0) -> None:
+        self.stop_event.set()
+        if self.thread:
+            self.thread.join(timeout)
+
+
 def create_app(config_path=DEFAULT_CONFIG, *, cfg=None, start_runtime=True):
     cfg = cfg or load_config(config_path)
     dashboard_cfg = _dashboard_cfg(cfg)
@@ -554,9 +606,9 @@ def create_app(config_path=DEFAULT_CONFIG, *, cfg=None, start_runtime=True):
     store = DashboardStore(database_path)
     operator_auth_service = OperatorAuthService(store, cfg)
     rem_store = RemediationStore(store)
-    rem_cfg = cfg.get("remediation") if isinstance(cfg.get("remediation"), dict) else {}
+    rem_cfg = normalize_remediation_config(cfg)
     inv_items = []
-    for item in rem_cfg.get("inventory", []) if isinstance(rem_cfg.get("inventory"), list) else []:
+    for item in rem_cfg.get("inventory", []):
         inv_items.append(TargetAsset(
             asset_id=item["asset_id"],
             agent_id=item["agent_id"],
@@ -583,14 +635,25 @@ def create_app(config_path=DEFAULT_CONFIG, *, cfg=None, start_runtime=True):
         ProtectedNetworkPolicy(protected_ips=protected_ips, protected_cidrs=protected_cidrs),
         ActionRegistry(),
     )
-    approval_service = ApprovalService(rem_store, operator_auth_service, rem_planner)
+    rem_adapter = _build_remediation_adapter(cfg, rem_cfg, rem_planner)
+    approval_service = ApprovalService(
+        rem_store,
+        operator_auth_service,
+        rem_planner,
+        execution_mode=getattr(rem_adapter, "execution_mode", "fake_dry_run"),
+    )
     remediation_worker = RemediationWorker(
         rem_store,
         rem_planner.registry,
         operator_auth_service.create_worker_identity("remediation-worker-1"),
-        StatefulFakeAdapter(),
+        rem_adapter,
         inventory=rem_planner.inventory,
         remediation_enabled=lambda: bool((cfg.get("remediation") or {}).get("enabled") is True),
+    )
+    remediation_maintenance = (
+        RemediationMaintenanceLoop(remediation_worker, poll_seconds=rem_cfg["cleanup_poll_seconds"])
+        if (start_runtime and rem_cfg["enabled"])
+        else None
     )
     analysis_service = AnalysisService(cfg, background_rag=start_runtime)
     runtime = DashboardRuntime(
@@ -618,6 +681,7 @@ def create_app(config_path=DEFAULT_CONFIG, *, cfg=None, start_runtime=True):
         REMEDIATION_PLANNER=rem_planner,
         APPROVAL_SERVICE=approval_service,
         REMEDIATION_WORKER=remediation_worker,
+        REMEDIATION_MAINTENANCE=remediation_maintenance,
         DASHBOARD_RUNTIME=runtime,
         DASHBOARD_ANALYSIS_SERVICE=analysis_service,
         SECURITY_TEST_RUNNER=security_test_runner,
@@ -757,6 +821,9 @@ def create_app(config_path=DEFAULT_CONFIG, *, cfg=None, start_runtime=True):
         analysis_service.warm_rag()
         runtime.start()
         atexit.register(runtime.stop)
+        if remediation_maintenance is not None:
+            remediation_maintenance.start()
+            atexit.register(remediation_maintenance.stop)
     return app
 
 
