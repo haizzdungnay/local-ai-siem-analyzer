@@ -44,11 +44,21 @@ def _require_remediation_enabled() -> None:
 def remediation_status():
     _require_authenticated_context("read")
     approval_svc = current_app.config["APPROVAL_SERVICE"]
+    executions = approval_svc.rem_store.list_executions(limit=200)
+    locks = approval_svc.rem_store.list_resource_locks()
     return jsonify({
         "remediation_enabled": _remediation_enabled(),
         "mode": "fake_dry_run",
         "runtime": approval_svc.rem_store.get_runtime_state(),
         "catalog": approval_svc.registry.unified_catalog(),
+        "worker": {
+            "mode": "fake_dry_run",
+            "active_locks": len(locks),
+            "uncertain_count": sum(1 for ex in executions if ex.get("status") == "uncertain"),
+            "pending_cleanup_count": sum(
+                1 for ex in executions if ex.get("cleanup_required") and ex.get("cleanup_status") == "pending"
+            ),
+        },
     })
 
 
@@ -80,6 +90,52 @@ def list_remediation_executions():
     approval_svc = current_app.config["APPROVAL_SERVICE"]
     plan_id = request.args.get("plan_id") or None
     return jsonify({"executions": approval_svc.rem_store.list_executions(plan_id=plan_id)})
+
+
+@approvals_bp.get("/api/remediation/executions/<execution_id>/journal")
+def get_remediation_execution_journal(execution_id):
+    _require_authenticated_context("read")
+    approval_svc = current_app.config["APPROVAL_SERVICE"]
+    ex = approval_svc.rem_store.get_execution(execution_id)
+    if ex is None:
+        return dashboard._error("Không tìm thấy execution", 404)
+    return jsonify({
+        "execution": ex,
+        "journal": approval_svc.rem_store.list_dispatch_journal(execution_id=execution_id),
+        "resource_locks": [
+            lk for lk in approval_svc.rem_store.list_resource_locks()
+            if lk.get("execution_id") == execution_id
+        ],
+    })
+
+
+@approvals_bp.post("/api/remediation/executions/<execution_id>/reconcile")
+def reconcile_remediation_execution(execution_id):
+    dashboard._validate_origin()
+    auth, ctx = _require_authenticated_context("admin_settings")
+    auth.require_permission(ctx, "admin_settings", risk_level="medium")
+    body = dashboard._json_body()
+    if set(body) - {"force"}:
+        raise ValueError("Payload reconcile execution chứa trường không hỗ trợ")
+    worker = current_app.config.get("REMEDIATION_WORKER")
+    if worker is None:
+        raise ApprovalError("worker_unavailable", "RemediationWorker chưa được cấu hình", 500)
+    res = worker.reconcile_execution(execution_id, force_running_reconcile=bool(body.get("force", True)))
+    return jsonify({"execution": res}), 200
+
+
+@approvals_bp.post("/api/remediation/executions/<execution_id>/cleanup")
+def cleanup_remediation_execution(execution_id):
+    dashboard._validate_origin()
+    _require_authenticated_context("revoke")
+    body = dashboard._json_body()
+    if body:
+        raise ValueError("Payload cleanup không nhận trường bổ sung")
+    worker = current_app.config.get("REMEDIATION_WORKER")
+    if worker is None:
+        raise ApprovalError("worker_unavailable", "RemediationWorker chưa được cấu hình", 500)
+    res = worker.run_cleanup(execution_id)
+    return jsonify({"execution": res}), 200
 
 
 @approvals_bp.get("/api/remediation/grants")

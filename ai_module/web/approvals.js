@@ -738,7 +738,17 @@
         tr.appendChild(el('td', null, `${ex.execution_mode} · #${ex.attempt_count}`));
         tr.appendChild(el('td', null, `${ex.cleanup_status} (${ex.cleanup_owner || '-'})`));
         const actTd = el('td');
-        actTd.textContent = ex.finished_at || ex.deadline_at || '-';
+        if (ex.status === 'uncertain' && hasPermission('admin_settings')) {
+          const recBtn = el('button', { type: 'button', class: 'secondary' }, t('reconcileExec'));
+          recBtn.addEventListener('click', () => reconcileExecution(ex.execution_id, recBtn));
+          actTd.appendChild(recBtn);
+        } else if (ex.status === 'succeeded' && ex.cleanup_required && ex.cleanup_status === 'pending' && hasPermission('revoke')) {
+          const clnBtn = el('button', { type: 'button', class: 'secondary' }, t('cleanupExec'));
+          clnBtn.addEventListener('click', () => cleanupExecution(ex.execution_id, clnBtn));
+          actTd.appendChild(clnBtn);
+        } else {
+          actTd.textContent = ex.finished_at || ex.deadline_at || '-';
+        }
         tr.appendChild(actTd);
         execBody.appendChild(tr);
       });
@@ -870,6 +880,32 @@
       });
       await refreshAll();
       setStatusMessage(t('grantRevokedOk'));
+    } catch (err) {
+      setErrorMessage(err.message);
+    } finally {
+      setButtonBusy(btn, false);
+    }
+  }
+
+  async function reconcileExecution(executionId, btn) {
+    setButtonBusy(btn, true);
+    try {
+      await apiPost(`/api/remediation/executions/${encodeURIComponent(executionId)}/reconcile`, { force: true });
+      await refreshAll();
+      setStatusMessage(t('execReconciledOk'));
+    } catch (err) {
+      setErrorMessage(err.message);
+    } finally {
+      setButtonBusy(btn, false);
+    }
+  }
+
+  async function cleanupExecution(executionId, btn) {
+    setButtonBusy(btn, true);
+    try {
+      await apiPost(`/api/remediation/executions/${encodeURIComponent(executionId)}/cleanup`, {});
+      await refreshAll();
+      setStatusMessage(t('execCleanupOk'));
     } catch (err) {
       setErrorMessage(err.message);
     } finally {

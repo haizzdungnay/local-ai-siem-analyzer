@@ -12,7 +12,7 @@ from dashboard_time import format_utc, parse_utc, utc_now
 from llm import normalize_llm_parameters
 
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 JOB_PHASES = {
     "queued", "fetching_alerts", "preparing_analysis", "calling_ollama",
     "analyzing_attack_chain", "saving_result", "completed", "failed", "cancelled",
@@ -239,7 +239,7 @@ def _remediation_approval_schema(connection):
             request_id TEXT NOT NULL,
             target_agent_id TEXT NOT NULL,
             status TEXT NOT NULL CHECK(status IN (
-                'queued','running','succeeded','failed','uncertain','cancelled','expired'
+                'queued','running','succeeded','failed','uncertain','cancelled','expired','paused_for_reapproval'
             )),
             execution_mode TEXT NOT NULL DEFAULT 'fake_dry_run',
             lease_owner TEXT,
@@ -254,6 +254,9 @@ def _remediation_approval_schema(connection):
             )),
             cleanup_owner TEXT NOT NULL DEFAULT '',
             cleanup_result_json TEXT NOT NULL DEFAULT '{}',
+            fencing_token INTEGER NOT NULL DEFAULT 0,
+            resource_key TEXT NOT NULL DEFAULT '',
+            cleanup_deadline_at TEXT,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL,
             finished_at TEXT
@@ -366,6 +369,52 @@ def _remediation_approval_schema(connection):
             updated_at TEXT NOT NULL,
             UNIQUE(channel, external_actor_id)
         );
+    """)
+
+
+def _remediation_worker_schema(connection):
+    """Create R4.1 per-resource locks and durable dispatch journal tables."""
+    connection.executescript("""
+        CREATE TABLE IF NOT EXISTS remediation_resource_locks (
+            resource_key TEXT PRIMARY KEY,
+            execution_id TEXT NOT NULL,
+            plan_id TEXT NOT NULL,
+            lease_owner TEXT NOT NULL,
+            fencing_token INTEGER NOT NULL DEFAULT 1,
+            status TEXT NOT NULL CHECK(status IN ('locked','uncertain_hold')),
+            lease_expires_at TEXT NOT NULL,
+            acquired_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_remediation_resource_locks_exp
+            ON remediation_resource_locks(status, lease_expires_at);
+
+        CREATE TABLE IF NOT EXISTS remediation_dispatch_journal (
+            dispatch_id TEXT PRIMARY KEY,
+            execution_id TEXT NOT NULL REFERENCES remediation_executions(execution_id) ON DELETE CASCADE,
+            plan_id TEXT NOT NULL,
+            step_index INTEGER NOT NULL,
+            idempotency_key TEXT NOT NULL,
+            resource_key TEXT NOT NULL,
+            lease_owner TEXT NOT NULL,
+            fencing_token INTEGER NOT NULL,
+            phase TEXT NOT NULL CHECK(phase IN (
+                'intent_recorded','dispatched','verified','failed','uncertain',
+                'reconciled_applied','reconciled_absent','paused_for_reapproval','cancelled'
+            )),
+            preflight_json TEXT NOT NULL DEFAULT '{}',
+            adapter_result_json TEXT NOT NULL DEFAULT '{}',
+            reconcile_json TEXT NOT NULL DEFAULT '{}',
+            error_code TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            finished_at TEXT,
+            UNIQUE(execution_id, step_index, idempotency_key)
+        );
+        CREATE INDEX IF NOT EXISTS idx_remediation_dispatch_journal_exec
+            ON remediation_dispatch_journal(execution_id, step_index);
+        CREATE INDEX IF NOT EXISTS idx_remediation_dispatch_journal_phase
+            ON remediation_dispatch_journal(phase, updated_at);
     """)
 
 
@@ -632,6 +681,7 @@ class DashboardStore:
                 _delivery_schema(connection)
                 _operator_auth_schema(connection)
                 _remediation_approval_schema(connection)
+                _remediation_worker_schema(connection)
                 connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
             elif version in {1, 2}:
                 if version == 1:
@@ -726,6 +776,10 @@ class DashboardStore:
             version = connection.execute("PRAGMA user_version").fetchone()[0]
         if version == 10:
             self._ensure_v11_remediation_approval()
+        with closing(self._connect()) as connection:
+            version = connection.execute("PRAGMA user_version").fetchone()[0]
+        if version == 11:
+            self._migrate_v11_to_v12()
         self._ensure_history_indexes()
 
     def _ensure_v10_operator_auth(self):
@@ -743,6 +797,76 @@ class DashboardStore:
                 return
             _remediation_approval_schema(connection)
             connection.execute("PRAGMA user_version=11")
+
+    def _migrate_v11_to_v12(self):
+        """Add R4.1 paused_for_reapproval status, worker lock & dispatch journal tables."""
+        connection = sqlite3.connect(self.path, timeout=5, isolation_level=None)
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA busy_timeout=5000")
+        connection.execute("PRAGMA foreign_keys=OFF")
+        try:
+            if connection.execute("PRAGMA user_version").fetchone()[0] != 11:
+                return
+            connection.execute("BEGIN IMMEDIATE")
+            connection.executescript("""
+                CREATE TABLE remediation_executions_v12 (
+                    execution_id TEXT PRIMARY KEY,
+                    approval_id TEXT NOT NULL UNIQUE REFERENCES plan_approvals(approval_id),
+                    plan_id TEXT NOT NULL REFERENCES remediation_plans(plan_id),
+                    plan_sha256 TEXT NOT NULL,
+                    request_id TEXT NOT NULL,
+                    target_agent_id TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK(status IN (
+                        'queued','running','succeeded','failed','uncertain','cancelled','expired','paused_for_reapproval'
+                    )),
+                    execution_mode TEXT NOT NULL DEFAULT 'fake_dry_run',
+                    lease_owner TEXT,
+                    lease_expires_at TEXT,
+                    deadline_at TEXT NOT NULL,
+                    attempt_count INTEGER NOT NULL DEFAULT 0,
+                    result_json TEXT NOT NULL DEFAULT '{}',
+                    error_code TEXT NOT NULL DEFAULT '',
+                    cleanup_required INTEGER NOT NULL DEFAULT 1,
+                    cleanup_status TEXT NOT NULL DEFAULT 'pending' CHECK(cleanup_status IN (
+                        'pending','completed','failed','not_needed'
+                    )),
+                    cleanup_owner TEXT NOT NULL DEFAULT '',
+                    cleanup_result_json TEXT NOT NULL DEFAULT '{}',
+                    fencing_token INTEGER NOT NULL DEFAULT 0,
+                    resource_key TEXT NOT NULL DEFAULT '',
+                    cleanup_deadline_at TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    finished_at TEXT
+                );
+                INSERT INTO remediation_executions_v12(
+                    execution_id, approval_id, plan_id, plan_sha256, request_id, target_agent_id,
+                    status, execution_mode, lease_owner, lease_expires_at, deadline_at,
+                    attempt_count, result_json, error_code, cleanup_required, cleanup_status,
+                    cleanup_owner, cleanup_result_json, fencing_token, resource_key,
+                    cleanup_deadline_at, created_at, updated_at, finished_at
+                )
+                SELECT
+                    execution_id, approval_id, plan_id, plan_sha256, request_id, target_agent_id,
+                    status, execution_mode, lease_owner, lease_expires_at, deadline_at,
+                    attempt_count, result_json, error_code, cleanup_required, cleanup_status,
+                    cleanup_owner, cleanup_result_json, 0, '', NULL,
+                    created_at, updated_at, finished_at
+                FROM remediation_executions;
+                DROP TABLE remediation_executions;
+                ALTER TABLE remediation_executions_v12 RENAME TO remediation_executions;
+                CREATE INDEX IF NOT EXISTS idx_remediation_executions_status_lease
+                    ON remediation_executions(status, deadline_at, lease_expires_at);
+            """)
+            _remediation_worker_schema(connection)
+            connection.execute("PRAGMA user_version=12")
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.execute("PRAGMA foreign_keys=ON")
+            connection.close()
 
     def _ensure_history_indexes(self):
         """Indexes used by bounded history pages; safe for every existing schema."""
@@ -1169,6 +1293,20 @@ class DashboardStore:
                     """UPDATE remediation_runtime_state
                        SET recovery_required=1, recovery_reason='db_restored', updated_at=?
                        WHERE singleton=1""",
+                    (now_iso,),
+                )
+            if "remediation_resource_locks" in tables:
+                connection.execute(
+                    """UPDATE remediation_resource_locks
+                       SET status='uncertain_hold', updated_at=?
+                       WHERE status='locked'""",
+                    (now_iso,),
+                )
+            if "remediation_dispatch_journal" in tables:
+                connection.execute(
+                    """UPDATE remediation_dispatch_journal
+                       SET phase='uncertain', error_code='db_restored', updated_at=?
+                       WHERE phase IN ('intent_recorded','dispatched')""",
                     (now_iso,),
                 )
             if "remediation_events" in tables:

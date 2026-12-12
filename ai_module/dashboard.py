@@ -81,6 +81,7 @@ from blueprints import (
 from remediation_actions import ActionRegistry, RemediationPolicyError
 from remediation_planner import AssetInventory, ProtectedNetworkPolicy, RemediationPlanner, TargetAsset
 from remediation_store import ApprovalError, RemediationStore
+from remediation_worker import RemediationWorker, StatefulFakeAdapter
 from approval_service import ApprovalService
 
 
@@ -583,6 +584,14 @@ def create_app(config_path=DEFAULT_CONFIG, *, cfg=None, start_runtime=True):
         ActionRegistry(),
     )
     approval_service = ApprovalService(rem_store, operator_auth_service, rem_planner)
+    remediation_worker = RemediationWorker(
+        rem_store,
+        rem_planner.registry,
+        operator_auth_service.create_worker_identity("remediation-worker-1"),
+        StatefulFakeAdapter(),
+        inventory=rem_planner.inventory,
+        remediation_enabled=lambda: bool((cfg.get("remediation") or {}).get("enabled") is True),
+    )
     analysis_service = AnalysisService(cfg, background_rag=start_runtime)
     runtime = DashboardRuntime(
         store, cfg, analysis_service,
@@ -608,6 +617,7 @@ def create_app(config_path=DEFAULT_CONFIG, *, cfg=None, start_runtime=True):
         REMEDIATION_STORE=rem_store,
         REMEDIATION_PLANNER=rem_planner,
         APPROVAL_SERVICE=approval_service,
+        REMEDIATION_WORKER=remediation_worker,
         DASHBOARD_RUNTIME=runtime,
         DASHBOARD_ANALYSIS_SERVICE=analysis_service,
         SECURITY_TEST_RUNNER=security_test_runner,

@@ -373,3 +373,42 @@ class RemediationStore:
             data["payload"] = json.loads(data.pop("payload_json"))
             out.append(data)
         return out
+
+    def list_dispatch_journal(
+        self,
+        *,
+        execution_id: str | None = None,
+        phase: str | None = None,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        checked_limit = max(1, min(int(limit), 500))
+        clauses = []
+        params: list[Any] = []
+        if execution_id:
+            clauses.append("execution_id=?")
+            params.append(execution_id)
+        if phase:
+            clauses.append("phase=?")
+            params.append(phase)
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(checked_limit)
+        with closing(self.store._connect()) as connection:
+            rows = connection.execute(
+                f"SELECT * FROM remediation_dispatch_journal {where_sql} ORDER BY created_at ASC, step_index ASC LIMIT ?",
+                tuple(params),
+            ).fetchall()
+        out = []
+        for row in rows:
+            item = dict(row)
+            item["preflight"] = json.loads(item.pop("preflight_json"))
+            item["adapter_result"] = json.loads(item.pop("adapter_result_json"))
+            item["reconcile"] = json.loads(item.pop("reconcile_json"))
+            out.append(item)
+        return out
+
+    def list_resource_locks(self) -> list[dict[str, Any]]:
+        with closing(self.store._connect()) as connection:
+            rows = connection.execute(
+                "SELECT * FROM remediation_resource_locks ORDER BY acquired_at DESC"
+            ).fetchall()
+        return [dict(row) for row in rows]

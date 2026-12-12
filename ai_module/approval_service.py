@@ -976,6 +976,14 @@ class ApprovalService:
                 (now_iso,),
             )
             conn.execute(
+                "UPDATE remediation_dispatch_journal SET phase='uncertain', error_code='restore_interrupted', updated_at=? WHERE phase IN ('intent_recorded','dispatched')",
+                (now_iso,),
+            )
+            conn.execute(
+                "UPDATE remediation_resource_locks SET status='uncertain_hold', updated_at=? WHERE status='locked'",
+                (now_iso,),
+            )
+            conn.execute(
                 "UPDATE remediation_runtime_state SET recovery_required=0, recovery_reason='', updated_at=? WHERE singleton=1",
                 (now_iso,),
             )
