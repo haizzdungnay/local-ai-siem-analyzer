@@ -2,6 +2,11 @@
 
 Ngày cập nhật 2026-12-12
 
+## Vá kiểm toán Chặng 1 (`#21`, `#24`, 2026-12-12)
+
+- Đã khắc phục triệt để 6 lỗi kiểm toán sau `5b164ed`: H1 (CAS `fencing_token` + kiểm `lease_expires_at` Phase 3 + `reconcile_execution` CAS + `force=False` mặc định ở endpoint `/reconcile`), H2 (`try/except` quanh `preflight`/`observe`/`cleanup` + abort sạch khi grant cạn lượt để 0 lock leak), H3 (bỏ `executescript()` trong `_migrate_v11_to_v12()` để đảm bảo transaction nguyên tử), H4 (sửa test race dùng `threading.Event` xác định rõ winner/loser + thêm regression tests H1/H2/H3/M1), M1 (đọc metadata mode từ adapter, chặn multi-step fail-closed `unsupported_multi_step`, bỏ fallback `"0.0.0.0"` & CAS `cleanup_status='pending'`), và M2 (trả & tính đúng hạn step-up thật + đủ 40 nhãn VI/EN `th-*`/`dt-plan-*` ở `/approvals`).
+- Verification: test race lặp 10/10 pass; focused suite **52 passed**; full `python -m pytest tests -q -p no:cacheprovider` đạt **1092 passed, 2 skipped**; `node --check ai_module/web/app.js`, `node --check ai_module/web/approvals.js`, `python -m compileall -q ai_module eval tests`, `python scripts/check_tracked_secrets.py`, `git diff --check` đều PASS.
+
 ## R4.1 (#21) — Worker thực thi, Preflight, Journal & Reconcile (2026-12-12)
 
 - R4.1 (#21, `2026-12-12`): triển khai `ai_module/remediation_worker.py` (`RemediationWorker`, `StatefulFakeAdapter`, khóa theo tài nguyên `remediation_resource_locks` + `fencing_token`, journal bền vững `remediation_dispatch_journal` trước/sau dispatch, preflight đầy đủ và chuyển `paused_for_reapproval` khi state drift/scope đổi/evidence quá hạn, xử lý crash/timeout/mất response sang `uncertain` không retry mù, `reconcile_execution`/`reconcile_stale_leases` qua `observe`, và durable cleanup độc lập kill switch/revoke/phiên operator); nâng SQLite lên `SCHEMA_VERSION = 12` (`ai_module/dashboard_store.py`, `ai_module/remediation_store.py`, `ai_module/approval_service.py`) kèm bảo vệ khi `restore_retention_backup()`; nối `REMEDIATION_WORKER` và các endpoint `/api/remediation/executions/<id>/journal|reconcile|cleanup` vào `ai_module/dashboard.py`, `ai_module/blueprints/approvals.py`, `ai_module/web/approvals.js` (0 `innerHTML`, giữ mặc định `remediation.enabled: false`).

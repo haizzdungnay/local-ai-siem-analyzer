@@ -420,6 +420,10 @@ def test_step_up_reauth_enforcement_channel_downgrade_and_risk_escalation(tmp_pa
 
     # Login WITHOUT reauth first
     client, csrf = _login_client(app, "soc-approver-1", "Approver1-Pass!2026", reauth=False)
+    st_no_reauth = client.get("/api/auth/status").get_json()
+    assert st_no_reauth["reauth_satisfied"] is False
+    assert st_no_reauth["reauth_expires_at"] is None
+    assert st_no_reauth["reauth_window_seconds"] == 300
     plan = client.post(
         "/api/remediation/plans",
         json={
@@ -453,6 +457,9 @@ def test_step_up_reauth_enforcement_channel_downgrade_and_risk_escalation(tmp_pa
     )
     assert reauth_res.status_code == 200
     csrf_reauth = reauth_res.get_json()["csrf_token"]
+    st_fresh = client.get("/api/auth/status").get_json()
+    assert st_fresh["reauth_satisfied"] is True
+    assert st_fresh["reauth_expires_at"] == "2026-12-12T10:05:00.000Z"
 
     # Weaker channel cannot confirm a step-up action
     auth_svc = app.config["OPERATOR_AUTH_SERVICE"]
@@ -485,6 +492,9 @@ def test_step_up_reauth_enforcement_channel_downgrade_and_risk_escalation(tmp_pa
     with app.config["DASHBOARD_STORE"].transaction() as conn:
         conn.execute("UPDATE remediation_plans SET risk_level='medium' WHERE plan_id=?", (plan_id,))
     now[0] += timedelta(seconds=301)
+    st_expired = client.get("/api/auth/status").get_json()
+    assert st_expired["reauth_satisfied"] is False
+    assert st_expired["reauth_expires_at"] == "2026-12-12T10:05:00.000Z"
     stale_reauth = client.post(
         f"/api/remediation/plans/{plan_id}/confirm",
         json={"expected_plan_sha256": plan["plan_sha256"], "challenge_token": challenge_token},
@@ -553,6 +563,15 @@ def test_web_approval_static_ui_contract_accessibility_vi_en_and_no_innerhtml():
     assert "localStorage.setItem('csrf" not in js
     assert "localStorage.setItem('challenge" not in js
     assert ".approval-step-grid { grid-template-columns: 1fr; }" in css
+
+    # Verify step-up expiry uses computed expiry rather than raw reauth_at timestamp
+    assert "${t('stepUpFresh')} (${state.operator.reauth_at})" not in js
+    assert "state.reauthExpiresAt" in js
+
+    # Verify every table header th-* and detail dt-plan-* id in approvals.html is mapped in applyStaticI18n
+    import re
+    for id_match in re.findall(r'id="((?:th|dt-plan)-[a-z0-9-]+)"', html):
+        assert f"'{id_match}'" in js, f"Missing i18n mapping for #{id_match} in approvals.js"
 
     # Verify JS syntax with node --check when available
     node_bin = shutil.which("node")

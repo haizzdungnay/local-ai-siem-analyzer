@@ -326,13 +326,19 @@ def test_stale_lease_never_blind_steals_and_two_workers_same_resource_no_duplica
     _, _, ex2 = _approve_plan(monkeypatch, now=now[0], auth=auth, planner=planner, approval=approval, request_id="req-race-2")
 
     orig_preflight = adapter.preflight
-    entered_barrier = threading.Barrier(2)
+    loser_done = threading.Event()
+    winner_lock = threading.Lock()
+    winner_seen = {"flag": False}
 
     def slow_preflight(**kwargs):
-        # Hold worker1 inside preflight briefly if it runs first so worker2 overlaps on resource lock
-        result = orig_preflight(**kwargs)
-        time.sleep(0.05)
-        return result
+        is_first = False
+        with winner_lock:
+            if not winner_seen["flag"]:
+                winner_seen["flag"] = True
+                is_first = True
+        if is_first:
+            loser_done.wait(timeout=5.0)
+        return orig_preflight(**kwargs)
 
     with monkeypatch.context() as mp:
         mp.setattr(adapter, "preflight", slow_preflight)
@@ -340,21 +346,30 @@ def test_stale_lease_never_blind_steals_and_two_workers_same_resource_no_duplica
         def run_one(pair):
             w, eid = pair
             try:
-                return ("ok", w.claim_and_execute(eid, lease_seconds=60)["status"])
+                status = w.claim_and_execute(eid, lease_seconds=60)["status"]
+                return ("ok", status, w, eid)
             except ApprovalError as exc:
-                return ("err", exc.code)
+                loser_done.set()
+                return ("err", exc.code, w, eid)
+            finally:
+                # Ensure the winner never hangs if anything unexpected raises
+                if not winner_seen["flag"]:
+                    loser_done.set()
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             race_results = list(pool.map(run_one, [(worker1, ex1), (worker2, ex2)]))
 
-    ok_count = sum(1 for r in race_results if r[0] == "ok")
-    err_codes = [r[1] for r in race_results if r[0] == "err"]
-    assert ok_count == 1
-    assert err_codes == ["resource_locked"]
+    winners = [r for r in race_results if r[0] == "ok"]
+    losers = [r for r in race_results if r[0] == "err"]
+    assert len(winners) == 1
+    assert [r[1] for r in losers] == ["resource_locked"]
     assert len(adapter.dispatch_calls) == 1
     assert len(adapter.applied_rules) == 1
 
-    # Now simulate stale lease on a fresh lock: worker2 must NOT steal expired lock for ex2
+    winner_ex = winners[0][3]
+    loser_worker, loser_ex = losers[0][2], losers[0][3]
+
+    # Now simulate stale lease on a fresh lock: loser_worker must NOT steal expired lock for loser_ex
     with rem_store.tx_with_busy_retry() as conn:
         now_iso = rem_store.check_and_advance_clock(conn, now[0])
         conn.execute(
@@ -364,9 +379,9 @@ def test_stale_lease_never_blind_steals_and_two_workers_same_resource_no_duplica
                ) VALUES(?,?,?,?,?,'locked',?,?,?)""",
             (
                 "agent:001:block_ip:203.0.113.50",
-                ex1,
-                rem_store.get_execution(ex1)["plan_id"],
-                "worker-1",
+                winner_ex,
+                rem_store.get_execution(winner_ex)["plan_id"],
+                winners[0][2].worker_identity.service_id,
                 99,
                 "2026-12-12T09:55:00Z",
                 now_iso,
@@ -374,7 +389,7 @@ def test_stale_lease_never_blind_steals_and_two_workers_same_resource_no_duplica
             ),
         )
     with pytest.raises(ApprovalError) as stale_exc:
-        worker2.claim_and_execute(ex2)
+        loser_worker.claim_and_execute(loser_ex)
     assert stale_exc.value.code == "stale_lease_requires_reconcile"
     assert len(adapter.dispatch_calls) == 1
 
@@ -569,3 +584,334 @@ def test_v11_to_v12_migration_and_backup_restore_marks_in_flight_uncertain(tmp_p
     journal = rem_store.list_dispatch_journal(execution_id=ex_id)
     assert journal and journal[0]["phase"] == "uncertain"
     assert journal[0]["error_code"] == "db_restored"
+
+
+def test_h1_phase3_lease_expired_and_phase4_stale_fencing_token_cannot_overwrite_reconciled(tmp_path, monkeypatch):
+    now = [datetime(2026, 12, 12, 10, 0, 0, tzinfo=timezone.utc)]
+    store, auth, inventory, planner, rem_store, approval, adapter, _ = _setup_worker_env(
+        tmp_path, clock=lambda: now[0], remediation_enabled=True,
+    )
+
+    # 1. Lease expires between Phase 1 and Phase 3 -> abort lease_expired, 0 dispatch, 0 lock leak
+    _, _, ex_lease = _approve_plan(monkeypatch, now=now[0], auth=auth, planner=planner, approval=approval, request_id="req-h1-lease")
+
+    def advance_past_lease(**kwargs):
+        now[0] += timedelta(seconds=120)
+        return StatefulFakeAdapter.preflight(adapter, **kwargs)
+
+    w_lease = RemediationWorker(
+        rem_store, ActionRegistry(), auth.create_worker_identity("w-lease"), adapter,
+        inventory=inventory, remediation_enabled=True, clock=lambda: now[0],
+    )
+    with monkeypatch.context() as mp:
+        mp.setattr(adapter, "preflight", advance_past_lease)
+        res_lease = w_lease.claim_and_execute(ex_lease, lease_seconds=60)
+    assert res_lease["status"] == "cancelled"
+    assert res_lease["error_code"] == "lease_expired"
+    assert adapter.dispatch_calls == []
+    assert rem_store.list_resource_locks() == []
+
+    # 2. Stale worker finishes Phase 4 after reconcile already resolved & cleaned execution -> must NOT overwrite!
+    _, _, ex_cas = _approve_plan(monkeypatch, now=now[0], auth=auth, planner=planner, approval=approval, request_id="req-h1-cas")
+    w_reconciler = RemediationWorker(
+        rem_store, ActionRegistry(), auth.create_worker_identity("w-stale"), adapter,
+        inventory=inventory, remediation_enabled=True, clock=lambda: now[0],
+    )
+
+    def steal_via_reconcile(_dispatch_id, _dispatch_res):
+        rec = w_reconciler.reconcile_execution(ex_cas, force_running_reconcile=True, now=now[0])
+        assert rec["status"] == "succeeded"
+        cln = w_reconciler.run_cleanup(ex_cas, now=now[0])
+        assert cln["cleanup_status"] == "completed"
+        # Simulate another worker acquiring a lock on the same resource before stale worker tries Phase 4
+        with rem_store.tx_with_busy_retry() as conn:
+            iso = rem_store.check_and_advance_clock(conn, now[0])
+            conn.execute(
+                """INSERT INTO remediation_resource_locks(
+                       resource_key, execution_id, plan_id, lease_owner, fencing_token,
+                       status, lease_expires_at, acquired_at, updated_at
+                   ) VALUES('agent:001:block_ip:203.0.113.50','exec-newer','plan-newer','w-newer',999,'locked',?,?,?)""",
+                (iso, iso, iso),
+            )
+
+    w_stale = RemediationWorker(
+        rem_store, ActionRegistry(), auth.create_worker_identity("w-stale"), adapter,
+        inventory=inventory, remediation_enabled=True, clock=lambda: now[0],
+        after_dispatch_before_journal_hook=steal_via_reconcile,
+    )
+    final_ex = w_stale.claim_and_execute(ex_cas)
+    assert final_ex["status"] == "succeeded"
+    assert final_ex["cleanup_status"] == "completed"
+    # Newer worker's lock must remain intact
+    locks = rem_store.list_resource_locks()
+    assert len(locks) == 1 and locks[0]["execution_id"] == "exec-newer"
+    events = rem_store.list_events(request_id="req-h1-cas")
+    assert any(ev["event_type"] == "execution_stale_worker_ignored" for ev in events)
+
+
+def test_h1_http_reconcile_defaults_force_false_for_active_running_lease(tmp_path, monkeypatch):
+    now = [datetime(2026, 12, 12, 10, 0, 0, tzinfo=timezone.utc)]
+    cfg = {
+        "ollama": {"base_url": "http://localhost:11434", "model": "qwen2.5:3b", "timeout": 5},
+        "wazuh_indexer": {
+            "host": "192.0.2.10", "port": 9200, "protocol": "https",
+            "user": "reader", "password": "CHANGE_ME", "verify_ssl": False,
+        },
+        "extractor": {"fields": ["rule.id", "full_log"]},
+        "rag": {"enabled": False},
+        "notifications": {
+            "telegram": {"env_file": "telegram.test-missing.env"},
+            "gmail": {"env_file": "gmail.test-missing.env"},
+        },
+        "dashboard": {
+            "host": "127.0.0.1", "port": 8765,
+            "database_path": str(tmp_path / "force_false.db"),
+            "allowed_models": ["qwen2.5:3b", "qwen2.5:7b"],
+        },
+        "operator_auth": {
+            "enabled": True,
+            "bootstrap_operator": {
+                "operator_id": "op-app", "username": "soc-approver", "role": "approver",
+                "password_hash": hash_operator_password("Http-ForceFalse-Pass!2026"),
+            },
+        },
+        "remediation": {
+            "enabled": True,
+            "inventory": [{
+                "asset_id": "asset-001", "agent_id": "001",
+                "hostname": "victim-ubuntu", "ip_address": "198.51.100.20",
+                "inventory_revision": "rev-1",
+            }],
+        },
+    }
+    app = dashboard.create_app(cfg=cfg, start_runtime=False)
+    client = app.test_client()
+    login = client.post("/api/auth/login", json={"username": "soc-approver", "password": "Http-ForceFalse-Pass!2026"})
+    csrf = login.get_json()["csrf_token"]
+    reauth = client.post("/api/auth/reauth", json={"password": "Http-ForceFalse-Pass!2026"}, headers={"X-CSRF-Token": csrf})
+    csrf = reauth.get_json()["csrf_token"]
+
+    snapshot = _make_evidence(monkeypatch, now=now[0], request_id="req-force-false")
+    created = client.post(
+        "/api/remediation/plans",
+        json={
+            "request_id": "req-force-false", "target_agent_id": "001",
+            "expected_inventory_revision": "rev-1",
+            "steps": [{"action_id": "block_source_ip_temporary", "parameters": {"source_ip": "203.0.113.50"}}],
+            "evidence_snapshot": snapshot,
+        },
+        headers={"X-CSRF-Token": csrf},
+    ).get_json()["plan"]
+    rev = client.post(f"/api/remediation/plans/{created['plan_id']}/review", json={}, headers={"X-CSRF-Token": csrf}).get_json()
+    ex_id = client.post(
+        f"/api/remediation/plans/{created['plan_id']}/confirm",
+        json={"expected_plan_sha256": created["plan_sha256"], "challenge_token": rev["challenge_token"]},
+        headers={"X-CSRF-Token": csrf},
+    ).get_json()["execution_id"]
+
+    # Put execution into running with active future lease
+    future_exp = (datetime.now(timezone.utc) + timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with app.config["DASHBOARD_STORE"].transaction() as conn:
+        conn.execute(
+            "UPDATE remediation_executions SET status='running', lease_owner='w1', lease_expires_at=? WHERE execution_id=?",
+            (future_exp, ex_id),
+        )
+    # Without explicit force=true -> 409 lease_still_active
+    blocked = client.post(
+        f"/api/remediation/executions/{ex_id}/reconcile",
+        json={},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert blocked.status_code == 409
+    assert blocked.get_json()["code"] == "lease_still_active"
+    # With explicit force=true -> 200
+    forced = client.post(
+        f"/api/remediation/executions/{ex_id}/reconcile",
+        json={"force": True},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert forced.status_code == 200
+
+
+def test_h2_preflight_exception_grant_exhausted_observe_and_cleanup_errors_never_leak_locks(tmp_path, monkeypatch):
+    now = [datetime(2026, 12, 12, 10, 0, 0, tzinfo=timezone.utc)]
+    store, auth, inventory, planner, rem_store, approval, adapter, worker = _setup_worker_env(
+        tmp_path, clock=lambda: now[0], remediation_enabled=True,
+    )
+
+    # 1. adapter.preflight raises ConnectionError -> paused_for_reapproval (preflight_error), 0 lock leak
+    _, _, ex_pf = _approve_plan(monkeypatch, now=now[0], auth=auth, planner=planner, approval=approval, request_id="req-h2-pf")
+    with monkeypatch.context() as mp:
+        def raise_conn(**_k):
+            raise ConnectionError("wazuh_manager_unreachable")
+
+        mp.setattr(adapter, "preflight", raise_conn)
+        res_pf = worker.claim_and_execute(ex_pf)
+    assert res_pf["status"] == "paused_for_reapproval"
+    assert res_pf["error_code"] == "preflight_error"
+    assert rem_store.list_resource_locks() == []
+    assert adapter.dispatch_calls == []
+
+    # 2. Write grant revoked/exhausted between Phase 1 and Phase 3 -> cancelled (grant_exhausted), 0 lock leak
+    _, _, ex_gr = _approve_plan(monkeypatch, now=now[0], auth=auth, planner=planner, approval=approval, request_id="req-h2-gr")
+
+    def revoke_grant_after_phase1(**kwargs):
+        with store.transaction() as conn:
+            conn.execute("UPDATE tool_grants SET status='revoked' WHERE request_id='req-h2-gr'")
+        return StatefulFakeAdapter.preflight(adapter, **kwargs)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(adapter, "preflight", revoke_grant_after_phase1)
+        res_gr = worker.claim_and_execute(ex_gr)
+    assert res_gr["status"] == "cancelled"
+    assert res_gr["error_code"] == "grant_exhausted"
+    assert rem_store.list_resource_locks() == []
+    assert adapter.dispatch_calls == []
+
+    # 3. observe() raises RuntimeError -> uncertain (reconcile_inconclusive) instead of crashing
+    _, _, ex_obs = _approve_plan(monkeypatch, now=now[0], auth=auth, planner=planner, approval=approval, request_id="req-h2-obs")
+    adapter.timeout_after_apply = True
+    res_unc = worker.claim_and_execute(ex_obs)
+    assert res_unc["status"] == "uncertain"
+    adapter.timeout_after_apply = False
+
+    with monkeypatch.context() as mp:
+        def raise_obs(**_k):
+            raise ConnectionError("probe_down")
+
+        mp.setattr(adapter, "observe", raise_obs)
+        rec_err = worker.reconcile_execution(ex_obs)
+    assert rec_err["status"] == "uncertain"
+    assert rec_err["error_code"] == "reconcile_inconclusive"
+
+    # Reconcile succeeds when probe recovers, then cleanup() raises ConnectionError -> cleanup_status='failed'
+    rec_ok = worker.reconcile_execution(ex_obs)
+    assert rec_ok["status"] == "succeeded"
+    with monkeypatch.context() as mp:
+        def raise_cln(**_k):
+            raise ConnectionError("cleanup_timeout")
+
+        mp.setattr(adapter, "cleanup", raise_cln)
+        cln_err = worker.run_cleanup(ex_obs)
+    assert cln_err["cleanup_status"] == "failed"
+    assert "cleanup_error" in cln_err["cleanup_result"]["rollbacks"][0]["reason"]
+
+
+def test_h3_true_v11_migration_preserves_existing_execution_rows_and_is_atomic(tmp_path):
+    v11_db = tmp_path / "true_v11.db"
+    conn = sqlite3.connect(v11_db)
+    # Create v1..v11 schema directly by building a fresh DB and recreating v11 remediation_executions WITHOUT v12 columns
+    conn.close()
+    store_seed = DashboardStore(v11_db)
+    with store_seed.transaction() as c:
+        c.execute("INSERT INTO remediation_requests(request_id,agent_id,created_by,status,scope_json,deadline_at,created_at,updated_at) VALUES('req-v11','001','op-1','open','{}','2026-12-12T12:00:00Z','2026-12-12T10:00:00Z','2026-12-12T10:00:00Z')")
+        c.execute("INSERT INTO remediation_plans(plan_id,request_id,plan_version,plan_sha256,target_agent_id,target_ip,inventory_revision,risk_level,requires_step_up,canonical_payload_json,presentation_json,status,submitted_by,expires_at,created_at,updated_at) VALUES('plan-v11','req-v11',1,'aa','001','198.51.100.20','rev-1','medium',1,'{}','{}','approved','op-1','2026-12-12T11:00:00Z','2026-12-12T10:00:00Z','2026-12-12T10:00:00Z')")
+        c.execute("INSERT INTO approval_challenges(challenge_id,plan_id,plan_sha256,operator_id,session_id,role_version,challenge_sha256,status,created_at,expires_at) VALUES('chg-v11','plan-v11','aa','op-1','s1',1,'bb','consumed','2026-12-12T10:00:00Z','2026-12-12T11:00:00Z')")
+        c.execute("INSERT INTO plan_approvals(approval_id,plan_id,plan_sha256,challenge_id,operator_id,operator_role,role_version,channel,channel_event_id,approved_at,execution_deadline_at) VALUES('apr-v11','plan-v11','aa','chg-v11','op-1','approver',1,'web_host','evt-v11','2026-12-12T10:00:00Z','2026-12-12T10:15:00Z')")
+        c.execute("DROP TABLE IF EXISTS remediation_dispatch_journal")
+        c.execute("DROP TABLE IF EXISTS remediation_resource_locks")
+        c.execute("DROP TABLE remediation_executions")
+        c.execute("""
+            CREATE TABLE remediation_executions (
+                execution_id TEXT PRIMARY KEY,
+                approval_id TEXT NOT NULL UNIQUE REFERENCES plan_approvals(approval_id),
+                plan_id TEXT NOT NULL REFERENCES remediation_plans(plan_id),
+                plan_sha256 TEXT NOT NULL,
+                request_id TEXT NOT NULL,
+                target_agent_id TEXT NOT NULL,
+                status TEXT NOT NULL CHECK(status IN (
+                    'queued','running','succeeded','failed','uncertain','cancelled','expired'
+                )),
+                execution_mode TEXT NOT NULL DEFAULT 'fake_dry_run',
+                lease_owner TEXT,
+                lease_expires_at TEXT,
+                deadline_at TEXT NOT NULL,
+                attempt_count INTEGER NOT NULL DEFAULT 0,
+                result_json TEXT NOT NULL DEFAULT '{}',
+                error_code TEXT NOT NULL DEFAULT '',
+                cleanup_required INTEGER NOT NULL DEFAULT 1,
+                cleanup_status TEXT NOT NULL DEFAULT 'pending' CHECK(cleanup_status IN (
+                    'pending','completed','failed','not_needed'
+                )),
+                cleanup_owner TEXT NOT NULL DEFAULT '',
+                cleanup_result_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                finished_at TEXT
+            )
+        """)
+        c.execute("""
+            INSERT INTO remediation_executions(
+                execution_id, approval_id, plan_id, plan_sha256, request_id, target_agent_id,
+                status, execution_mode, deadline_at, created_at, updated_at
+            ) VALUES('exec-v11','apr-v11','plan-v11','aa','req-v11','001','succeeded','fake_dry_run','2026-12-12T10:15:00Z','2026-12-12T10:00:00Z','2026-12-12T10:01:00Z')
+        """)
+        c.execute("PRAGMA user_version=11")
+
+    migrated = DashboardStore(v11_db)
+    with migrated._connect() as c:
+        assert c.execute("PRAGMA user_version").fetchone()[0] == dashboard_store.SCHEMA_VERSION
+        cols = {r[1] for r in c.execute("PRAGMA table_info(remediation_executions)").fetchall()}
+        assert {"fencing_token", "resource_key", "cleanup_deadline_at"} <= cols
+        row = c.execute("SELECT * FROM remediation_executions WHERE execution_id='exec-v11'").fetchone()
+        assert row is not None
+        assert row["status"] == "succeeded"
+        assert row["fencing_token"] == 0
+        assert row["resource_key"] == ""
+        assert row["cleanup_deadline_at"] is None
+
+
+def test_m1_adapter_metadata_multi_step_fail_closed_and_cleanup_missing_handle_cas(tmp_path, monkeypatch):
+    now = [datetime(2026, 12, 12, 10, 0, 0, tzinfo=timezone.utc)]
+    store, auth, inventory, planner, rem_store, approval, adapter, worker = _setup_worker_env(
+        tmp_path, clock=lambda: now[0], remediation_enabled=True,
+    )
+
+    # 1. Adapter metadata propagated into execution result_json (not hardcoded fake_dry_run)
+    adapter.execution_mode = "custom_sim_mode"
+    adapter.simulated = False
+    _, _, ex_meta = _approve_plan(monkeypatch, now=now[0], auth=auth, planner=planner, approval=approval, request_id="req-m1-meta")
+    done_meta = worker.claim_and_execute(ex_meta)
+    assert done_meta["execution_mode"] == "custom_sim_mode"
+    assert done_meta["result"]["execution_mode"] == "custom_sim_mode"
+    assert done_meta["result"]["simulated"] is False
+
+    # 2. Multi-step plan rejected fail-closed at Phase 1 (0 locks, 0 dispatches)
+    snapshot = _make_evidence(monkeypatch, now=now[0], request_id="req-m1-multi")
+    tok, _ = auth.authenticate("soc-approver", "Worker-Approver-Pass!2026", now=now[0])
+    _, ctx = auth.reauthenticate(tok, "Worker-Approver-Pass!2026", now=now[0])
+    bundle_multi = planner.build_plan(
+        request_id="req-m1-multi",
+        target_agent_id="001",
+        expected_inventory_revision="rev-1",
+        proposed_steps=[
+            {"action_id": "block_source_ip_temporary", "parameters": {"source_ip": "203.0.113.50", "ttl_seconds": 120}},
+            {"action_id": "block_source_ip_temporary", "parameters": {"source_ip": "203.0.113.51", "ttl_seconds": 120}},
+        ],
+        evidence_snapshot=snapshot,
+        now=now[0],
+    )
+    approval.submit_plan(bundle_multi, ctx, now=now[0])
+    rev = approval.review_plan(bundle_multi["plan_id"], ctx, now=now[0])
+    ex_multi = approval.confirm_plan(
+        plan_id=bundle_multi["plan_id"],
+        expected_plan_sha256=bundle_multi["plan_sha256"],
+        challenge_token=rev["challenge_token"],
+        session_ctx=ctx,
+        channel="web_host",
+        now=now[0],
+    )["execution_id"]
+    with pytest.raises(ApprovalError) as multi_exc:
+        worker.claim_and_execute(ex_multi)
+    assert multi_exc.value.code == "unsupported_multi_step"
+    assert rem_store.list_resource_locks() == []
+
+    # 3. Missing cleanup handle -> cleanup_status='failed' (no 0.0.0.0 fallback); second cleanup call is CAS no-op
+    with store.transaction() as conn:
+        conn.execute("UPDATE remediation_executions SET result_json='{}' WHERE execution_id=?", (ex_meta,))
+    failed_cln = worker.run_cleanup(ex_meta)
+    assert failed_cln["cleanup_status"] == "failed"
+    assert failed_cln["cleanup_result"]["error"] == "missing_cleanup_handle"
+    # Second call does not re-run or overwrite failed status
+    again_cln = worker.run_cleanup(ex_meta)
+    assert again_cln["cleanup_status"] == "failed"

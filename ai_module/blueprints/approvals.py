@@ -46,13 +46,15 @@ def remediation_status():
     approval_svc = current_app.config["APPROVAL_SERVICE"]
     executions = approval_svc.rem_store.list_executions(limit=200)
     locks = approval_svc.rem_store.list_resource_locks()
+    worker = current_app.config.get("REMEDIATION_WORKER")
+    exec_mode = getattr(getattr(worker, "adapter", None), "execution_mode", "fake_dry_run") if worker else "fake_dry_run"
     return jsonify({
         "remediation_enabled": _remediation_enabled(),
-        "mode": "fake_dry_run",
+        "mode": exec_mode,
         "runtime": approval_svc.rem_store.get_runtime_state(),
         "catalog": approval_svc.registry.unified_catalog(),
         "worker": {
-            "mode": "fake_dry_run",
+            "mode": exec_mode,
             "active_locks": len(locks),
             "uncertain_count": sum(1 for ex in executions if ex.get("status") == "uncertain"),
             "pending_cleanup_count": sum(
@@ -120,7 +122,7 @@ def reconcile_remediation_execution(execution_id):
     worker = current_app.config.get("REMEDIATION_WORKER")
     if worker is None:
         raise ApprovalError("worker_unavailable", "RemediationWorker chưa được cấu hình", 500)
-    res = worker.reconcile_execution(execution_id, force_running_reconcile=bool(body.get("force", True)))
+    res = worker.reconcile_execution(execution_id, force_running_reconcile=bool(body.get("force", False)))
     return jsonify({"execution": res}), 200
 
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import json
+import threading
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -122,6 +123,8 @@ class StatefulFakeAdapter:
     """In-memory stateful fake adapter simulating external endpoint state & fault injection."""
 
     adapter_version = "stateful-fake-adapter-v1"
+    execution_mode = "fake_dry_run"
+    simulated = True
 
     def __init__(self, *, initial_agents: dict[str, dict[str, Any]] | None = None):
         self.agent_states: dict[str, dict[str, Any]] = copy.deepcopy(initial_agents or {
@@ -365,6 +368,22 @@ class RemediationWorker:
         self.evidence_probe = evidence_probe
         self.before_dispatch_hook = before_dispatch_hook
         self.after_dispatch_before_journal_hook = after_dispatch_before_journal_hook
+        self._cleanup_locks_guard = threading.Lock()
+        self._cleanup_locks: dict[str, threading.Lock] = {}
+
+    def _adapter_execution_mode(self) -> str:
+        return str(getattr(self.adapter, "execution_mode", "fake_dry_run") or "fake_dry_run")
+
+    def _adapter_simulated(self) -> bool:
+        return bool(getattr(self.adapter, "simulated", True))
+
+    def _get_cleanup_lock(self, execution_id: str) -> threading.Lock:
+        with self._cleanup_locks_guard:
+            lock = self._cleanup_locks.get(execution_id)
+            if lock is None:
+                lock = threading.Lock()
+                self._cleanup_locks[execution_id] = lock
+            return lock
 
     def _is_enabled(self) -> bool:
         if callable(self._remediation_enabled):
@@ -389,13 +408,27 @@ class RemediationWorker:
     ) -> dict[str, Any]:
         with self.rem_store.tx_with_busy_retry() as conn:
             now_iso = self.rem_store.check_and_advance_clock(conn, now_dt)
-            conn.execute(
+            updated = conn.execute(
                 """UPDATE remediation_executions
                    SET status='paused_for_reapproval', error_code=?, cleanup_required=0,
                        cleanup_status='not_needed', updated_at=?, finished_at=?
                    WHERE execution_id=? AND status='running' AND lease_owner=? AND fencing_token=?""",
                 (reason_code[:64], now_iso, now_iso, execution_id, self.worker_identity.service_id, fencing_token),
-            )
+            ).rowcount
+            if updated != 1:
+                self.rem_store.append_event(
+                    conn,
+                    "execution_stale_worker_ignored",
+                    request_id=request_id,
+                    plan_id=plan_id,
+                    execution_id=execution_id,
+                    actor_id=self.worker_identity.service_id,
+                    outcome="blocked",
+                    reason="stale_fencing_token_or_status",
+                    details={"fencing_token": fencing_token, "attempted_status": "paused_for_reapproval"},
+                    now_iso=now_iso,
+                )
+                return self.rem_store.get_execution(execution_id)  # type: ignore[return-value]
             if step_rows:
                 first = step_rows[0]
                 conn.execute(
@@ -421,8 +454,8 @@ class RemediationWorker:
                     ),
                 )
             conn.execute(
-                "DELETE FROM remediation_resource_locks WHERE resource_key=? AND execution_id=? AND status='locked'",
-                (resource_key, execution_id),
+                "DELETE FROM remediation_resource_locks WHERE resource_key=? AND execution_id=? AND fencing_token=? AND status='locked'",
+                (resource_key, execution_id, fencing_token),
             )
             self.rem_store.append_event(
                 conn,
@@ -495,12 +528,18 @@ class RemediationWorker:
                 "action_id": raw_step["action_id"],
                 "parameters": json.loads(raw_step["parameters_json"]),
             }
-            pf: PreflightResult = self.adapter.preflight(
-                target_agent_id=target["agent_id"],
-                expected_inventory_revision=target["inventory_revision"],
-                expected_target_ip=target["ip_address"],
-                step=step,
-            )
+            try:
+                pf: PreflightResult = self.adapter.preflight(
+                    target_agent_id=target["agent_id"],
+                    expected_inventory_revision=target["inventory_revision"],
+                    expected_target_ip=target["ip_address"],
+                    step=step,
+                )
+            except Exception as exc:
+                return False, "preflight_error", {
+                    "error": f"{type(exc).__name__}: {exc}"[:160],
+                    "preflights": step_preflights,
+                }
             step_preflights.append(pf.to_dict())
             if (
                 not pf.ok
@@ -590,6 +629,12 @@ class RemediationWorker:
             if not steps:
                 raise ApprovalError("invalid_plan_payload", "Plan không có bước thực thi nào", 422)
             step_rows = [dict(s) for s in steps]
+            if len(step_rows) > 1:
+                raise ApprovalError(
+                    "unsupported_multi_step",
+                    "RemediationWorker hiện chỉ hỗ trợ kế hoạch 1 bước nguyên tử; chặn kế hoạch nhiều bước để tránh bỏ sót bước",
+                    422,
+                )
 
             # Verify action catalog digests haven't drifted
             for s in step_rows:
@@ -675,10 +720,11 @@ class RemediationWorker:
             )
             claimed = conn.execute(
                 """UPDATE remediation_executions
-                   SET status='running', lease_owner=?, lease_expires_at=?,
+                   SET status='running', execution_mode=?, lease_owner=?, lease_expires_at=?,
                        fencing_token=?, resource_key=?, attempt_count=attempt_count+1, updated_at=?
                    WHERE execution_id=? AND status='queued'""",
                 (
+                    self._adapter_execution_mode(),
                     self.worker_identity.service_id,
                     lease_exp,
                     fencing_token,
@@ -695,12 +741,17 @@ class RemediationWorker:
             grant_id = grant["grant_id"]
 
         # Phase 2: Preflight checks outside DB lock
-        pf_ok, pf_code, pf_details = self._run_preflight_checks(
-            plan_dict=plan_dict,
-            step_rows=step_rows,
-            scope_override_check=scope_override_check,
-            now_dt=self._now(now),
-        )
+        try:
+            pf_ok, pf_code, pf_details = self._run_preflight_checks(
+                plan_dict=plan_dict,
+                step_rows=step_rows,
+                scope_override_check=scope_override_check,
+                now_dt=self._now(now),
+            )
+        except Exception as exc:
+            pf_ok = False
+            pf_code = "preflight_error"
+            pf_details = {"error": f"{type(exc).__name__}: {exc}"[:160]}
         if not pf_ok:
             return self._pause_for_reapproval(
                 execution_id=execution_id,
@@ -740,39 +791,69 @@ class RemediationWorker:
                 abort_code = "kill_switch_active" if rt["kill_switch_active"] else "recovery_required"
             elif cur_plan is None or cur_plan["status"] != "approved":
                 abort_code = "approval_revoked"
-            elif parse_utc(cur_exec["deadline_at"], "deadline_at") <= gate_dt:
-                abort_code = "deadline_expired"
-                abort_status = "expired"
             elif (
                 cur_exec["status"] != "running"
                 or cur_exec["lease_owner"] != self.worker_identity.service_id
                 or int(cur_exec["fencing_token"]) != fencing_token
             ):
                 abort_code = "lease_lost"
+            elif parse_utc(cur_exec["deadline_at"], "deadline_at") <= gate_dt:
+                abort_code = "deadline_expired"
+                abort_status = "expired"
+            elif cur_exec["lease_expires_at"] and parse_utc(cur_exec["lease_expires_at"], "lease_expires_at") <= gate_dt:
+                abort_code = "lease_expired"
 
-            if abort_code is not None:
-                conn.execute(
-                    """UPDATE remediation_executions
-                       SET status=?, error_code=?, cleanup_required=0, cleanup_status='not_needed',
-                           updated_at=?, finished_at=?
-                       WHERE execution_id=?""",
-                    (abort_status, abort_code, gate_iso, gate_iso, execution_id),
-                )
-                conn.execute(
-                    "DELETE FROM remediation_resource_locks WHERE resource_key=? AND execution_id=?",
-                    (resource_key, execution_id),
-                )
+            if abort_code == "lease_lost":
                 self.rem_store.append_event(
                     conn,
-                    "execution_aborted_before_dispatch",
+                    "execution_stale_worker_ignored",
                     request_id=exec_dict["request_id"],
                     plan_id=exec_dict["plan_id"],
                     execution_id=execution_id,
                     actor_id=self.worker_identity.service_id,
                     outcome="blocked",
-                    reason=abort_code,
+                    reason="lease_lost_before_dispatch",
+                    details={"fencing_token": fencing_token},
                     now_iso=gate_iso,
                 )
+                aborted_before_dispatch = True
+            elif abort_code is not None:
+                upd = conn.execute(
+                    """UPDATE remediation_executions
+                       SET status=?, error_code=?, cleanup_required=0, cleanup_status='not_needed',
+                           updated_at=?, finished_at=?
+                       WHERE execution_id=? AND status='running' AND lease_owner=? AND fencing_token=?""",
+                    (abort_status, abort_code, gate_iso, gate_iso, execution_id, self.worker_identity.service_id, fencing_token),
+                ).rowcount
+                if upd == 1:
+                    conn.execute(
+                        "DELETE FROM remediation_resource_locks WHERE resource_key=? AND execution_id=? AND fencing_token=?",
+                        (resource_key, execution_id, fencing_token),
+                    )
+                    self.rem_store.append_event(
+                        conn,
+                        "execution_aborted_before_dispatch",
+                        request_id=exec_dict["request_id"],
+                        plan_id=exec_dict["plan_id"],
+                        execution_id=execution_id,
+                        actor_id=self.worker_identity.service_id,
+                        outcome="blocked",
+                        reason=abort_code,
+                        now_iso=gate_iso,
+                    )
+                else:
+                    self.rem_store.append_event(
+                        conn,
+                        "execution_stale_worker_ignored",
+                        request_id=exec_dict["request_id"],
+                        plan_id=exec_dict["plan_id"],
+                        execution_id=execution_id,
+                        actor_id=self.worker_identity.service_id,
+                        outcome="blocked",
+                        reason="stale_fencing_token_or_status",
+                        details={"fencing_token": fencing_token, "attempted_abort": abort_code},
+                        now_iso=gate_iso,
+                    )
                 aborted_before_dispatch = True
             else:
                 # Consume single write grant atomically when recording dispatch intent
@@ -784,31 +865,68 @@ class RemediationWorker:
                     (grant_id,),
                 ).rowcount
                 if g_upd != 1:
-                    raise ApprovalError("grant_exhausted", "Write grant không còn lượt trước khi dispatch", 409)
-                conn.execute(
-                    "INSERT INTO tool_grant_usage(grant_id, invocation_id, tool_id, created_at) VALUES(?,?,?,?)",
-                    (grant_id, dispatch_id, first_step["action_id"], gate_iso),
-                )
-                conn.execute(
-                    """INSERT INTO remediation_dispatch_journal(
-                           dispatch_id, execution_id, plan_id, step_index, idempotency_key,
-                           resource_key, lease_owner, fencing_token, phase, preflight_json,
-                           adapter_result_json, reconcile_json, error_code, created_at, updated_at, finished_at
-                       ) VALUES(?,?,?,?,?,?,?,?,'intent_recorded',?,'{}','{}','',?,?,NULL)""",
-                    (
-                        dispatch_id,
-                        execution_id,
-                        exec_dict["plan_id"],
-                        int(first_step["step_index"]),
-                        first_step["idempotency_key"],
-                        resource_key,
-                        self.worker_identity.service_id,
-                        fencing_token,
-                        _canonical_json(pf_details),
-                        gate_iso,
-                        gate_iso,
-                    ),
-                )
+                    upd = conn.execute(
+                        """UPDATE remediation_executions
+                           SET status='cancelled', error_code='grant_exhausted', cleanup_required=0,
+                               cleanup_status='not_needed', updated_at=?, finished_at=?
+                           WHERE execution_id=? AND status='running' AND lease_owner=? AND fencing_token=?""",
+                        (gate_iso, gate_iso, execution_id, self.worker_identity.service_id, fencing_token),
+                    ).rowcount
+                    if upd == 1:
+                        conn.execute(
+                            "DELETE FROM remediation_resource_locks WHERE resource_key=? AND execution_id=? AND fencing_token=?",
+                            (resource_key, execution_id, fencing_token),
+                        )
+                        self.rem_store.append_event(
+                            conn,
+                            "execution_aborted_before_dispatch",
+                            request_id=exec_dict["request_id"],
+                            plan_id=exec_dict["plan_id"],
+                            execution_id=execution_id,
+                            actor_id=self.worker_identity.service_id,
+                            outcome="blocked",
+                            reason="grant_exhausted",
+                            now_iso=gate_iso,
+                        )
+                    else:
+                        self.rem_store.append_event(
+                            conn,
+                            "execution_stale_worker_ignored",
+                            request_id=exec_dict["request_id"],
+                            plan_id=exec_dict["plan_id"],
+                            execution_id=execution_id,
+                            actor_id=self.worker_identity.service_id,
+                            outcome="blocked",
+                            reason="stale_fencing_token_or_status",
+                            details={"fencing_token": fencing_token, "attempted_abort": "grant_exhausted"},
+                            now_iso=gate_iso,
+                        )
+                    aborted_before_dispatch = True
+                else:
+                    conn.execute(
+                        "INSERT INTO tool_grant_usage(grant_id, invocation_id, tool_id, created_at) VALUES(?,?,?,?)",
+                        (grant_id, dispatch_id, first_step["action_id"], gate_iso),
+                    )
+                    conn.execute(
+                        """INSERT INTO remediation_dispatch_journal(
+                               dispatch_id, execution_id, plan_id, step_index, idempotency_key,
+                               resource_key, lease_owner, fencing_token, phase, preflight_json,
+                               adapter_result_json, reconcile_json, error_code, created_at, updated_at, finished_at
+                           ) VALUES(?,?,?,?,?,?,?,?,'intent_recorded',?,'{}','{}','',?,?,NULL)""",
+                        (
+                            dispatch_id,
+                            execution_id,
+                            exec_dict["plan_id"],
+                            int(first_step["step_index"]),
+                            first_step["idempotency_key"],
+                            resource_key,
+                            self.worker_identity.service_id,
+                            fencing_token,
+                            _canonical_json(pf_details),
+                            gate_iso,
+                            gate_iso,
+                        ),
+                    )
 
         if aborted_before_dispatch:
             return self.rem_store.get_execution(execution_id)  # type: ignore[return-value]
@@ -846,110 +964,157 @@ class RemediationWorker:
                 verify_res = VerifyResult(verified=False, reason=f"{type(exc).__name__}: {exc}"[:120])
 
         finished_dt = self._now(now)
+        exec_mode = self._adapter_execution_mode()
+        is_simulated = self._adapter_simulated()
         with self.rem_store.tx_with_busy_retry() as conn:
             finished_iso = self.rem_store.check_and_advance_clock(conn, finished_dt)
 
             if dispatch_error is not None or dispatch_res is None or dispatch_res.outcome == "uncertain":
                 err_code = dispatch_error or (dispatch_res.error_code if dispatch_res else "dispatch_uncertain") or "dispatch_uncertain"
-                conn.execute(
-                    """UPDATE remediation_dispatch_journal
-                       SET phase='uncertain', adapter_result_json=?, error_code=?, updated_at=?
-                       WHERE dispatch_id=?""",
-                    (_canonical_json(dispatch_res.to_dict() if dispatch_res else {"error": err_code}), err_code[:64], finished_iso, dispatch_id),
-                )
-                conn.execute(
+                upd = conn.execute(
                     """UPDATE remediation_executions
                        SET status='uncertain', error_code=?, cleanup_owner=?, updated_at=?
-                       WHERE execution_id=?""",
-                    (err_code[:64], self.worker_identity.service_id, finished_iso, execution_id),
-                )
-                conn.execute(
-                    "UPDATE remediation_resource_locks SET status='uncertain_hold', updated_at=? WHERE resource_key=? AND execution_id=?",
-                    (finished_iso, resource_key, execution_id),
-                )
-                self.rem_store.append_event(
-                    conn,
-                    "execution_dispatch_uncertain",
-                    request_id=exec_dict["request_id"],
-                    plan_id=exec_dict["plan_id"],
-                    execution_id=execution_id,
-                    actor_id=self.worker_identity.service_id,
-                    outcome="uncertain",
-                    reason=err_code[:120],
-                    details={"dispatch_id": dispatch_id},
-                    now_iso=finished_iso,
-                )
+                       WHERE execution_id=? AND status='running' AND lease_owner=? AND fencing_token=?""",
+                    (err_code[:64], self.worker_identity.service_id, finished_iso, execution_id, self.worker_identity.service_id, fencing_token),
+                ).rowcount
+                if upd != 1:
+                    self.rem_store.append_event(
+                        conn,
+                        "execution_stale_worker_ignored",
+                        request_id=exec_dict["request_id"],
+                        plan_id=exec_dict["plan_id"],
+                        execution_id=execution_id,
+                        actor_id=self.worker_identity.service_id,
+                        outcome="blocked",
+                        reason="stale_fencing_token_or_status",
+                        details={"dispatch_id": dispatch_id, "fencing_token": fencing_token, "attempted_status": "uncertain"},
+                        now_iso=finished_iso,
+                    )
+                else:
+                    conn.execute(
+                        """UPDATE remediation_dispatch_journal
+                           SET phase='uncertain', adapter_result_json=?, error_code=?, updated_at=?
+                           WHERE dispatch_id=? AND fencing_token=?""",
+                        (_canonical_json(dispatch_res.to_dict() if dispatch_res else {"error": err_code}), err_code[:64], finished_iso, dispatch_id, fencing_token),
+                    )
+                    conn.execute(
+                        "UPDATE remediation_resource_locks SET status='uncertain_hold', updated_at=? WHERE resource_key=? AND execution_id=? AND fencing_token=?",
+                        (finished_iso, resource_key, execution_id, fencing_token),
+                    )
+                    self.rem_store.append_event(
+                        conn,
+                        "execution_dispatch_uncertain",
+                        request_id=exec_dict["request_id"],
+                        plan_id=exec_dict["plan_id"],
+                        execution_id=execution_id,
+                        actor_id=self.worker_identity.service_id,
+                        outcome="uncertain",
+                        reason=err_code[:120],
+                        details={"dispatch_id": dispatch_id},
+                        now_iso=finished_iso,
+                    )
             elif dispatch_res.outcome in {"not_sent", "failed_definite"}:
                 err_code = dispatch_res.error_code or dispatch_res.outcome
-                conn.execute(
-                    """UPDATE remediation_dispatch_journal
-                       SET phase='failed', adapter_result_json=?, error_code=?, updated_at=?, finished_at=?
-                       WHERE dispatch_id=?""",
-                    (_canonical_json(dispatch_res.to_dict()), err_code[:64], finished_iso, finished_iso, dispatch_id),
-                )
-                conn.execute(
+                upd = conn.execute(
                     """UPDATE remediation_executions
                        SET status='failed', error_code=?, result_json=?, cleanup_required=0,
                            cleanup_status='not_needed', updated_at=?, finished_at=?
-                       WHERE execution_id=?""",
+                       WHERE execution_id=? AND status='running' AND lease_owner=? AND fencing_token=?""",
                     (
                         err_code[:64],
                         _canonical_json({"dispatch": dispatch_res.to_dict()}),
                         finished_iso,
                         finished_iso,
                         execution_id,
+                        self.worker_identity.service_id,
+                        fencing_token,
                     ),
-                )
-                conn.execute(
-                    "DELETE FROM remediation_resource_locks WHERE resource_key=? AND execution_id=?",
-                    (resource_key, execution_id),
-                )
-                self.rem_store.append_event(
-                    conn,
-                    "execution_dispatch_failed",
-                    request_id=exec_dict["request_id"],
-                    plan_id=exec_dict["plan_id"],
-                    execution_id=execution_id,
-                    actor_id=self.worker_identity.service_id,
-                    outcome="failed",
-                    reason=err_code[:120],
-                    now_iso=finished_iso,
-                )
+                ).rowcount
+                if upd != 1:
+                    self.rem_store.append_event(
+                        conn,
+                        "execution_stale_worker_ignored",
+                        request_id=exec_dict["request_id"],
+                        plan_id=exec_dict["plan_id"],
+                        execution_id=execution_id,
+                        actor_id=self.worker_identity.service_id,
+                        outcome="blocked",
+                        reason="stale_fencing_token_or_status",
+                        details={"dispatch_id": dispatch_id, "fencing_token": fencing_token, "attempted_status": "failed"},
+                        now_iso=finished_iso,
+                    )
+                else:
+                    conn.execute(
+                        """UPDATE remediation_dispatch_journal
+                           SET phase='failed', adapter_result_json=?, error_code=?, updated_at=?, finished_at=?
+                           WHERE dispatch_id=? AND fencing_token=?""",
+                        (_canonical_json(dispatch_res.to_dict()), err_code[:64], finished_iso, finished_iso, dispatch_id, fencing_token),
+                    )
+                    conn.execute(
+                        "DELETE FROM remediation_resource_locks WHERE resource_key=? AND execution_id=? AND fencing_token=?",
+                        (resource_key, execution_id, fencing_token),
+                    )
+                    self.rem_store.append_event(
+                        conn,
+                        "execution_dispatch_failed",
+                        request_id=exec_dict["request_id"],
+                        plan_id=exec_dict["plan_id"],
+                        execution_id=execution_id,
+                        actor_id=self.worker_identity.service_id,
+                        outcome="failed",
+                        reason=err_code[:120],
+                        now_iso=finished_iso,
+                    )
             elif dispatch_res.outcome == "accepted" and (verify_res is None or not verify_res.verified):
                 # Outcome accepted -> verify must succeed, else uncertain!
                 err_code = (verify_res.reason if verify_res else "") or "verify_inconclusive"
-                conn.execute(
-                    """UPDATE remediation_dispatch_journal
-                       SET phase='uncertain', adapter_result_json=?, error_code=?, updated_at=?
-                       WHERE dispatch_id=?""",
-                    (
-                        _canonical_json({"dispatch": dispatch_res.to_dict(), "verify": verify_res.to_dict() if verify_res else None}),
-                        err_code[:64],
-                        finished_iso,
-                        dispatch_id,
-                    ),
-                )
-                conn.execute(
+                upd = conn.execute(
                     """UPDATE remediation_executions
                        SET status='uncertain', error_code=?, cleanup_owner=?, updated_at=?
-                       WHERE execution_id=?""",
-                    (err_code[:64], self.worker_identity.service_id, finished_iso, execution_id),
-                )
-                conn.execute(
-                    "UPDATE remediation_resource_locks SET status='uncertain_hold', updated_at=? WHERE resource_key=? AND execution_id=?",
-                    (finished_iso, resource_key, execution_id),
-                )
-                self.rem_store.append_event(
-                    conn,
-                    "execution_verify_inconclusive",
-                    request_id=exec_dict["request_id"],
-                    plan_id=exec_dict["plan_id"],
-                    execution_id=execution_id,
-                    actor_id=self.worker_identity.service_id,
-                    outcome="uncertain",
-                    reason=err_code[:120],
-                    now_iso=finished_iso,
-                )
+                       WHERE execution_id=? AND status='running' AND lease_owner=? AND fencing_token=?""",
+                    (err_code[:64], self.worker_identity.service_id, finished_iso, execution_id, self.worker_identity.service_id, fencing_token),
+                ).rowcount
+                if upd != 1:
+                    self.rem_store.append_event(
+                        conn,
+                        "execution_stale_worker_ignored",
+                        request_id=exec_dict["request_id"],
+                        plan_id=exec_dict["plan_id"],
+                        execution_id=execution_id,
+                        actor_id=self.worker_identity.service_id,
+                        outcome="blocked",
+                        reason="stale_fencing_token_or_status",
+                        details={"dispatch_id": dispatch_id, "fencing_token": fencing_token, "attempted_status": "uncertain"},
+                        now_iso=finished_iso,
+                    )
+                else:
+                    conn.execute(
+                        """UPDATE remediation_dispatch_journal
+                           SET phase='uncertain', adapter_result_json=?, error_code=?, updated_at=?
+                           WHERE dispatch_id=? AND fencing_token=?""",
+                        (
+                            _canonical_json({"dispatch": dispatch_res.to_dict(), "verify": verify_res.to_dict() if verify_res else None}),
+                            err_code[:64],
+                            finished_iso,
+                            dispatch_id,
+                            fencing_token,
+                        ),
+                    )
+                    conn.execute(
+                        "UPDATE remediation_resource_locks SET status='uncertain_hold', updated_at=? WHERE resource_key=? AND execution_id=? AND fencing_token=?",
+                        (finished_iso, resource_key, execution_id, fencing_token),
+                    )
+                    self.rem_store.append_event(
+                        conn,
+                        "execution_verify_inconclusive",
+                        request_id=exec_dict["request_id"],
+                        plan_id=exec_dict["plan_id"],
+                        execution_id=execution_id,
+                        actor_id=self.worker_identity.service_id,
+                        outcome="uncertain",
+                        reason=err_code[:120],
+                        now_iso=finished_iso,
+                    )
             else:
                 ttl_seconds = int(first_step_obj["parameters"].get("ttl_seconds") or 300)
                 cleanup_deadline_iso = format_utc(finished_dt + timedelta(seconds=ttl_seconds))
@@ -963,23 +1128,18 @@ class RemediationWorker:
                     "dispatch": dispatch_res.to_dict(),
                     "verify": verify_res.to_dict() if verify_res else None,
                 }
-                conn.execute(
-                    """UPDATE remediation_dispatch_journal
-                       SET phase='verified', adapter_result_json=?, updated_at=?, finished_at=?
-                       WHERE dispatch_id=?""",
-                    (_canonical_json(step_result), finished_iso, finished_iso, dispatch_id),
-                )
-                conn.execute(
+                upd = conn.execute(
                     """UPDATE remediation_executions
-                       SET status='succeeded', result_json=?, cleanup_owner=?, cleanup_required=1,
+                       SET status='succeeded', execution_mode=?, result_json=?, cleanup_owner=?, cleanup_required=1,
                            cleanup_status='pending', cleanup_deadline_at=COALESCE(cleanup_deadline_at, ?),
                            updated_at=?, finished_at=?
-                       WHERE execution_id=?""",
+                       WHERE execution_id=? AND status='running' AND lease_owner=? AND fencing_token=?""",
                     (
+                        exec_mode,
                         _canonical_json({
                             "steps": [step_result],
-                            "execution_mode": "fake_dry_run",
-                            "simulated": True,
+                            "execution_mode": exec_mode,
+                            "simulated": is_simulated,
                             "effect_verified": True,
                         }),
                         self.worker_identity.service_id,
@@ -987,24 +1147,46 @@ class RemediationWorker:
                         finished_iso,
                         finished_iso,
                         execution_id,
+                        self.worker_identity.service_id,
+                        fencing_token,
                     ),
-                )
-                conn.execute(
-                    "DELETE FROM remediation_resource_locks WHERE resource_key=? AND execution_id=?",
-                    (resource_key, execution_id),
-                )
-                self.rem_store.append_event(
-                    conn,
-                    "execution_verified",
-                    request_id=exec_dict["request_id"],
-                    plan_id=exec_dict["plan_id"],
-                    execution_id=execution_id,
-                    actor_id=self.worker_identity.service_id,
-                    outcome="allowed",
-                    reason="effect_verified",
-                    details={"dispatch_id": dispatch_id, "cleanup_deadline_at": cleanup_deadline_iso},
-                    now_iso=finished_iso,
-                )
+                ).rowcount
+                if upd != 1:
+                    self.rem_store.append_event(
+                        conn,
+                        "execution_stale_worker_ignored",
+                        request_id=exec_dict["request_id"],
+                        plan_id=exec_dict["plan_id"],
+                        execution_id=execution_id,
+                        actor_id=self.worker_identity.service_id,
+                        outcome="blocked",
+                        reason="stale_fencing_token_or_status",
+                        details={"dispatch_id": dispatch_id, "fencing_token": fencing_token, "attempted_status": "succeeded"},
+                        now_iso=finished_iso,
+                    )
+                else:
+                    conn.execute(
+                        """UPDATE remediation_dispatch_journal
+                           SET phase='verified', adapter_result_json=?, updated_at=?, finished_at=?
+                           WHERE dispatch_id=? AND fencing_token=?""",
+                        (_canonical_json(step_result), finished_iso, finished_iso, dispatch_id, fencing_token),
+                    )
+                    conn.execute(
+                        "DELETE FROM remediation_resource_locks WHERE resource_key=? AND execution_id=? AND fencing_token=?",
+                        (resource_key, execution_id, fencing_token),
+                    )
+                    self.rem_store.append_event(
+                        conn,
+                        "execution_verified",
+                        request_id=exec_dict["request_id"],
+                        plan_id=exec_dict["plan_id"],
+                        execution_id=execution_id,
+                        actor_id=self.worker_identity.service_id,
+                        outcome="allowed",
+                        reason="effect_verified",
+                        details={"dispatch_id": dispatch_id, "cleanup_deadline_at": cleanup_deadline_iso},
+                        now_iso=finished_iso,
+                    )
 
         return self.rem_store.get_execution(execution_id)  # type: ignore[return-value]
 
@@ -1035,14 +1217,23 @@ class RemediationWorker:
             raise ApprovalError("plan_not_found", "Không tìm thấy plan của execution", 404)
         first_step = plan["steps"][0]
 
-        obs: ObserveResult = self.adapter.observe(
-            execution_id=execution_id,
-            target_agent_id=row["target_agent_id"],
-            step=first_step,
-            idempotency_key=first_step["idempotency_key"],
-        )
+        try:
+            obs: ObserveResult = self.adapter.observe(
+                execution_id=execution_id,
+                target_agent_id=row["target_agent_id"],
+                step=first_step,
+                idempotency_key=first_step["idempotency_key"],
+            )
+        except Exception as exc:
+            obs = ObserveResult(
+                state="unknown",
+                reason=f"observe_error:{type(exc).__name__}"[:120],
+                details={"error": str(exc)[:200]},
+            )
 
         rec_dt = self._now(now)
+        exec_mode = self._adapter_execution_mode()
+        is_simulated = self._adapter_simulated()
         with self.rem_store.tx_with_busy_retry() as conn:
             rec_iso = self.rem_store.check_and_advance_clock(conn, rec_dt)
             journal_rows = conn.execute(
@@ -1063,26 +1254,19 @@ class RemediationWorker:
                     "idempotency_key": first_step["idempotency_key"],
                     "reconciled": True,
                 }
-                if latest_dispatch_id:
-                    conn.execute(
-                        """UPDATE remediation_dispatch_journal
-                           SET phase='reconciled_applied', reconcile_json=?, error_code='',
-                               updated_at=?, finished_at=?
-                           WHERE dispatch_id=?""",
-                        (_canonical_json(obs.to_dict()), rec_iso, rec_iso, latest_dispatch_id),
-                    )
-                conn.execute(
+                upd = conn.execute(
                     """UPDATE remediation_executions
-                       SET status='succeeded', error_code='', result_json=?,
+                       SET status='succeeded', execution_mode=?, error_code='', result_json=?,
                            cleanup_owner=?, cleanup_required=1, cleanup_status='pending',
                            cleanup_deadline_at=COALESCE(cleanup_deadline_at, ?),
                            updated_at=?, finished_at=COALESCE(finished_at, ?)
-                       WHERE execution_id=?""",
+                       WHERE execution_id=? AND status IN ('uncertain','running')""",
                     (
+                        exec_mode,
                         _canonical_json({
                             "steps": [step_result],
-                            "execution_mode": "fake_dry_run",
-                            "simulated": True,
+                            "execution_mode": exec_mode,
+                            "simulated": is_simulated,
                             "reconciled_applied": True,
                         }),
                         row.get("cleanup_owner") or self.worker_identity.service_id,
@@ -1091,78 +1275,125 @@ class RemediationWorker:
                         rec_iso,
                         execution_id,
                     ),
-                )
-                conn.execute("DELETE FROM remediation_resource_locks WHERE execution_id=?", (execution_id,))
-                self.rem_store.append_event(
-                    conn,
-                    "execution_reconciled_applied",
-                    request_id=row["request_id"],
-                    plan_id=row["plan_id"],
-                    execution_id=execution_id,
-                    actor_id=self.worker_identity.service_id,
-                    outcome="allowed",
-                    reason="reconciled_applied",
-                    details=obs.to_dict(),
-                    now_iso=rec_iso,
-                )
-            elif obs.state == "absent":
-                if latest_dispatch_id:
-                    conn.execute(
-                        """UPDATE remediation_dispatch_journal
-                           SET phase='reconciled_absent', reconcile_json=?, error_code='reconciled_absent',
-                               updated_at=?, finished_at=?
-                           WHERE dispatch_id=?""",
-                        (_canonical_json(obs.to_dict()), rec_iso, rec_iso, latest_dispatch_id),
+                ).rowcount
+                if upd != 1:
+                    self.rem_store.append_event(
+                        conn,
+                        "execution_stale_worker_ignored",
+                        request_id=row["request_id"],
+                        plan_id=row["plan_id"],
+                        execution_id=execution_id,
+                        actor_id=self.worker_identity.service_id,
+                        outcome="blocked",
+                        reason="reconcile_cas_conflict",
+                        now_iso=rec_iso,
                     )
-                conn.execute(
+                else:
+                    if latest_dispatch_id:
+                        conn.execute(
+                            """UPDATE remediation_dispatch_journal
+                               SET phase='reconciled_applied', reconcile_json=?, error_code='',
+                                   updated_at=?, finished_at=?
+                               WHERE dispatch_id=?""",
+                            (_canonical_json(obs.to_dict()), rec_iso, rec_iso, latest_dispatch_id),
+                        )
+                    conn.execute("DELETE FROM remediation_resource_locks WHERE execution_id=?", (execution_id,))
+                    self.rem_store.append_event(
+                        conn,
+                        "execution_reconciled_applied",
+                        request_id=row["request_id"],
+                        plan_id=row["plan_id"],
+                        execution_id=execution_id,
+                        actor_id=self.worker_identity.service_id,
+                        outcome="allowed",
+                        reason="reconciled_applied",
+                        details=obs.to_dict(),
+                        now_iso=rec_iso,
+                    )
+            elif obs.state == "absent":
+                upd = conn.execute(
                     """UPDATE remediation_executions
                        SET status='failed', error_code='reconciled_absent',
                            cleanup_required=0, cleanup_status='not_needed',
                            updated_at=?, finished_at=?
-                       WHERE execution_id=?""",
+                       WHERE execution_id=? AND status IN ('uncertain','running')""",
                     (rec_iso, rec_iso, execution_id),
-                )
-                conn.execute("DELETE FROM remediation_resource_locks WHERE execution_id=?", (execution_id,))
-                self.rem_store.append_event(
-                    conn,
-                    "execution_reconciled_absent",
-                    request_id=row["request_id"],
-                    plan_id=row["plan_id"],
-                    execution_id=execution_id,
-                    actor_id=self.worker_identity.service_id,
-                    outcome="enforced",
-                    reason="reconciled_absent_no_blind_retry",
-                    details=obs.to_dict(),
-                    now_iso=rec_iso,
-                )
-            else:
-                if latest_dispatch_id:
-                    conn.execute(
-                        """UPDATE remediation_dispatch_journal
-                           SET phase='uncertain', reconcile_json=?, error_code='reconcile_inconclusive', updated_at=?
-                           WHERE dispatch_id=?""",
-                        (_canonical_json(obs.to_dict()), rec_iso, latest_dispatch_id),
+                ).rowcount
+                if upd != 1:
+                    self.rem_store.append_event(
+                        conn,
+                        "execution_stale_worker_ignored",
+                        request_id=row["request_id"],
+                        plan_id=row["plan_id"],
+                        execution_id=execution_id,
+                        actor_id=self.worker_identity.service_id,
+                        outcome="blocked",
+                        reason="reconcile_cas_conflict",
+                        now_iso=rec_iso,
                     )
-                conn.execute(
-                    "UPDATE remediation_executions SET status='uncertain', error_code='reconcile_inconclusive', updated_at=? WHERE execution_id=?",
+                else:
+                    if latest_dispatch_id:
+                        conn.execute(
+                            """UPDATE remediation_dispatch_journal
+                               SET phase='reconciled_absent', reconcile_json=?, error_code='reconciled_absent',
+                                   updated_at=?, finished_at=?
+                               WHERE dispatch_id=?""",
+                            (_canonical_json(obs.to_dict()), rec_iso, rec_iso, latest_dispatch_id),
+                        )
+                    conn.execute("DELETE FROM remediation_resource_locks WHERE execution_id=?", (execution_id,))
+                    self.rem_store.append_event(
+                        conn,
+                        "execution_reconciled_absent",
+                        request_id=row["request_id"],
+                        plan_id=row["plan_id"],
+                        execution_id=execution_id,
+                        actor_id=self.worker_identity.service_id,
+                        outcome="enforced",
+                        reason="reconciled_absent_no_blind_retry",
+                        details=obs.to_dict(),
+                        now_iso=rec_iso,
+                    )
+            else:
+                upd = conn.execute(
+                    "UPDATE remediation_executions SET status='uncertain', error_code='reconcile_inconclusive', updated_at=? WHERE execution_id=? AND status IN ('uncertain','running')",
                     (rec_iso, execution_id),
-                )
-                conn.execute(
-                    "UPDATE remediation_resource_locks SET status='uncertain_hold', updated_at=? WHERE execution_id=?",
-                    (rec_iso, execution_id),
-                )
-                self.rem_store.append_event(
-                    conn,
-                    "execution_reconcile_inconclusive",
-                    request_id=row["request_id"],
-                    plan_id=row["plan_id"],
-                    execution_id=execution_id,
-                    actor_id=self.worker_identity.service_id,
-                    outcome="uncertain",
-                    reason=obs.reason or "state_unknown",
-                    details=obs.to_dict(),
-                    now_iso=rec_iso,
-                )
+                ).rowcount
+                if upd != 1:
+                    self.rem_store.append_event(
+                        conn,
+                        "execution_stale_worker_ignored",
+                        request_id=row["request_id"],
+                        plan_id=row["plan_id"],
+                        execution_id=execution_id,
+                        actor_id=self.worker_identity.service_id,
+                        outcome="blocked",
+                        reason="reconcile_cas_conflict",
+                        now_iso=rec_iso,
+                    )
+                else:
+                    if latest_dispatch_id:
+                        conn.execute(
+                            """UPDATE remediation_dispatch_journal
+                               SET phase='uncertain', reconcile_json=?, error_code='reconcile_inconclusive', updated_at=?
+                               WHERE dispatch_id=?""",
+                            (_canonical_json(obs.to_dict()), rec_iso, latest_dispatch_id),
+                        )
+                    conn.execute(
+                        "UPDATE remediation_resource_locks SET status='uncertain_hold', updated_at=? WHERE execution_id=?",
+                        (rec_iso, execution_id),
+                    )
+                    self.rem_store.append_event(
+                        conn,
+                        "execution_reconcile_inconclusive",
+                        request_id=row["request_id"],
+                        plan_id=row["plan_id"],
+                        execution_id=execution_id,
+                        actor_id=self.worker_identity.service_id,
+                        outcome="uncertain",
+                        reason=obs.reason or "state_unknown",
+                        details=obs.to_dict(),
+                        now_iso=rec_iso,
+                    )
 
         return self.rem_store.get_execution(execution_id)  # type: ignore[return-value]
 
@@ -1184,61 +1415,109 @@ class RemediationWorker:
         self.worker_identity.assert_capability("reconcile_cleanup")
         now_dt = self._now(now)
 
-        row = self.rem_store.get_execution(execution_id)
-        if row is None:
-            raise ApprovalError("execution_not_found", "Không tìm thấy execution", 404)
-        if row["status"] == "uncertain":
-            row = self.reconcile_execution(execution_id, now=now_dt)
+        with self._get_cleanup_lock(execution_id):
+            row = self.rem_store.get_execution(execution_id)
+            if row is None:
+                raise ApprovalError("execution_not_found", "Không tìm thấy execution", 404)
             if row["status"] == "uncertain":
-                raise ApprovalError(
-                    "reconcile_required_before_cleanup",
-                    "Execution vẫn ở trạng thái uncertain; cần reconcile rõ ràng trước cleanup",
-                    409,
-                )
-        if row["cleanup_status"] == "completed" or not row["cleanup_required"]:
-            return row
-        if row["cleanup_owner"] and row["cleanup_owner"] != self.worker_identity.service_id:
-            raise ApprovalError("cleanup_owner_mismatch", "Worker không sở hữu cleanup resource này", 403)
+                row = self.reconcile_execution(execution_id, now=now_dt)
+                if row["status"] == "uncertain":
+                    raise ApprovalError(
+                        "reconcile_required_before_cleanup",
+                        "Execution vẫn ở trạng thái uncertain; cần reconcile rõ ràng trước cleanup",
+                        409,
+                    )
+            if row["cleanup_status"] == "completed" or not row["cleanup_required"]:
+                return row
+            if row["cleanup_status"] != "pending":
+                return row
+            if row["cleanup_owner"] and row["cleanup_owner"] != self.worker_identity.service_id:
+                raise ApprovalError("cleanup_owner_mismatch", "Worker không sở hữu cleanup resource này", 403)
 
-        steps = (row.get("result") or {}).get("steps") or []
-        rollback_results = []
-        all_ok = True
-        for step_res in steps:
-            handle = step_res.get("resource_handle") or f"fake-ar:{execution_id}:{row['target_agent_id']}:{step_res.get('source_ip', '0.0.0.0')}"
-            cb: CleanupResult = self.adapter.cleanup(
-                execution_id=execution_id,
-                resource_handle=handle,
-                target_agent_id=row["target_agent_id"],
-                source_ip=str(step_res.get("source_ip") or "0.0.0.0"),
-            )
-            rollback_results.append(cb.to_dict())
-            if not cb.ok:
-                all_ok = False
+            steps = (row.get("result") or {}).get("steps") or []
+            valid_steps = [
+                step_res for step_res in steps
+                if isinstance(step_res, dict)
+                and str(step_res.get("resource_handle") or "").strip()
+                and str(step_res.get("source_ip") or "").strip()
+            ]
+            if not steps or len(valid_steps) != len(steps):
+                done_dt = self._now(now)
+                with self.rem_store.tx_with_busy_retry() as conn:
+                    done_iso = self.rem_store.check_and_advance_clock(conn, done_dt)
+                    upd = conn.execute(
+                        """UPDATE remediation_executions
+                           SET cleanup_status='failed', cleanup_result_json=?, updated_at=?
+                           WHERE execution_id=? AND cleanup_status='pending'""",
+                        (
+                            _canonical_json({"error": "missing_cleanup_handle", "rollbacks": []}),
+                            done_iso,
+                            execution_id,
+                        ),
+                    ).rowcount
+                    if upd == 1:
+                        self.rem_store.append_event(
+                            conn,
+                            "execution_cleanup_failed",
+                            request_id=row["request_id"],
+                            plan_id=row["plan_id"],
+                            execution_id=execution_id,
+                            actor_id=self.worker_identity.service_id,
+                            outcome="failed",
+                            reason="missing_cleanup_handle",
+                            details={"rollbacks": 0},
+                            now_iso=done_iso,
+                        )
+                return self.rem_store.get_execution(execution_id)  # type: ignore[return-value]
 
-        done_dt = self._now(now)
-        with self.rem_store.tx_with_busy_retry() as conn:
-            done_iso = self.rem_store.check_and_advance_clock(conn, done_dt)
-            cleanup_status = "completed" if all_ok else "failed"
-            conn.execute(
-                """UPDATE remediation_executions
-                   SET cleanup_status=?, cleanup_result_json=?, updated_at=?
-                   WHERE execution_id=?""",
-                (cleanup_status, _canonical_json({"rollbacks": rollback_results}), done_iso, execution_id),
-            )
-            self.rem_store.append_event(
-                conn,
-                "execution_cleanup_completed" if all_ok else "execution_cleanup_failed",
-                request_id=row["request_id"],
-                plan_id=row["plan_id"],
-                execution_id=execution_id,
-                actor_id=self.worker_identity.service_id,
-                outcome="allowed" if all_ok else "failed",
-                reason="cleanup_preserved_post_stop" if all_ok else "cleanup_adapter_failed",
-                details={"rollbacks": len(rollback_results)},
-                now_iso=done_iso,
-            )
+            rollback_results = []
+            all_ok = True
+            for step_res in valid_steps:
+                handle = str(step_res["resource_handle"]).strip()
+                source_ip = str(step_res["source_ip"]).strip()
+                try:
+                    cb: CleanupResult = self.adapter.cleanup(
+                        execution_id=execution_id,
+                        resource_handle=handle,
+                        target_agent_id=row["target_agent_id"],
+                        source_ip=source_ip,
+                    )
+                except Exception as exc:
+                    cb = CleanupResult(
+                        ok=False,
+                        removed_handle="",
+                        reason=f"cleanup_error:{type(exc).__name__}"[:120],
+                        details={"error": str(exc)[:200]},
+                    )
+                rollback_results.append(cb.to_dict())
+                if not cb.ok:
+                    all_ok = False
 
-        return self.rem_store.get_execution(execution_id)  # type: ignore[return-value]
+            done_dt = self._now(now)
+            with self.rem_store.tx_with_busy_retry() as conn:
+                done_iso = self.rem_store.check_and_advance_clock(conn, done_dt)
+                cleanup_status = "completed" if all_ok else "failed"
+                upd = conn.execute(
+                    """UPDATE remediation_executions
+                       SET cleanup_status=?, cleanup_result_json=?, updated_at=?
+                       WHERE execution_id=? AND cleanup_status='pending'""",
+                    (cleanup_status, _canonical_json({"rollbacks": rollback_results}), done_iso, execution_id),
+                ).rowcount
+                if upd == 1:
+                    self.rem_store.append_event(
+                        conn,
+                        "execution_cleanup_completed" if all_ok else "execution_cleanup_failed",
+                        request_id=row["request_id"],
+                        plan_id=row["plan_id"],
+                        execution_id=execution_id,
+                        actor_id=self.worker_identity.service_id,
+                        outcome="allowed" if all_ok else "failed",
+                        reason="cleanup_preserved_post_stop" if all_ok else "cleanup_adapter_failed",
+                        details={"rollbacks": len(rollback_results)},
+                        now_iso=done_iso,
+                    )
+
+            return self.rem_store.get_execution(execution_id)  # type: ignore[return-value]
 
     def run_due_cleanups(self, *, now: datetime | None = None) -> list[dict[str, Any]]:
         """Execute all pending cleanups whose cleanup_deadline_at <= now (survives kill switch/restart)."""

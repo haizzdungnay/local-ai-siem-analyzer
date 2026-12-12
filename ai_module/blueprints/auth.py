@@ -1,8 +1,11 @@
 """ai_module/blueprints/auth.py — Local operator authentication, step-up reauth, logout and audit."""
 
+from datetime import timedelta
+
 from flask import Blueprint, current_app, g, jsonify, request
 
 import dashboard
+from dashboard_time import format_utc, parse_utc
 from operator_auth import OPERATOR_AUTH_POLICY_VERSION, OperatorAuthError
 
 
@@ -53,12 +56,22 @@ def auth_status():
             "reason": exc.code,
             "step_up_supported": ["low", "medium"],
         })
+    reauth_window = int(auth.config["reauth_window_seconds"])
+    reauth_expires_at = None
+    reauth_satisfied = False
+    if ctx.reauth_at:
+        reauth_dt = parse_utc(ctx.reauth_at, "reauth_at")
+        reauth_expires_at = format_utc(reauth_dt + timedelta(seconds=reauth_window))
+        reauth_satisfied = (auth._now() - reauth_dt) <= timedelta(seconds=reauth_window)
     return jsonify({
         "enabled": True,
         "policy_version": OPERATOR_AUTH_POLICY_VERSION,
         "authenticated": True,
         "operator": ctx.to_public_dict(include_csrf=False),
         "csrf_token": ctx.csrf_token,
+        "reauth_window_seconds": reauth_window,
+        "reauth_expires_at": reauth_expires_at,
+        "reauth_satisfied": reauth_satisfied,
         "step_up_supported": ["low", "medium"],
     })
 

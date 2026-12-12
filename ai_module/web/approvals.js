@@ -68,11 +68,51 @@
       viewPlan: 'Xem chi tiết',
       noData: 'Chưa có dữ liệu.',
       remediationOffBadge: 'Remediation: TẮT (Dry-run khóa)',
-      remediationOnBadge: 'Remediation: BẬT (Fake Dry-Run)',
+      remediationOnBadge: 'Remediation: BẬT',
       killSwitchOnBadge: 'KILL SWITCH ĐANG BẬT',
       recoveryReqBadge: 'CẦN RECONCILE RECOVERY',
       stepUpFresh: 'Step-up tươi hợp lệ tới',
       stepUpMissing: 'Chưa xác thực step-up (hoặc đã hết hạn)',
+      thAuditTime: 'Thời gian',
+      thAuditEvent: 'Sự kiện',
+      thAuditOperator: 'Operator',
+      thAuditOutcome: 'Kết quả',
+      thAuditReason: 'Lý do',
+      thPlanId: 'Plan ID',
+      thPlanVer: 'Phiên bản',
+      thPlanTarget: 'Đích (Agent / IP)',
+      thPlanRisk: 'Rủi ro',
+      thPlanStatus: 'Trạng thái',
+      thPlanExpiry: 'Hết hạn',
+      thPlanAction: 'Thao tác',
+      dtPlanId: 'Plan ID',
+      dtPlanVer: 'Phiên bản',
+      dtPlanSha: 'Plan SHA-256',
+      dtPlanRisk: 'Rủi ro / Step-Up',
+      dtPlanExpiry: 'Hết hạn (UTC)',
+      dtPlanTarget: 'Đích & Inventory',
+      thReqId: 'Request ID',
+      thReqTool: 'Tool',
+      thReqScope: 'Phạm vi (Scope)',
+      thReqStatus: 'Trạng thái',
+      thReqAction: 'Quyết định',
+      thGrantId: 'Grant ID',
+      thGrantTool: 'Tool & Loại',
+      thGrantUses: 'Lượt dùng',
+      thGrantStatus: 'Trạng thái',
+      thGrantExpiry: 'Hết hạn',
+      thGrantAction: 'Thao tác',
+      thExecId: 'Execution ID',
+      thExecPlan: 'Plan ID',
+      thExecStatus: 'Trạng thái',
+      thExecMode: 'Chế độ',
+      thExecCleanup: 'Cleanup / Rollback',
+      thExecAction: 'Điều khiển',
+      thEvtTime: 'Thời gian',
+      thEvtType: 'Loại sự kiện',
+      thEvtActor: 'Tác nhân',
+      thEvtOutcome: 'Kết quả',
+      thEvtReason: 'Lý do',
       stepUpRequiredNotice: 'Kế hoạch yêu cầu Step-Up Reauth qua kênh Web Host trước khi Confirm.',
       stepUpUnsupportedNotice: 'Kế hoạch rủi ro cao chưa hỗ trợ step-up MFA trong phạm vi MVP (bị từ chối).',
       stepUpOkNotice: 'Đã thỏa mãn chính sách step-up trên phiên hiện tại.',
@@ -168,11 +208,51 @@
       viewPlan: 'Inspect',
       noData: 'No records.',
       remediationOffBadge: 'Remediation: OFF (Confirm locked)',
-      remediationOnBadge: 'Remediation: ON (Fake Dry-Run)',
+      remediationOnBadge: 'Remediation: ON',
       killSwitchOnBadge: 'KILL SWITCH ACTIVE',
       recoveryReqBadge: 'RECOVERY REQUIRED',
       stepUpFresh: 'Fresh step-up valid until',
       stepUpMissing: 'Step-up reauth missing or expired',
+      thAuditTime: 'Time',
+      thAuditEvent: 'Event',
+      thAuditOperator: 'Operator',
+      thAuditOutcome: 'Outcome',
+      thAuditReason: 'Reason',
+      thPlanId: 'Plan ID',
+      thPlanVer: 'Version',
+      thPlanTarget: 'Target (Agent / IP)',
+      thPlanRisk: 'Risk',
+      thPlanStatus: 'Status',
+      thPlanExpiry: 'Expires At',
+      thPlanAction: 'Action',
+      dtPlanId: 'Plan ID',
+      dtPlanVer: 'Version',
+      dtPlanSha: 'Plan SHA-256',
+      dtPlanRisk: 'Risk / Step-Up',
+      dtPlanExpiry: 'Expires At (UTC)',
+      dtPlanTarget: 'Target & Inventory',
+      thReqId: 'Request ID',
+      thReqTool: 'Tool',
+      thReqScope: 'Scope',
+      thReqStatus: 'Status',
+      thReqAction: 'Decision',
+      thGrantId: 'Grant ID',
+      thGrantTool: 'Tool & Kind',
+      thGrantUses: 'Uses',
+      thGrantStatus: 'Status',
+      thGrantExpiry: 'Expires At',
+      thGrantAction: 'Action',
+      thExecId: 'Execution ID',
+      thExecPlan: 'Plan ID',
+      thExecStatus: 'Status',
+      thExecMode: 'Mode',
+      thExecCleanup: 'Cleanup / Rollback',
+      thExecAction: 'Controls',
+      thEvtTime: 'Time',
+      thEvtType: 'Event Type',
+      thEvtActor: 'Actor',
+      thEvtOutcome: 'Outcome',
+      thEvtReason: 'Reason',
       stepUpRequiredNotice: 'Plan requires fresh Web Host Step-Up Reauth before Confirm.',
       stepUpUnsupportedNotice: 'High-risk plan step-up MFA is not supported in MVP (fail-closed).',
       stepUpOkNotice: 'Step-up requirement satisfied for current session.',
@@ -214,8 +294,12 @@
     authenticated: false,
     operator: null,
     csrfToken: null,
+    reauthWindowSeconds: 300,
+    reauthExpiresAt: null,
+    reauthSatisfied: false,
     runtime: null,
     remediationEnabled: false,
+    executionMode: 'fake_dry_run',
     plans: [],
     selectedPlanId: null,
     selectedPlan: null,
@@ -400,6 +484,46 @@
       ['executions-eyebrow', 'executionsEyebrow'],
       ['executions-heading', 'executionsHeading'],
       ['events-heading', 'eventsHeading'],
+      ['th-audit-time', 'thAuditTime'],
+      ['th-audit-event', 'thAuditEvent'],
+      ['th-audit-operator', 'thAuditOperator'],
+      ['th-audit-outcome', 'thAuditOutcome'],
+      ['th-audit-reason', 'thAuditReason'],
+      ['th-plan-id', 'thPlanId'],
+      ['th-plan-ver', 'thPlanVer'],
+      ['th-plan-target', 'thPlanTarget'],
+      ['th-plan-risk', 'thPlanRisk'],
+      ['th-plan-status', 'thPlanStatus'],
+      ['th-plan-expiry', 'thPlanExpiry'],
+      ['th-plan-action', 'thPlanAction'],
+      ['dt-plan-id', 'dtPlanId'],
+      ['dt-plan-ver', 'dtPlanVer'],
+      ['dt-plan-sha', 'dtPlanSha'],
+      ['dt-plan-risk', 'dtPlanRisk'],
+      ['dt-plan-expiry', 'dtPlanExpiry'],
+      ['dt-plan-target', 'dtPlanTarget'],
+      ['th-req-id', 'thReqId'],
+      ['th-req-tool', 'thReqTool'],
+      ['th-req-scope', 'thReqScope'],
+      ['th-req-status', 'thReqStatus'],
+      ['th-req-action', 'thReqAction'],
+      ['th-grant-id', 'thGrantId'],
+      ['th-grant-tool', 'thGrantTool'],
+      ['th-grant-uses', 'thGrantUses'],
+      ['th-grant-status', 'thGrantStatus'],
+      ['th-grant-expiry', 'thGrantExpiry'],
+      ['th-grant-action', 'thGrantAction'],
+      ['th-exec-id', 'thExecId'],
+      ['th-exec-plan', 'thExecPlan'],
+      ['th-exec-status', 'thExecStatus'],
+      ['th-exec-mode', 'thExecMode'],
+      ['th-exec-cleanup', 'thExecCleanup'],
+      ['th-exec-action', 'thExecAction'],
+      ['th-evt-time', 'thEvtTime'],
+      ['th-evt-type', 'thEvtType'],
+      ['th-evt-actor', 'thEvtActor'],
+      ['th-evt-outcome', 'thEvtOutcome'],
+      ['th-evt-reason', 'thEvtReason'],
     ];
     mapping.forEach(([id, key]) => {
       const node = $(id);
@@ -445,11 +569,28 @@
 
     const meta = $('session-meta');
     clearNode(meta);
+    let stepUpText = t('stepUpMissing');
+    if (state.operator.reauth_at) {
+      let expIso = state.reauthExpiresAt;
+      if (!expIso) {
+        const reauthMs = Date.parse(state.operator.reauth_at);
+        if (!Number.isNaN(reauthMs)) {
+          expIso = new Date(reauthMs + (state.reauthWindowSeconds || 300) * 1000).toISOString();
+        }
+      }
+      const expMs = expIso ? Date.parse(expIso) : NaN;
+      const isFresh = Boolean(state.reauthSatisfied) && (Number.isNaN(expMs) || expMs > Date.now());
+      if (isFresh && expIso) {
+        stepUpText = `${t('stepUpFresh')}: ${expIso}`;
+      } else if (expIso) {
+        stepUpText = `${t('stepUpMissing')} (${expIso})`;
+      }
+    }
     const pairs = [
       ['Operator ID', state.operator.operator_id],
       ['Username / Role', `${state.operator.username} · ${state.operator.role} (v${state.operator.role_version})`],
       ['Session Expires', state.operator.expires_at],
-      ['Step-Up Reauth', state.operator.reauth_at ? `${t('stepUpFresh')} (${state.operator.reauth_at})` : t('stepUpMissing')],
+      ['Step-Up Reauth', stepUpText],
       ['Permissions', (state.operator.permissions || []).join(', ')],
     ];
     pairs.forEach(([k, v]) => {
@@ -476,7 +617,7 @@
     } else if (rt.recovery_required) {
       badge.textContent = t('recoveryReqBadge');
     } else {
-      badge.textContent = state.remediationEnabled ? t('remediationOnBadge') : t('remediationOffBadge');
+      badge.textContent = state.remediationEnabled ? `${t('remediationOnBadge')} (${state.executionMode})` : t('remediationOffBadge');
     }
 
     const rows = [
@@ -797,6 +938,9 @@
     state.authenticated = Boolean(authStatus.authenticated);
     state.operator = authStatus.operator || null;
     state.csrfToken = authStatus.csrf_token || null;
+    state.reauthWindowSeconds = Number(authStatus.reauth_window_seconds || 300);
+    state.reauthExpiresAt = authStatus.reauth_expires_at || null;
+    state.reauthSatisfied = Boolean(authStatus.reauth_satisfied);
 
     if (!state.authEnabled || !state.authenticated) {
       state.plans = [];
@@ -805,6 +949,8 @@
       state.grants = [];
       state.executions = [];
       state.events = [];
+      state.reauthExpiresAt = null;
+      state.reauthSatisfied = false;
       state.challenges = Object.create(null);
       renderAuthSection();
       renderRuntimeSection();
@@ -819,6 +965,7 @@
       apiGet('/api/remediation/events'),
     ]);
     state.remediationEnabled = Boolean(st.remediation_enabled);
+    state.executionMode = st.mode || 'fake_dry_run';
     state.runtime = st.runtime || {};
     state.plans = pls.plans || [];
     state.accessRequests = gr.access_requests || [];
