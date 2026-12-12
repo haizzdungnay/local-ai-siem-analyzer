@@ -45,6 +45,7 @@ _ALLOWED_REMEDIATION_KEYS = frozenset({
     "nat_shared_source_ips",
     "min_wazuh_version",
     "cleanup_poll_seconds",
+    "execution_poll_seconds",
     "backup_admin_path_verified",
     "endpoint_probe",
 })
@@ -189,6 +190,10 @@ def normalize_remediation_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
     if isinstance(poll_s, bool) or not isinstance(poll_s, int) or not 5 <= poll_s <= 300:
         raise ValueError("remediation.cleanup_poll_seconds phải là số nguyên 5..300")
 
+    exec_poll_s = raw.get("execution_poll_seconds", 2)
+    if isinstance(exec_poll_s, bool) or not isinstance(exec_poll_s, int) or not 1 <= exec_poll_s <= 60:
+        raise ValueError("remediation.execution_poll_seconds phải là số nguyên 1..60")
+
     backup_admin = raw.get("backup_admin_path_verified", False)
     if not isinstance(backup_admin, bool):
         raise ValueError("remediation.backup_admin_path_verified phải là boolean")
@@ -208,6 +213,7 @@ def normalize_remediation_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
         "nat_shared_source_ips": nat_shared,
         "min_wazuh_version": min_version,
         "cleanup_poll_seconds": poll_s,
+        "execution_poll_seconds": exec_poll_s,
         "backup_admin_path_verified": backup_admin,
         "endpoint_probe": endpoint_probe_cfg,
     }

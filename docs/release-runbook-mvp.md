@@ -55,6 +55,7 @@ Mọi thay đổi opt-in **chỉ** thực hiện trên file local bị gitignore
    - Khởi động dashboard trên `127.0.0.1:8765` (chỉ truy cập từ xa qua TLS reverse proxy nội bộ có xác thực riêng theo `docs/security-governance.md`).
    - Mở `/approvals`, đăng nhập, kiểm tra cookie `HttpOnly` + `SameSite=Strict`, xem diff/effects/rollback, thực hiện Review (Bước 1) → Step-Up Reauth (`/api/auth/reauth`) → Confirm (Bước 2).
    - Xác nhận execution hoàn tất ở `execution_mode: "fake_dry_run"` (`simulated: true`) và tự cleanup sau TTL.
+   - Execution đã duyệt được `RemediationExecutorLoop` dispatch tự động (chu kỳ `remediation.execution_poll_seconds`, mặc định `2s`; chỉ chạy khi `remediation.enabled: true`); execution quá `deadline_at` được chuyển `expired`. Nếu execution nằm `queued` quá vài giây, kiểm tra log dashboard.
 
 ---
 

@@ -2,6 +2,11 @@
 
 Ngày cập nhật 2026-12-12
 
+## Sửa executor remediation (`2026-12-12`)
+
+- `RemediationExecutorLoop` (dashboard) + `RemediationWorker.run_queued_executions()` đã thay cho phần còn thiếu giữa `/approvals` Confirm và `claim_and_execute`; `expire_stale` giờ được gọi định kỳ. Verify: 3 test mới + full suite `1116 passed, 2 skipped`.
+- **Next:** freeze lại (code đổi) rồi chạy lại Arm C H01/H02 bằng AI operator để xác nhận execution `fake_dry_run` đi tới `succeeded`.
+
 ## Held-out AI operator (`2026-12-12`)
 
 - **Đã chạy:** H01/H02 sinh mới × Arm A/B/C do AI operator thao tác (`eval/heldout-study-ai-operator-20261212.json` → `docs/heldout-report-ai-operator-20261212.md`), freeze `manifest-20261212T085558Z` OK trước & sau. Tổng hợp bằng `python eval/study_metrics.py --input eval/heldout-study-ai-operator-20261212.json --require-live-ai-operator`.

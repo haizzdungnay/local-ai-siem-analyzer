@@ -915,3 +915,51 @@ def test_m1_adapter_metadata_multi_step_fail_closed_and_cleanup_missing_handle_c
     # Second call does not re-run or overwrite failed status
     again_cln = worker.run_cleanup(ex_meta)
     assert again_cln["cleanup_status"] == "failed"
+
+
+def test_run_queued_executions_drains_queue_isolates_refusals_disabled_and_expiry(tmp_path, monkeypatch):
+    now = [datetime(2026, 12, 12, 10, 0, 0, tzinfo=timezone.utc)]
+    clock = lambda: now[0]
+    store, auth, inventory, planner, rem_store, approval, adapter, worker = _setup_worker_env(tmp_path, clock=clock)
+    _, _, ex1 = _approve_plan(monkeypatch, now=now[0], auth=auth, planner=planner, approval=approval,
+                              request_id="req-q-1", source_ip="203.0.113.50")
+    _, _, ex2 = _approve_plan(monkeypatch, now=now[0], auth=auth, planner=planner, approval=approval,
+                              request_id="req-q-2", source_ip="203.0.113.51")
+
+    # Disabled worker never dispatches and leaves the queue untouched.
+    off = RemediationWorker(rem_store, planner.registry, auth.create_worker_identity("worker-off"), adapter,
+                            inventory=inventory, remediation_enabled=False, clock=clock)
+    assert off.run_queued_executions() == []
+    assert adapter.dispatch_calls == []
+
+    # The oldest execution is tampered: it is refused, and the next one still runs.
+    with rem_store.tx_with_busy_retry() as conn:
+        conn.execute("UPDATE remediation_executions SET plan_sha256=? WHERE execution_id=?", ("0" * 64, ex1))
+    results = worker.run_queued_executions()
+    assert [r["execution_id"] for r in results] == [ex1, ex2]
+    assert results[0]["status"] == "refused" and results[0]["error_code"] == "plan_hash_mismatch"
+    assert results[1]["status"] == "succeeded"
+    assert rem_store.get_execution(ex2)["status"] == "succeeded"
+    assert len(adapter.dispatch_calls) == 1
+
+    # Second pass: only the refused one is still queued; ex2 is never dispatched twice.
+    again = worker.run_queued_executions()
+    assert [r["execution_id"] for r in again] == [ex1]
+    assert len(adapter.dispatch_calls) == 1
+
+    # Executor loop: expire_stale moves queued executions past their deadline to 'expired'.
+    loop = dashboard.RemediationExecutorLoop(worker, approval, poll_seconds=1)
+    now[0] = now[0] + timedelta(seconds=901)
+    assert loop.run_once() == []
+    assert rem_store.get_execution(ex1)["status"] == "expired"
+    assert len(adapter.dispatch_calls) == 1
+
+
+def test_remediation_execution_poll_seconds_is_validated():
+    from remediation_actions.wazuh_adapter import normalize_remediation_config
+
+    assert normalize_remediation_config({})["execution_poll_seconds"] == 2
+    assert normalize_remediation_config({"remediation": {"execution_poll_seconds": 5}})["execution_poll_seconds"] == 5
+    for bad in (0, 61, True, "2", 1.5):
+        with pytest.raises(ValueError, match="execution_poll_seconds"):
+            normalize_remediation_config({"remediation": {"execution_poll_seconds": bad}})

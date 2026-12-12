@@ -1003,3 +1003,26 @@ def test_r6_matrix_feature_disabled_and_legacy_regression(tmp_path):
     store.complete_job(job_id, "succeeded", progress_current=0, progress_total=0)
     exp_res = client.get(f"/api/jobs/{job_id}/export?format=json")
     assert exp_res.status_code == 200
+
+
+def test_r6_matrix_http_confirm_is_dispatched_by_executor_loop(tmp_path, monkeypatch):
+    """Regression: a plan confirmed over HTTP must not stay 'queued' forever."""
+    now = [datetime(2026, 12, 12, 10, 0, 0, tzinfo=timezone.utc)]
+    clock = lambda: now[0]
+    assert _create_matrix_app(tmp_path / "off", clock=clock, remediation_enabled=False).config["REMEDIATION_EXECUTOR"] is None
+
+    app = _create_matrix_app(tmp_path, clock=clock)
+    assert isinstance(app.config["REMEDIATION_EXECUTOR"], dashboard.RemediationExecutorLoop)
+    client, csrf = _login(app, "soc-approver-1", "Matrix-Approver1!2026", reauth=True)
+    _, exec_id = _submit_review_confirm_http(monkeypatch, app, client, csrf, now=now[0], request_id="req-exec-loop-1")
+    rem_store = app.config["REMEDIATION_STORE"]
+    assert rem_store.get_execution(exec_id)["status"] == "queued"
+
+    worker = app.config["REMEDIATION_WORKER"]
+    worker._clock = clock
+    loop = dashboard.RemediationExecutorLoop(worker, app.config["APPROVAL_SERVICE"], poll_seconds=1)
+    results = loop.run_once()
+    assert [(r["execution_id"], r["status"]) for r in results] == [(exec_id, "succeeded")]
+    execution = rem_store.get_execution(exec_id)
+    assert execution["status"] == "succeeded" and execution["execution_mode"] == "fake_dry_run"
+    assert loop.run_once() == []

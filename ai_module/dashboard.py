@@ -4,6 +4,7 @@ import atexit
 import hashlib
 import ipaddress
 import json
+import logging
 import os
 import re
 import sys
@@ -588,6 +589,44 @@ class RemediationMaintenanceLoop:
             self.thread.join(timeout)
 
 
+class RemediationExecutorLoop:
+    """Opt-in daemon that expires stale approvals and dispatches approved queued executions.
+
+    Without it, a plan confirmed on /approvals stays 'queued' forever: the
+    maintenance loop only runs cleanups and lease reconciles.
+    """
+
+    def __init__(self, worker: RemediationWorker, approval_service: ApprovalService, *, poll_seconds: int = 2):
+        self.worker = worker
+        self.approval_service = approval_service
+        self.poll_seconds = max(1, int(poll_seconds))
+        self.stop_event = threading.Event()
+        self.thread: threading.Thread | None = None
+
+    def run_once(self) -> list[dict]:
+        self.approval_service.expire_stale()
+        return self.worker.run_queued_executions()
+
+    def _loop(self) -> None:
+        while not self.stop_event.wait(self.poll_seconds):
+            try:
+                self.run_once()
+            except Exception:
+                logging.getLogger(__name__).exception("remediation executor loop iteration failed")
+
+    def start(self) -> None:
+        if self.thread and self.thread.is_alive():
+            return
+        self.stop_event.clear()
+        self.thread = threading.Thread(target=self._loop, name="remediation-executor", daemon=True)
+        self.thread.start()
+
+    def stop(self, timeout: float = 5.0) -> None:
+        self.stop_event.set()
+        if self.thread:
+            self.thread.join(timeout)
+
+
 def create_app(config_path=DEFAULT_CONFIG, *, cfg=None, start_runtime=True):
     cfg = cfg or load_config(config_path)
     dashboard_cfg = _dashboard_cfg(cfg)
@@ -663,6 +702,13 @@ def create_app(config_path=DEFAULT_CONFIG, *, cfg=None, start_runtime=True):
         if (start_runtime and rem_cfg["enabled"])
         else None
     )
+    remediation_executor = (
+        RemediationExecutorLoop(
+            remediation_worker, approval_service, poll_seconds=rem_cfg["execution_poll_seconds"],
+        )
+        if rem_cfg["enabled"]
+        else None
+    )
     analysis_service = AnalysisService(cfg, background_rag=start_runtime)
     runtime = DashboardRuntime(
         store, cfg, analysis_service,
@@ -690,6 +736,7 @@ def create_app(config_path=DEFAULT_CONFIG, *, cfg=None, start_runtime=True):
         APPROVAL_SERVICE=approval_service,
         REMEDIATION_WORKER=remediation_worker,
         REMEDIATION_MAINTENANCE=remediation_maintenance,
+        REMEDIATION_EXECUTOR=remediation_executor,
         DASHBOARD_RUNTIME=runtime,
         DASHBOARD_ANALYSIS_SERVICE=analysis_service,
         SECURITY_TEST_RUNNER=security_test_runner,
@@ -832,6 +879,9 @@ def create_app(config_path=DEFAULT_CONFIG, *, cfg=None, start_runtime=True):
         if remediation_maintenance is not None:
             remediation_maintenance.start()
             atexit.register(remediation_maintenance.stop)
+        if remediation_executor is not None:
+            remediation_executor.start()
+            atexit.register(remediation_executor.stop)
     return app
 
 

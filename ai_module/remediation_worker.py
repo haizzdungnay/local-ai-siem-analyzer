@@ -1410,6 +1410,38 @@ class RemediationWorker:
             ).fetchall()
         return [self.reconcile_execution(r["execution_id"], force_running_reconcile=True, now=now_dt) for r in rows]
 
+    def run_queued_executions(self, *, limit: int = 10, now: datetime | None = None) -> list[dict[str, Any]]:
+        """Dispatch approved executions still in 'queued', oldest first.
+
+        Each one goes through claim_and_execute, so approval, hash, operator,
+        kill-switch, preflight and deadline checks all still apply; a refusal
+        for one execution is recorded and never blocks the rest.
+        """
+        self.worker_identity.assert_capability("execute_approved_plan")
+        if not self._is_enabled():
+            return []
+        now_dt = self._now(now)
+        with self.rem_store.tx_with_busy_retry() as conn:
+            rows = conn.execute(
+                "SELECT execution_id FROM remediation_executions WHERE status='queued' "
+                "ORDER BY created_at, execution_id LIMIT ?",
+                (max(1, int(limit)),),
+            ).fetchall()
+        results: list[dict[str, Any]] = []
+        for row in rows:
+            execution_id = row["execution_id"]
+            try:
+                results.append(self.claim_and_execute(execution_id, now=now_dt))
+            except ApprovalError as exc:
+                results.append({"execution_id": execution_id, "status": "refused", "error_code": exc.code})
+            except Exception as exc:  # adapter/runtime fault: leave it to reconcile, keep draining the queue
+                results.append({
+                    "execution_id": execution_id,
+                    "status": "error",
+                    "error_code": f"dispatch_exception:{type(exc).__name__}",
+                })
+        return results
+
     def run_cleanup(self, execution_id: str, *, now: datetime | None = None) -> dict[str, Any]:
         """Durable cleanup permitted even under kill switch, plan revoke, or expired operator session."""
         self.worker_identity.assert_capability("reconcile_cleanup")

@@ -217,6 +217,7 @@ remediation:
   nat_shared_source_ips: []            # IP NAT/shared cần chặn auto-block
   min_wazuh_version: "4.7.0"
   cleanup_poll_seconds: 15
+  execution_poll_seconds: 2             # chu kỳ executor dispatch execution đã duyệt (1..60 s)
   backup_admin_path_verified: false
   # Probe thực opt-in để kiểm chứng rule iptables (--observe) & lưu lượng bị DROP (mặc định tắt).
   # Nếu để enabled: false thì verify/cleanup không tự nhận thành công từ HTTP 200 của Manager.
