@@ -1,6 +1,7 @@
 # Runbook R4.2 (`#22`) — Block IP Tạm Thời qua Wazuh Active Response
 
-> **Trạng thái mặc định an toàn:** `remediation.enabled: false`, `remediation.execution_mode: "fake_dry_run"`, `operator_auth.enabled: false`, bind loopback `127.0.0.1`.  
+> **Trạng thái mặc định an toàn:** `remediation.enabled: false`, `remediation.execution_mode: "fake_dry_run"`, `operator_auth.enabled: false`, bind loopback `127.0.0.1`.
+>
 > **Phạm vi duy nhất:** chỉ hỗ trợ action `block_source_ip_temporary` (TTL mặc định `300s`, khoảng `60..600s`) trên **một** victim Linux lab được khai báo rõ trong `remediation.allowed_live_agent_ids`. Tuyệt đối không mở khóa tài khoản, cô lập host, khởi động lại dịch vụ hay sửa file.
 
 ---
