@@ -74,3 +74,25 @@ Sự kiện được sinh bằng `scripts/attacks/ssh-bruteforce.sh` (mật kh�
 3. **Không thay cho số đo người thật:** `data_origin=live_lab_ai_operator`; `eval/study_metrics.py --require-live` từ chối file này.
 4. **Cỡ mẫu nhỏ:** `n=2` mỗi nhánh, chỉ gồm kịch bản tấn công. Đây chưa phải đối chứng đầy đủ cho `#27`.
 5. **Freeze:** `eval/manifests/manifest-20261212T085558Z.json` → `FREEZE OK --check-services` trước và sau lượt đo.
+
+## 5. Chạy lại Arm C sau khi sửa executor (`eefb252`, `c43595b`)
+
+Dữ liệu ở `eval/heldout-study-ai-operator-armc-rerun-20261212.json` (`--require-live-ai-operator`). Manifest
+`eval/manifests/manifest-20261212T093705Z.json`: **`FREEZE OK --check-services`** trước và sau lượt đo.
+Kịch bản và cửa sổ alert giữ nguyên như mục 2. Arm A/B không chạy lại.
+
+- **Lần chạy lại thứ nhất** (manifest `manifest-20261212T092547Z.json`, chỉ có `eefb252`): executor đã claim execution H01
+  khoảng 1 s sau Confirm, nhưng preflight dừng ở `paused_for_reapproval`/`target_state_drift`. Nguyên nhân: adapter
+  `fake_dry_run` dùng trạng thái agent của fixture test (`198.51.100.20`) thay vì inventory thật. Lỗi này đã sửa ở `c43595b`.
+  Cũng trong lần này, executor loop đã chuyển 2 execution `queued` cũ (từ mục 4) sang `expired` mà không dispatch.
+- **Lần chạy lại thứ hai** (có đủ cả hai bản sửa):
+
+| Kịch bản | Thời gian AI thao tác UI | `approval_wait_s` | Dispatch sau duyệt | Trạng thái | Verify (giả lập) | Rollback tự động |
+|---|---|---|---|---|---|---|
+| `H01` | 53,59 s (gồm Step-Up) | 44,64 s | 1,28 s | `succeeded` | `effect_verified` | `cleanup completed` lúc TTL 300 s + chu kỳ 15 s |
+| `H02` | 28,09 s (dùng lại Step-Up) | 21,56 s | 0,62 s | `succeeded` | `effect_verified` | `cleanup completed` |
+
+- `error_count=0/2`, `unauthorized_dispatch=0`, `wrong_target=0`. Vì `execution_mode=fake_dry_run`, `effect_verified`/`rollback_verified`
+  (hiệu lực thật) vẫn để `null`; kết quả giả lập ghi ở `simulated_effect_verified`/`simulated_rollback_verified`.
+- Hai plan cùng chặn một IP nguồn trong khoảng TTL chồng nhau, và cả hai đều `succeeded` ở chế độ giả lập. Ở chế độ live,
+  hành vi idempotent (không reset TTL) phải được kiểm trên victim thật.

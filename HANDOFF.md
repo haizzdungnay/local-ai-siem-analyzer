@@ -2,6 +2,12 @@
 
 Ngày cập nhật 2026-12-12
 
+## Arm C chạy lại sau sửa executor (`2026-12-12`)
+
+- Luồng `/approvals` Confirm → `RemediationExecutorLoop` → `claim_and_execute` → verify → cleanup TTL đã chạy trọn trên lab (`fake_dry_run`): H01/H02 đều `succeeded`, dispatch dưới 1,3 s sau duyệt, rollback tự động `completed`. Chi tiết: mục 5 `docs/heldout-report-ai-operator-20261212.md`.
+- Config local đã khôi phục (`remediation`/`operator_auth` tắt). Dashboard đã dừng.
+- **Còn mở:** live `wazuh_active_response` trên lab này (cần cài script AR + command trên Manager bằng quyền root), H03/H04, người vận hành thật/reviewer độc lập cho `#27`/`#23`/`#28`.
+
 ## Sửa adapter dry-run theo inventory (`2026-12-12`)
 
 - Lần chạy lại Arm C H01 (sau khi có executor) cho thấy execution được claim ~1 s sau Confirm nhưng dừng ở `paused_for_reapproval`/`target_state_drift`: adapter `fake_dry_run` dùng trạng thái agent fixture (`198.51.100.20`) thay vì inventory thật. Đã sửa (`_simulated_agent_states`) kèm test hồi quy; full suite `1117 passed, 2 skipped`.
