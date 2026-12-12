@@ -1026,3 +1026,31 @@ def test_r6_matrix_http_confirm_is_dispatched_by_executor_loop(tmp_path, monkeyp
     execution = rem_store.get_execution(exec_id)
     assert execution["status"] == "succeeded" and execution["execution_mode"] == "fake_dry_run"
     assert loop.run_once() == []
+
+
+def test_r6_matrix_fake_dry_run_adapter_mirrors_configured_inventory(tmp_path, monkeypatch):
+    """Regression: a real (non-fixture) inventory IP must not make every dry-run preflight drift."""
+    import remediation_planner
+
+    real_ip = "192.0.2.77"
+    original = remediation_planner.TargetAsset
+
+    def _asset_with_real_ip(**kwargs):
+        if kwargs.get("agent_id") == "001":
+            kwargs["ip_address"] = real_ip
+        return original(**kwargs)
+
+    monkeypatch.setattr(dashboard, "TargetAsset", _asset_with_real_ip)
+    now = [datetime(2026, 12, 12, 10, 0, 0, tzinfo=timezone.utc)]
+    clock = lambda: now[0]
+    app = _create_matrix_app(tmp_path, clock=clock)
+    assert app.config["REMEDIATION_PLANNER"].inventory.resolve("001").ip_address == real_ip
+    adapter = app.config["REMEDIATION_WORKER"].adapter
+    assert adapter.agent_states["001"]["ip_address"] == real_ip
+
+    client, csrf = _login(app, "soc-approver-1", "Matrix-Approver1!2026", reauth=True)
+    _, exec_id = _submit_review_confirm_http(monkeypatch, app, client, csrf, now=now[0], request_id="req-dry-inv-1")
+    worker = app.config["REMEDIATION_WORKER"]
+    worker._clock = clock
+    results = dashboard.RemediationExecutorLoop(worker, app.config["APPROVAL_SERVICE"]).run_once()
+    assert [(r["execution_id"], r["status"]) for r in results] == [(exec_id, "succeeded")]

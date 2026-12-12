@@ -553,7 +553,24 @@ def _build_remediation_adapter(cfg, rem_cfg, planner):
             min_wazuh_version=rem_cfg["min_wazuh_version"],
             endpoint_probe=endpoint_probe,
         )
-    return StatefulFakeAdapter()
+    return StatefulFakeAdapter(initial_agents=_simulated_agent_states(planner.inventory))
+
+
+def _simulated_agent_states(inventory):
+    """fake_dry_run endpoint state mirrors the configured inventory.
+
+    The fake adapter's built-in state is a test fixture (RFC 5737 IP), so with
+    a real inventory every preflight reported target_state_drift and paused
+    the execution. Real drift detection is the live adapter's job.
+    """
+    return {
+        asset.agent_id: {
+            "active": True,
+            "inventory_revision": asset.inventory_revision,
+            "ip_address": asset.ip_address,
+        }
+        for asset in inventory.assets()
+    }
 
 
 class RemediationMaintenanceLoop:

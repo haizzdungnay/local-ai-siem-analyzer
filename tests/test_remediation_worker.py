@@ -923,6 +923,7 @@ def test_run_queued_executions_drains_queue_isolates_refusals_disabled_and_expir
     store, auth, inventory, planner, rem_store, approval, adapter, worker = _setup_worker_env(tmp_path, clock=clock)
     _, _, ex1 = _approve_plan(monkeypatch, now=now[0], auth=auth, planner=planner, approval=approval,
                               request_id="req-q-1", source_ip="203.0.113.50")
+    now[0] = now[0] + timedelta(seconds=1)  # distinct created_at so "oldest first" is deterministic
     _, _, ex2 = _approve_plan(monkeypatch, now=now[0], auth=auth, planner=planner, approval=approval,
                               request_id="req-q-2", source_ip="203.0.113.51")
 

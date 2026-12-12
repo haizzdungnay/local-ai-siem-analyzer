@@ -146,6 +146,9 @@ class AssetInventory:
                 raise ValueError(f"Duplicate agent_id in inventory: {asset.agent_id}")
             self._by_agent[asset.agent_id] = asset
 
+    def assets(self) -> tuple[TargetAsset, ...]:
+        return tuple(self._by_agent.values())
+
     def resolve(self, agent_id: Any, *, expected_revision: str | None = None) -> TargetAsset:
         if not isinstance(agent_id, str) or not _AGENT_ID_RE.fullmatch(agent_id):
             raise RemediationPolicyError("target_not_in_inventory", "Invalid target_agent_id")

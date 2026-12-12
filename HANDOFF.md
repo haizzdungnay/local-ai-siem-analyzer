@@ -2,6 +2,11 @@
 
 Ngày cập nhật 2026-12-12
 
+## Sửa adapter dry-run theo inventory (`2026-12-12`)
+
+- Lần chạy lại Arm C H01 (sau khi có executor) cho thấy execution được claim ~1 s sau Confirm nhưng dừng ở `paused_for_reapproval`/`target_state_drift`: adapter `fake_dry_run` dùng trạng thái agent fixture (`198.51.100.20`) thay vì inventory thật. Đã sửa (`_simulated_agent_states`) kèm test hồi quy; full suite `1117 passed, 2 skipped`.
+- **Next:** freeze lại rồi chạy lại Arm C H01/H02.
+
 ## Sửa executor remediation (`2026-12-12`)
 
 - `RemediationExecutorLoop` (dashboard) + `RemediationWorker.run_queued_executions()` đã thay cho phần còn thiếu giữa `/approvals` Confirm và `claim_and_execute`; `expire_stale` giờ được gọi định kỳ. Verify: 3 test mới + full suite `1116 passed, 2 skipped`.
