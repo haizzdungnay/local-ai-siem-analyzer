@@ -429,6 +429,12 @@ class DashboardRuntime:
                 warnings.append("citation_flagged")
             if provenance.get("contradiction_check", {}).get("status") == "flagged":
                 warnings.append("contradicts_rule_outcome")
+            investigation = provenance.get("investigation")
+            if isinstance(investigation, dict) and (
+                investigation.get("status") in {"partial", "error", "unanswered"}
+                or (investigation.get("unanswered_count") or 0) > 0
+            ):
+                warnings.append("investigation_evidence_incomplete")
             provenance.setdefault("requested_language", job.get("language", "vi"))
             provenance.setdefault(
                 "effective_language",

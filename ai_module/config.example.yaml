@@ -65,6 +65,16 @@ extractor:
 playbooks:
   enabled: true
 
+# Dieutra chi doc R1.2 (#15): mac dinh tat de giu nguyen baseline; khi bat se truy van
+# Indexer (:9200) co gioi han cho pilot 5715/5760 khi phan tich cua so.
+investigation:
+  enabled: false
+  pilot_rules: ["5715", "5760"]
+  max_targets_per_window: 2
+  max_queries_per_target: 4
+  per_query_timeout_seconds: 10
+  retention_days: null
+
 # RAG
 rag:
   enabled: true

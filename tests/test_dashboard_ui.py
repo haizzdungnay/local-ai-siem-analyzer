@@ -501,8 +501,9 @@ def test_context_sources_panel_is_wired_and_innerhtml_free():
     for needle in (
         "function renderContextSources(", "function contextSourcesRows(",
         "Nguồn ngữ cảnh đã dùng", "Context sources used",
+        "Bằng chứng điều tra", "Investigation evidence",
         "provenance.rag", "provenance.playbooks", "provenance.window_facts",
-        "mitre_mapping?.suppressed", "submitted_chunks", "context_truncated", "lookup_basis",
+        "provenance.investigation", "mitre_mapping?.suppressed", "submitted_chunks", "context_truncated", "lookup_basis",
         "priority_ids", "corpus_version", "giả thuyết chưa xác minh",
         "CONTEXT_SOURCES_MAX_ITEMS = 15",
         "renderContextSources($('ai-context-sources')", "renderContextSources($('batch-details-context')",

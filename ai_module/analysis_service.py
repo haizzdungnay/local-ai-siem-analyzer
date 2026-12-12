@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 import mitre_mapper
 import window_facts
+import window_investigation
 from extractor import _get_nested, extract_fields, format_for_llm, normalize_mitre_ids
 from playbooks import UNKNOWN_BRANCH, has_sensitive_values, playbook_for_config, window_playbook_findings
 from overclaim import FAILURE_RULE_IDS, SUCCESS_AFTER_FAILURES_RULE_IDS, SUCCESS_RULE_IDS, contradiction_check, overclaim_check
@@ -1217,7 +1218,8 @@ class AnalysisService:
         return parameters
 
     def analyze_aggregate(self, aggregate: dict, model: str, language: str = "vi",
-                          llm_parameters=None, timeout_seconds=None) -> dict:
+                          llm_parameters=None, timeout_seconds=None,
+                          investigation_evidence=None) -> dict:
         if isinstance(self.timeout, bool) or not isinstance(self.timeout, (int, float)) or self.timeout < 1:
             raise ValueError("analysis timeout is invalid")
         requested_timeout = self.timeout if timeout_seconds is None else timeout_seconds
@@ -1237,6 +1239,22 @@ class AnalysisService:
             aggregate, lambda rule_id: playbook_for_config(self.cfg, rule_id), language,
             max_items=int(dashboard_cfg.get("max_playbook_groups", 20)),
         )
+        investigation_bundle = None
+        if not aggregate.get("security_test_correlation"):
+            if investigation_evidence is not None:
+                investigation_bundle = window_investigation.normalize_supplied_investigation_evidence(
+                    investigation_evidence, language=language,
+                )
+            elif (self.cfg.get("investigation") or {}).get("enabled"):
+                investigation_bundle = window_investigation.run_window_investigation(
+                    self.cfg, aggregate, findings, language=language,
+                )
+        if investigation_bundle is not None:
+            window_investigation.attach_investigation_to_findings(findings, investigation_bundle)
+        inv_block, inv_prompt_truncated = window_investigation.format_investigation_evidence_for_llm(
+            investigation_bundle,
+        )
+        active_inv_block = inv_block
         # Nhãn MITRE do code quyết định (mọi nhóm, không chỉ nhóm vào prompt); security-test giữ hợp đồng cũ.
         mitre_mapping = None if aggregate.get("security_test_correlation") else \
             mitre_mapper.map_window_mitre(aggregate, findings)
@@ -1309,7 +1327,7 @@ class AnalysisService:
                         key_set.add(key)
             return [g for g in aggregate["groups"] if g.get("group_key", "") in key_set]
 
-        def render_window(base_prompt, rendered_entries, rag_text, rag_audit):
+        def render_window(base_prompt, rendered_entries, rag_text, rag_audit, inv_text=active_inv_block):
             nonlocal playbook_block, outcome_legend
             groups = _original_groups_from_entries(rendered_entries)
             group_keys = {group.get("group_key", "") for group in groups}
@@ -1318,7 +1336,7 @@ class AnalysisService:
             playbook_block = format_playbook_branches_for_llm(selected, prompt_aggregate, lookup)
             outcome_legend = format_outcome_legend_for_llm(prompt_aggregate)
             with_rag = self._append_window_rag_context(base_prompt, rag_text, rag_audit)
-            return "\n\n".join(filter(None, (with_rag, playbook_block, outcome_legend)))
+            return "\n\n".join(filter(None, (with_rag, playbook_block, outcome_legend, inv_text)))
 
         prompt = render_window(prompt, active_rendered_entries, rag_context, rag_provenance)
         dropped_chunks = 0
@@ -1360,7 +1378,7 @@ class AnalysisService:
                     rag_provenance["context_truncated"] = initial_rag_context_truncated
 
         def fit_prompt(fits):
-            nonlocal coverage, playbook_block, outcome_legend, active_rendered_entries, current_entry_limit
+            nonlocal coverage, playbook_block, outcome_legend, active_rendered_entries, current_entry_limit, active_inv_block, inv_prompt_truncated
             original_sections = playbook_block, outcome_legend
             # Keep the highest-priority group, preserve explanatory dpkg/PAM pairs, then drop complete RAG chunks.
             for group_count in range(current_entry_limit - 1, 0, -1):
@@ -1403,31 +1421,61 @@ class AnalysisService:
                     commit_rag(kept, context)
                     _record_stages("groups", "rag")
                     return candidate
-            # Sau cùng mới giảm facts: giữ fact ★ và fact thuộc SEQ, bỏ fact thứ hạng thấp trước (RAG đã bỏ hết).
+            # Sau cùng mới giảm facts (và bỏ investigation block nếu vẫn vượt budget): giữ ★ và SEQ.
             if facts_block and facts_bundle:
                 for block, dropped in window_facts.shrink_block_variants(facts_bundle, language):
-                    fact_rendered: list[dict] = []
-                    base, candidate_coverage = format_window_for_llm(
-                        aggregate,
-                        max_groups=single_limit,
-                        facts_block=block,
-                        rendered_out=fact_rendered,
-                        **fmt_kwargs,
-                    )
-                    candidate = render_window(
-                        base,
-                        fact_rendered,
-                        "",
-                        {**rag_provenance, "status": "partial"},
-                    )
-                    if fits(candidate):
-                        coverage = candidate_coverage
-                        active_rendered_entries = list(fact_rendered)
-                        current_entry_limit = len(fact_rendered)
-                        commit_rag(0, "")
-                        _record_stages("groups", "rag", "facts")
-                        output_fit["dropped_facts"] = dropped
-                        return candidate
+                    for inv_opt, dropped_inv in ((active_inv_block, False), ("", True)) if active_inv_block else (("", False),):
+                        fact_rendered: list[dict] = []
+                        base, candidate_coverage = format_window_for_llm(
+                            aggregate,
+                            max_groups=single_limit,
+                            facts_block=block,
+                            rendered_out=fact_rendered,
+                            **fmt_kwargs,
+                        )
+                        candidate = render_window(
+                            base,
+                            fact_rendered,
+                            "",
+                            {**rag_provenance, "status": "partial"},
+                            inv_text=inv_opt,
+                        )
+                        if fits(candidate):
+                            coverage = candidate_coverage
+                            active_rendered_entries = list(fact_rendered)
+                            current_entry_limit = len(fact_rendered)
+                            if dropped_inv:
+                                active_inv_block = ""
+                                inv_prompt_truncated = True
+                            commit_rag(0, "")
+                            _record_stages("groups", "rag", "facts")
+                            output_fit["dropped_facts"] = dropped
+                            return candidate
+            elif active_inv_block:
+                inv_trim_rendered: list[dict] = []
+                base_trim, cand_cov_trim = format_window_for_llm(
+                    aggregate,
+                    max_groups=single_limit,
+                    facts_block=facts_block,
+                    rendered_out=inv_trim_rendered,
+                    **fmt_kwargs,
+                )
+                candidate = render_window(
+                    base_trim,
+                    inv_trim_rendered,
+                    "",
+                    {**rag_provenance, "status": "partial"},
+                    inv_text="",
+                )
+                if fits(candidate):
+                    coverage = cand_cov_trim
+                    active_rendered_entries = list(inv_trim_rendered)
+                    current_entry_limit = len(inv_trim_rendered)
+                    active_inv_block = ""
+                    inv_prompt_truncated = True
+                    commit_rag(0, "")
+                    _record_stages("groups", "rag", "facts")
+                    return candidate
             playbook_block, outcome_legend = original_sections
             return None
         trusted_evidence = security_test_evidence_contract(aggregate)
@@ -1526,10 +1574,27 @@ class AnalysisService:
                 else {"status": "not_applicable", "counts": {}})
         provenance["overclaim_check"] = overclaim_check(result, findings, aggregate)
         provenance["contradiction_check"] = contradiction_check(result, aggregate)
+        inv_public = window_investigation.public_result_view(investigation_bundle)
+        if inv_public is not None:
+            result = {**result, "investigation_evidence": inv_public}
+            provenance["investigation"] = window_investigation.provenance_view(
+                investigation_bundle,
+                prompt_chars=len(active_inv_block),
+                prompt_truncated=inv_prompt_truncated,
+            )
+            provenance["investigation_prompt_chars"] = len(active_inv_block)
+        inv_incomplete = (
+            isinstance(investigation_bundle, dict)
+            and (
+                investigation_bundle["status"] in {"partial", "error", "unanswered"}
+                or investigation_bundle["unanswered_count"] > 0
+            )
+        )
         warning = (
             result["severity"] == "unknown" or echo_redaction_count > 0
             or budget_status not in (None, "within_estimate")
             or rag_provenance["status"] in {"partial", "error"}
+            or inv_incomplete
         )
         return {
             "analysis": result,

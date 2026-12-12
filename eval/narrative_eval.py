@@ -108,6 +108,7 @@ def measure(output):
 
 def run(args):
     rows = []
+    original_analyze_window = analysis_service.analyze_window
     if args.stub:
         cfg = {"ollama": {"base_url": "http://localhost:11434", "allow_remote": False},
                "extractor": {"fields": []}, "rag": {"enabled": False, "data_dir": "/nonexistent"},
@@ -124,12 +125,15 @@ def run(args):
             windows[name] = (analysis_service.aggregate_rule_buckets(fetched)
                              if fetched.get("analysis_mode") == "aggregate"
                              else analysis_service.aggregate_alerts(fetched["alerts"]))
-    service = make_service(cfg)
-    for name, aggregate in windows.items():
-        for attempt in range(1, args.repeat + 1):
-            output = service.analyze_aggregate(aggregate, args.model, args.language, {"temperature": 0})
-            rows.append({"window": name, "run": attempt, **measure(output)})
-            print(name, attempt, rows[-1]["citation_status"], rows[-1]["findings_cited"], "/", rows[-1]["findings"])
+    try:
+        service = make_service(cfg)
+        for name, aggregate in windows.items():
+            for attempt in range(1, args.repeat + 1):
+                output = service.analyze_aggregate(aggregate, args.model, args.language, {"temperature": 0})
+                rows.append({"window": name, "run": attempt, **measure(output)})
+                print(name, attempt, rows[-1]["citation_status"], rows[-1]["findings_cited"], "/", rows[-1]["findings"])
+    finally:
+        analysis_service.analyze_window = original_analyze_window
     return rows
 
 

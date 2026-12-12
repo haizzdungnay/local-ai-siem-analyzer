@@ -35,6 +35,54 @@ _DEFAULT_EXPORT_POLICY = {
 }
 
 
+def _sanitized_investigation_summary(provenance):
+    inv = provenance.get("investigation")
+    if not isinstance(inv, dict) or not inv.get("targets"):
+        return None
+    targets = []
+    for target in inv.get("targets") or ():
+        if not isinstance(target, dict):
+            continue
+        targets.append({
+            "rule_id": target.get("rule_id", ""),
+            "group_key": target.get("group_key", ""),
+            "agent_id": target.get("agent_id", ""),
+            "request_id": target.get("request_id", ""),
+            "snapshot_sha256": target.get("snapshot_sha256", ""),
+            "overall_status": target.get("overall_status", "unanswered"),
+            "decision": target.get("decision", "abstain_needs_evidence"),
+            "receipt_ids": list(target.get("receipt_ids") or ()),
+            "unanswered_signals": list(target.get("unanswered_signals") or ()),
+            "missing_evidence_reasons": list(target.get("missing_evidence_reasons") or ()),
+            "budget": dict(target.get("budget") or {}),
+        })
+    return {
+        "version": inv.get("version", ""),
+        "status": inv.get("status", "unanswered"),
+        "target_count": inv.get("target_count", len(targets)),
+        "receipt_count": inv.get("receipt_count", 0),
+        "unanswered_count": inv.get("unanswered_count", 0),
+        "prompt_truncated": bool(inv.get("prompt_truncated")),
+        "targets": targets,
+    }
+
+
+def _sanitized_playbooks_summary(provenance):
+    items = provenance.get("playbooks")
+    if not isinstance(items, list) or not items:
+        return None
+    return [
+        {
+            "rule_id": str(item.get("rule_id", "")),
+            "branch_id": str(item.get("branch_id", "")),
+            "sha256": str(item.get("sha256", "")),
+            "version": str(item.get("version", "")),
+        }
+        for item in items
+        if isinstance(item, dict) and item.get("rule_id")
+    ] or None
+
+
 def _analysis_sha256(analysis):
     if not isinstance(analysis, dict):
         return ""
@@ -278,11 +326,18 @@ def _job_report_v1(job, window_result):
     metrics = dict(job["metrics"])
     if "timings_ms" in provenance:
         rag = provenance.get("rag") or {}
-        metrics["window_analysis"] = {
+        window_metrics = {
             "timings_ms": provenance["timings_ms"],
             "context_budget": provenance.get("context_budget"),
             "rag": {key: rag.get(key) for key in ("status", "query_count", "context_chars", "submitted_chunks")},
         }
+        playbooks_summary = _sanitized_playbooks_summary(provenance)
+        if playbooks_summary is not None:
+            window_metrics["playbooks"] = playbooks_summary
+        investigation_summary = _sanitized_investigation_summary(provenance)
+        if investigation_summary is not None:
+            window_metrics["investigation"] = investigation_summary
+        metrics["window_analysis"] = window_metrics
     return _safe_export_value({
         "schema_version": "local-ai-siem-report/v1",
         "exported_at": utc_now(),
@@ -392,6 +447,12 @@ def _job_report_v2(job, window_result):
         "review": job.get("review"),
         "review_history": job.get("review_history", []),
     }
+    playbooks_summary = _sanitized_playbooks_summary(provenance)
+    if playbooks_summary is not None:
+        report["audit"]["playbooks"] = playbooks_summary
+    investigation_summary = _sanitized_investigation_summary(provenance)
+    if investigation_summary is not None:
+        report["audit"]["investigation"] = investigation_summary
     return _safe_export_value(report)
 
 

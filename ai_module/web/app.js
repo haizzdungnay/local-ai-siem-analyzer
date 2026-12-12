@@ -978,12 +978,14 @@ function contextSourcesLabels(windowResult, job) {
   const en = String(lang).toLowerCase().startsWith('en');
   return en ? {
     title: 'Context sources used', rag: 'RAG', playbook: 'Playbook', facts: 'Code-built facts', mitre: 'MITRE suppressed',
-    corpus: 'corpus', docs: 'documents', chunks: 'chunks in prompt', truncated: 'truncated', more: n => `… and ${n} more`,
-    unverified: 'unverified hypothesis', facts_n: n => `${n} facts`, seq_n: n => `${n} sequences`, priority: 'priority',
+    investigation: 'Investigation evidence', corpus: 'corpus', docs: 'documents', chunks: 'chunks in prompt', truncated: 'truncated',
+    more: n => `… and ${n} more`, unverified: 'unverified hypothesis', facts_n: n => `${n} facts`, seq_n: n => `${n} sequences`,
+    priority: 'priority', receipts_n: n => `${n} receipts`, unanswered_n: n => `${n} unanswered`, prompt_truncated: 'prompt clipped',
   } : {
     title: 'Nguồn ngữ cảnh đã dùng', rag: 'RAG', playbook: 'Playbook', facts: 'Dữ kiện do code dựng', mitre: 'Nhãn MITRE bị chặn',
-    corpus: 'corpus', docs: 'tài liệu', chunks: 'chunk đã đưa vào prompt', truncated: 'bị cắt', more: n => `… và ${n} mục khác`,
-    unverified: 'giả thuyết chưa xác minh', facts_n: n => `${n} fact`, seq_n: n => `${n} chuỗi`, priority: 'ưu tiên',
+    investigation: 'Bằng chứng điều tra', corpus: 'corpus', docs: 'tài liệu', chunks: 'chunk đã đưa vào prompt', truncated: 'bị cắt',
+    more: n => `… và ${n} mục khác`, unverified: 'giả thuyết chưa xác minh', facts_n: n => `${n} fact`, seq_n: n => `${n} chuỗi`,
+    priority: 'ưu tiên', receipts_n: n => `${n} receipt`, unanswered_n: n => `${n} chưa trả lời`, prompt_truncated: 'cắt bớt trong prompt',
   };
 }
 
@@ -1030,6 +1032,23 @@ function contextSourcesRows(windowResult, job) {
     rows.push({
       label: L.mitre, summary: '',
       items: limited(suppressed, item => `${item.id}${item.rule_id ? ` (rule ${item.rule_id})` : ''} — ${item.reason || '—'}`),
+    });
+  }
+  const investigation = provenance.investigation;
+  if (investigation && typeof investigation === 'object' && Array.isArray(investigation.targets) && investigation.targets.length) {
+    const head = [
+      String(investigation.status || 'unanswered'),
+      L.receipts_n(investigation.receipt_count ?? 0),
+    ];
+    if ((investigation.unanswered_count ?? 0) > 0) head.push(L.unanswered_n(investigation.unanswered_count));
+    if (investigation.prompt_truncated) head.push(L.prompt_truncated);
+    rows.push({
+      label: L.investigation,
+      summary: head.join(' · '),
+      items: limited(investigation.targets, item => (
+        `rule ${item.rule_id || '—'} · ${item.decision || 'abstain_needs_evidence'} · ${(item.receipt_ids || []).length} receipt`
+        + (Array.isArray(item.unanswered_signals) && item.unanswered_signals.length ? ` (${L.unanswered_n(item.unanswered_signals.length)})` : '')
+      )),
     });
   }
   return { L, rows };
@@ -1231,7 +1250,7 @@ function renderAiReview(job, windowResult) {
     text(item, value);
     steps.append(item);
   });
-  renderPlaybookFindings(result.playbooks);
+  renderPlaybookFindings(result.playbooks, result.response_language || job?.language || 'vi');
   renderContextSources($('ai-context-sources'), windowResult, job);
   empty.classList.add('hidden');
   content.classList.remove('hidden');
@@ -1239,8 +1258,9 @@ function renderAiReview(job, windowResult) {
 
 // Playbook code-only cho các nhóm đầu cửa sổ (analysis_service.window_playbook_findings).
 // Chỉ dùng textContent; nhánh luôn là "cần điều tra", không phải kết luận.
-function renderPlaybookFindings(findings) {
+function renderPlaybookFindings(findings, language = 'vi') {
   const box = $('ai-playbooks');
+  const en = String(language || 'vi').toLowerCase().startsWith('en');
   const list = (Array.isArray(findings) ? findings : []).filter(item => item && typeof item === 'object');
   list.forEach(finding => {
     const block = document.createElement('details');
@@ -1248,19 +1268,27 @@ function renderPlaybookFindings(findings) {
     const head = document.createElement('summary');
     const severity = String(finding.branch_severity || 'unknown');
     const branch = finding.branch_id === 'B_unknown'
-      ? 'chưa đủ dữ kiện để chọn nhánh'
-      : `nhánh cần điều tra: ${finding.branch_id} (${severity})`;
+      ? (en ? 'insufficient evidence to select branch' : 'chưa đủ dữ kiện để chọn nhánh')
+      : `${en ? 'branch to investigate' : 'nhánh cần điều tra'}: ${finding.branch_id} (${severity})`;
     text(head, `Rule ${finding.rule_id} · ${finding.title || ''} · ${finding.group_count || 0} alert · ${branch}`);
     const basis = document.createElement('p');
     basis.className = 'muted';
     text(basis, `${finding.basis || ''} Playbook: ${finding.status || 'draft'}.`);
+    block.append(head, basis);
+    const inv = finding.investigation_evidence;
+    if (inv && typeof inv === 'object' && inv.summary_text) {
+      const invLine = document.createElement('p');
+      invLine.className = 'muted';
+      text(invLine, `${en ? 'Investigation evidence' : 'Bằng chứng điều tra'}: ${inv.summary_text}`);
+      block.append(invLine);
+    }
     const stepsList = document.createElement('ol');
     (Array.isArray(finding.next_steps) ? finding.next_steps : []).forEach(value => {
       const item = document.createElement('li');
       text(item, value);
       stepsList.append(item);
     });
-    block.append(head, basis, stepsList);
+    block.append(stepsList);
     box.append(block);
   });
   $('ai-playbooks-field').classList.toggle('hidden', !list.length);
