@@ -1,0 +1,59 @@
+# Nghiệm thu Live R1/R2/R5 & Trạng thái Lab, 2026-12-12
+
+Tài liệu ghi nhận kết quả kiểm chứng môi trường thật cho phần **B1 (Freeze)**, **B2 (R1 chỉ đọc)** và **Bước 1 (Kiểm thử trình duyệt thật R2.1 `#16` & R5.1 `#24` ở chế độ `fake_dry_run`)** trên nhánh `main`, cùng hiện trạng chờ xác nhận cho **Bước 2 (R4.2 `#22` / R6.1 live)** và **Bước 3 (Held-out `#27` / `#28`)**.
+
+> **Lưu ý an toàn & phạm vi máy lab hiện tại:**
+> - Toàn bộ IP lab thật, thông tin đăng nhập, API key, token JWT, SSH fingerprint và đường dẫn nội bộ đã được ẩn/thay bằng placeholder hoặc dải RFC 5737 (`192.0.2.x`, `198.51.100.x`, `203.0.113.x`).
+> - Máy lab hiện tại dùng **OpenAI-compatible gateway (`gwai/deepseek-v4.1-flash-1017`, `rag.enabled: false`)** và kênh duyệt **Web-Approval-Only (`/approvals`, `#24`)**.
+> - **Không dùng trên máy này:** Ollama (`:11434`, `qwen2.5:7b`, `nomic-embed-text`), Telegram (`#19`, `#20`) và Email (`#25`). Phần đối chứng Ollama/RAG và các kênh thông báo ngoài giữ nguyên làm gate bàn giao riêng.
+
+---
+
+## 1. Phần B1 — Baseline đóng băng (Freeze)
+
+- **Git baseline chạy B1/B2/Bước 1:** `9abd83e` (nhánh `main`; `tag: bcbv-20261208` giữ nguyên không chạm).
+- **Manifest freeze:** [manifest-20261212T062314Z.json](../eval/manifests/manifest-20261212T062314Z.json) (`manifest_sha256=02e6211097ea914a2551f4321caf7be32b37b41f52c97fc23f60f7343641001c`).
+- **Kết quả kiểm tra trước Bước 1:** `python scripts/freeze_manifest.py --verify eval/manifests/manifest-20261212T062314Z.json` trả **`FREEZE OK: không có drift`**.
+- **Lưu ý vận hành trước Bước 3 (Held-out `#27`):** `verify_manifest()` chỉ tự động bỏ qua `git.head` đối với publication commit gồm `CHANGELOG.md`, `HANDOFF.md`, `docs/bcbv-fact-sheet.md` và chính file manifest. Khi commit báo cáo nghiệm thu `docs/live-acceptance-20261212.md`, các file code/playbook/prompt/eval không đổi nhưng cần tạo & verify manifest mới trên cây sạch (có kèm `--browser`) ngay trước khi chạy held-out `#27`.
+
+---
+
+## 2. Phần B2 — Kiểm chứng chỉ-đọc Live trên Indexer `:9200` & Gateway
+
+| Hạng mục | Trạng thái | Model / Dịch vụ | Bằng chứng & Ghi chú trung thực |
+|---|---|---|---|
+| **Wazuh Indexer `:9200` (đối chiếu 2026-12-12)** | PASS | OpenSearch `7.10.2` (`Lucene 9.10.0`) | Cluster `green` (1 node) tại `https://<INDEXER_HOST>:9200`; **29** index `wazuh-alerts-4.x-2026.07.17` → `wazuh-alerts-4.x-2026.12.12`, tổng **27.943** document. |
+| **Gateway OpenAI-compatible** | PASS | `gwai/deepseek-v4.1-flash-1017` | Preflight `HTTP 200` (`120` model khả dụng); `rag.enabled: false`. |
+| **R1.1 (`#14`) — MCP & Indexer chỉ đọc** | PASS (Indexer + `SiemMcpServer`) | Indexer `:9200` + `SiemMcpServer` | Đã pass lượt B2 chỉ-đọc với `SiemMcpServer` trên Indexer `:9200` thật. *Chưa kiểm trên máy này:* integration tool-call với Hermes / Ollama `qwen2.5:7b` (bàn giao máy đối chứng). |
+| **R1.2 (`#15`) — Điều tra cửa sổ SSH** | PASS (Gateway) | `gwai/deepseek-v4.1-flash-1017` (`rag.enabled: false`) | Đã pass lượt B2 chỉ-đọc trên cửa sổ SSH thật: ca đủ retention cho `evidence_complete`, ca thiếu retention (`7d`) trả `abstain_needs_evidence` đúng nguyên tắc fail-closed. *Chưa kiểm trên máy này:* Ollama `qwen2.5:7b` + RAG. |
+| **Cửa sổ `#40` (`2026-12-01`)** | 0 HIT TRÊN VM NÀY | Indexer `:9200` | Truy vấn `@timestamp` `2026-12-01T00:00:00Z..2026-12-02T00:00:00Z` trả `hits.total = {"value": 0, "relation": "eq"}`. Cửa sổ noise `01/12` cần chạy đối chứng trên máy có snapshot dữ liệu ngày `2026-12-01` (máy Trung Nguyên). |
+
+---
+
+## 3. Bước 1 — Kiểm thử Trình duyệt Thật R2.1 (`#16`) & R5.1 (`#24`) (`fake_dry_run`)
+
+- **Cấu hình cô lập tạm:** Khởi chạy dashboard cục bộ trên `http://127.0.0.1:8766` bằng SQLite riêng trong thư mục scratch (không ghi vào `dashboard_data/`), `operator_auth.enabled: true`, `remediation.enabled: true`, `remediation.execution_mode: "fake_dry_run"`, `rag.enabled: false`, tắt toàn bộ gửi Telegram/Gmail; dữ liệu test dùng IP RFC 5737 (`198.51.100.20`, `203.0.113.50`, `203.0.113.51`).
+- **Trình duyệt kiểm thử:** Chromium/Antigravity (`Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.7977.167 Safari/537.36 Antigravity/2.39.0`).
+- **Dọn dẹp sau kiểm thử:** Server tạm trên `127.0.0.1:8766` đã được dừng sạch và xác nhận đóng cổng; không có tác động firewall nào được thực thi.
+
+| # | Hạng mục kiểm chứng | Kết quả | Chi tiết quan sát được |
+|---|---|---|---|
+| 1 | `GET /approvals` & `GET /api/remediation/plans/<id>` | PASS | HTTP `200`, `Cache-Control: no-store`, CSP có `frame-ancestors 'none'`. Lặp 2 lần khi chưa review (HTTP check) và sau Step 1 Review (trình duyệt): không tiêu thụ challenge (`present: true`), giữ nguyên trạng thái `awaiting_confirmation`, 0 lộ `challenge_token`/`challenge_sha256`/`password_hash`. |
+| 2 | Cookie & Xác thực R2.1 (`#16`) | PASS (loopback) | Kiểm tra `POST /api/auth/login` ghi nhận `Set-Cookie` có `HttpOnly` và `SameSite=Strict`. Trên trình duyệt thật: trước login badge `Chưa đăng nhập` + workspace ẩn; sau login `soc-admin (approver)` badge & workspace hiển thị bình thường. *(Lưu ý: `Secure` + reverse proxy TLS cục bộ cho truy cập mobile/từ xa là gate riêng ngoài loopback).* |
+| 3 | Diff phiên bản, Effects, Rollback, Evidence | PASS | Plan v2 (supersede v1) hiển thị đầy đủ `#detail-version-diff` (`v1 superseded → v2`, `ttl_seconds` `180 → 300`), `#detail-effects`, `#detail-rollback`, `#detail-missing-evidence`, và `#detail-reapproval-conditions`. |
+| 4 | Bước 1 Review & Cổng chặn Step-Up | PASS | Trước Step-Up Reauth, `#btn-plan-confirm` bị khóa (`disabled=true`) kèm thông báo yêu cầu Step-Up. Bấm Review tạo challenge trong bộ nhớ phiên, chuyển trạng thái `awaiting_confirmation`, nút Confirm vẫn bị khóa cho tới khi Step-Up xong. |
+| 5 | Step-Up Reauth & Bước 2 Confirm (`fake_dry_run`) | PASS | Nhập mật khẩu Step-Up → `POST /api/auth/reauth` `200`, hiển thị `Step-up tươi hợp lệ tới ...`, mở khóa nút Confirm. Bấm Confirm → `200`, tạo 1 execution (`queued`, `fake_dry_run`, 0 tác động firewall thật). |
+| 6 | Revoke & Reject | PASS | Thu hồi Plan v2 (`ui_test_revoke`) → `revoked` (execution chuyển `cancelled`). Từ chối Plan v1 nhánh thứ hai (`ui_test_reject`) → `rejected`. |
+| 7 | Kill Switch (Bật & Tắt có Step-Up) | PASS | Bật (`ui_test_kill`) → badge `KILL SWITCH` + ghi sự kiện `kill_switch_activated` vào Immutable Ledger; Tắt → ghi `kill_switch_cleared`, badge trở lại `Remediation: BẬT (fake_dry_run)`. |
+| 8 | Dynamic Tool Grants (Cấp & Thu hồi) | PASS | Duyệt access request `query_ssh_failures` → tạo grant `active` (`0/1`); bấm Thu hồi Grant → `revoked` (`operator_revoked`). |
+| 9 | Song ngữ VI ↔ EN | PASS | Chuyển `vi ↔ en`: toàn bộ 11 tiêu đề bảng (`th-*`), 6 nhãn chi tiết (`dt-plan-*`) và 13 tiêu đề mục chuyển đổi đầy đủ, không có chuỗi `undefined`/`null`. |
+| 10 | Giao diện Tối ↔ Sáng | PASS | `#approval-theme` chuyển `html[data-theme]` giữa `light` và `dark`, nội dung đọc rõ trên cả hai nền. |
+| 11 | Bàn phím & Viewport Mobile (`390x844`) | PARTIAL (UI polish) | Điều hướng `Tab` qua các control tương tác hoạt động bình thường. Ở `390x844`, `#plans-section`, `.table-scroll` và `#plan-detail-panel` nằm gọn không vỡ card; **tuy nhiên phát hiện lỗi CSS nhẹ trên `<header>` sticky**: ở chiều rộng `390px`, thanh header bị tràn ngang (tiêu đề `"Wazuh AI Analyst"` đè lên `"Dashboard"` và selector theme lệch mép phải). Ghi nhận để vá CSS sau kỳ đóng băng held-out. |
+| 12 | Điều hướng Dashboard (`/`) | PASS | Bấm `#nav-dashboard` tới `http://127.0.0.1:8766/` trả `200`, giao diện dashboard hiển thị bình thường khi đã đăng nhập và có liên kết quay lại `/approvals`. |
+
+---
+
+## 4. Trạng thái Bước 2 & Bước 3 (Chờ thực hiện)
+
+- **Bước 2 — Live R4.2 (`#22`) & R6.1 Live Regression:** `PENDING` — đã hoàn tất preflight chỉ-đọc (`Gateway PASS`, `Indexer PASS`, `Manager :55000 WARN` vì `wazuh.password` trong `config.yaml` cục bộ vẫn là `CHANGE_ME`; TCP `:22` tới Victim Linux `OPEN`, Kali `:22` chưa phản hồi); đang chờ operator xác nhận mật khẩu Manager, `agent_id`, SSH key/user, IP Kali, `protected_ips` và `ttl_seconds` trước khi deploy script Active Response.
+- **Bước 3 — Held-out `#27` & Runbook phát hành `#28`:** `PENDING` — thực hiện sau khi hoàn tất Bước 2 và verify/re-freeze manifest trên cây sạch.

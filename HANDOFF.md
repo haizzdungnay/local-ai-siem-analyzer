@@ -2,6 +2,15 @@
 
 Ngày cập nhật 2026-12-12
 
+## Nghiệm thu live Bước 1 (`#46`, `#23`, `#16`, `#24`) & Preflight Bước 2 (`2026-12-12`)
+
+- **Tài liệu nghiệm thu:** thêm `docs/live-acceptance-20261212.md` (100% sanitized, dùng RFC 5737 & placeholder, không lộ IP lab/secret).
+- **B1 & B2 (chỉ-đọc):** xác nhận `eval/manifests/manifest-20261212T062314Z.json` `FREEZE OK` tại `9abd83e` (`tag: bcbv-20261208` giữ nguyên); đối chiếu Indexer `:9200` (`7.10.2`, `green`, `29` index `2026.07.17..2026.12.12`, `27.943` doc, cửa sổ `2026-12-01` = `0` hit trên VM này); ghi nhận B2 PASS cho R1.1 (`#14` Indexer + `SiemMcpServer`) và R1.2 (`#15` SSH window trên `gwai/deepseek-v4.1-flash-1017`, `rag.enabled: false`).
+- **Bước 1 (Trình duyệt thật `Chrome/152.0.7977.167 Antigravity/2.39.0`, `fake_dry_run` trên `127.0.0.1:8766`):** PASS kiểm tra HTTP `HttpOnly`/`SameSite=Strict`/`Cache-Control: no-store`/`CSP frame-ancestors 'none'`, `GET` không tiêu thụ challenge, đầy đủ luồng `/approvals` (`version_diff`, `effects`, `rollback`, `missing_evidence`, `reapproval_conditions`, Step 1 Review → cổng Step-Up → Step-Up Reauth → Step 2 Confirm `fake_dry_run`, Reject, Revoke, Kill Switch, Dynamic Tool Grants, VI ↔ EN, Dark ↔ Light, `Tab`, `/`); tại mobile `390x844` bảng/card gọn nhưng phát hiện tràn ngang nhẹ ở `<header>` sticky (ghi backlog hậu held-out, không sửa code khi đang freeze).
+- **Đồng bộ GitHub:** sửa sạch UTF-8 & cập nhật `#46` (tick `R1.1`, `R1.2`, `R2.1`, `R5.1` kèm ghi chú trung thực bàn giao Ollama/RAG/Hermes/TLS) và comment tổng kết lên `#23` (giữ `OPEN` chờ Nguyên chốt mốc đồ án).
+- **Preflight Bước 2 (chỉ-đọc, chưa chạm firewall):** `Gateway PASS`, `Indexer PASS`, `Manager :55000 WARN` (`wazuh.password` trong `config.yaml` cục bộ vẫn là `CHANGE_ME`), TCP `:22` Victim `OPEN`, Kali chưa phản hồi → dừng hỏi xác nhận operator trước khi deploy Active Response.
+- **Lưu ý freeze trước Bước 3:** khi commit `docs/live-acceptance-20261212.md`, mã nguồn không đổi nhưng cần tạo/verify manifest mới kèm `--browser` trước vòng held-out `#27`.
+
 ## Vá `SshEndpointProbe` (`#22`) & Gateway OpenAI-compatible opt-in (`2026-12-12`)
 
 - **Sửa lỗi `SshEndpointProbe._run_traffic_probe` (`ai_module/remediation_actions/wazuh_adapter.py`):** truyền `py_code` qua `stdin` (`python3 -`, `input=py_code`) thay cho `-c` rời rạc để tránh OpenSSH ghép chuỗi không bọc ngoặc trên shell từ xa; kiểm chứng qua `tests/test_wazuh_block_ip_adapter.py`.
