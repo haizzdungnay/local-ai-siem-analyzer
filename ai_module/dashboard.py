@@ -638,7 +638,7 @@ def create_app(config_path=DEFAULT_CONFIG, *, cfg=None, start_runtime=True):
         if not auth.enabled:
             return None
         path = request.path
-        if path in {"/", "/security-tests", "/api/auth/status", "/api/auth/login"} or path.startswith("/assets/"):
+        if path in {"/", "/security-tests", "/approvals", "/api/auth/status", "/api/auth/login"} or path.startswith("/assets/"):
             return None
         if not path.startswith("/api/"):
             return _error("Not found", 404)
@@ -706,7 +706,7 @@ def create_app(config_path=DEFAULT_CONFIG, *, cfg=None, start_runtime=True):
                 response.headers["Access-Control-Allow-Headers"] = allow_headers
                 response.headers["Access-Control-Max-Age"] = "600"
                 response.vary.add("Origin")
-        elif request.path in {"/", "/security-tests"} or request.path.startswith("/assets/"):
+        elif request.path in {"/", "/security-tests", "/approvals"} or request.path.startswith("/assets/"):
             response.headers["Cache-Control"] = "no-store"
         return response
 

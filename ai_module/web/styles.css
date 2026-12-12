@@ -20,6 +20,7 @@
   --accent-ink: #06100e;
   --chart-series: #2463ad;
   --danger: #ff7a90;
+  --danger-ink: #14080b;
   --warning: #f3c969;
   --shadow: #0005;
   --ai-start: #10251f;
@@ -52,6 +53,7 @@
   --accent-ink: #ffffff;
   --chart-series: #2463ad;
   --danger: #a61e3c;
+  --danger-ink: #ffffff;
   --warning: #835d00;
   --shadow: #24463b1f;
   --ai-start: #e7f7f0;
@@ -744,3 +746,46 @@ summary:focus-visible {
 .context-sources h4 { margin: 0 0 0.4rem; }
 .context-sources .context-source { margin: 0.3rem 0; overflow-wrap: anywhere; }
 .context-sources ul { margin: 0.2rem 0 0; padding-left: 1.2rem; }
+
+/* Web Approval Page (R5.1 / #24) */
+.approval-page main { display: flex; flex-direction: column; gap: 20px; }
+.approval-inline-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.approval-inline-form label { flex: 1 1 220px; }
+.approval-step-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
+.approval-step-box {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.approval-danger-zone { border-color: var(--danger); }
+.approval-detail { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 18px; }
+.approval-meta-grid { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 8px 14px; }
+.approval-subpanel {
+  margin-top: 12px;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.approval-subpanel h4 { margin: 0 0 6px; }
+.approval-subpanel ul { margin: 0; padding-left: 1.2rem; }
+.approval-diff-list li { overflow-wrap: anywhere; }
+.approval-status-banner {
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: var(--surface-selected);
+  border: 1px solid var(--accent);
+  color: var(--text);
+}
+.approval-details-box { margin-top: 16px; }
+.mono-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; }
+button.danger { background: var(--danger); color: var(--danger-ink); border: 1px solid var(--danger); }
+
+@media (max-width: 850px) {
+  .approval-step-grid { grid-template-columns: 1fr; }
+  .approval-meta-grid { grid-template-columns: 1fr; }
+}

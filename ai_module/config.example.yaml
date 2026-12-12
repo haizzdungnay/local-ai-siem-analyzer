@@ -180,7 +180,8 @@ notifications:
     subject_prefix: "[SIEM AI]"
 
 # Operator identity & RBAC (R2.1): mac dinh tat de tuong thich loopback cu;
-# bat buoc bat khi mo duyet/remediation. Mat khau khong luu trong Git.
+# bat buoc bat khi mo duyet web (/approvals) / remediation. Mat khau khong luu trong Git.
+# Truy cap mobile/tu xa phai di qua TLS reverse proxy co xac thuc rieng (xem docs/security-governance.md).
 operator_auth:
   enabled: false
   session_ttl_seconds: 3600

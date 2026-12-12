@@ -690,6 +690,21 @@ class OperatorAuthService:
                     now_iso,
                 ),
             )
+            # Carry forward any active R2 challenges owned by the rotated session
+            # so a subsequent single-session logout also revokes those challenges.
+            tables = {
+                t_row[0]
+                for t_row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
+            }
+            if "approval_challenges" in tables:
+                connection.execute(
+                    """UPDATE approval_challenges
+                       SET session_id=?
+                       WHERE operator_id=? AND session_id=? AND status='active'""",
+                    (new_session_id, row["operator_id"], current.session_id),
+                )
             self._audit(
                 connection,
                 "reauth_succeeded",

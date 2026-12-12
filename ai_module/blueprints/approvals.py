@@ -62,9 +62,13 @@ def list_remediation_plans():
 
 @approvals_bp.get("/api/remediation/plans/<plan_id>")
 def get_remediation_plan(plan_id):
-    _require_authenticated_context("read")
+    _, ctx = _require_authenticated_context("read")
     approval_svc = current_app.config["APPROVAL_SERVICE"]
-    plan = approval_svc.rem_store.get_plan(plan_id)
+    plan = approval_svc.build_plan_view(
+        plan_id,
+        ctx,
+        remediation_enabled=_remediation_enabled(),
+    )
     if not plan:
         return dashboard._error("Không tìm thấy remediation plan", 404)
     return jsonify({"plan": plan})

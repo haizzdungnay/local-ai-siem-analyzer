@@ -19,7 +19,7 @@ from operator_auth import (
     ServiceIdentity,
 )
 from remediation_actions import ActionRegistry
-from remediation_planner import RemediationPlanner, compute_plan_sha256
+from remediation_planner import RemediationPlanner, compare_plans_for_reapproval, compute_plan_sha256
 from remediation_store import ApprovalError, RemediationStore
 
 
@@ -87,13 +87,28 @@ class ApprovalService:
             raise OperatorAuthError("forbidden_role", f"Role {op['role']} không có quyền {permission}", 403)
 
         sess = connection.execute(
-            "SELECT revoked_at, expires_at FROM operator_sessions WHERE session_id=?",
+            "SELECT revoked_at, expires_at, reauth_at FROM operator_sessions WHERE session_id=?",
             (session_ctx.session_id,),
         ).fetchone()
         if sess is None or sess["revoked_at"] is not None:
             raise OperatorAuthError("session_revoked", "Session operator đã bị thu hồi", 401)
         if parse_utc(sess["expires_at"], "expires_at") <= now_dt:
             raise OperatorAuthError("session_expired", "Session operator đã hết hạn", 401)
+        if risk_level == "medium":
+            db_reauth = sess["reauth_at"]
+            if not db_reauth:
+                raise OperatorAuthError(
+                    "step_up_required",
+                    "Thao tác cần xác thực lại mật khẩu (step-up reauth)",
+                    403,
+                )
+            reauth_dt = parse_utc(db_reauth, "reauth_at")
+            if now_dt - reauth_dt > timedelta(seconds=auth_service.config["reauth_window_seconds"]):
+                raise OperatorAuthError(
+                    "step_up_required",
+                    "Phiên step-up đã hết hạn; vui lòng xác thực lại mật khẩu",
+                    403,
+                )
         return dict(op)
 
     def submit_plan(
@@ -341,12 +356,16 @@ class ApprovalService:
             if plan is None:
                 raise ApprovalError("plan_not_found", f"Không tìm thấy plan {plan_id}", 404)
 
+            effective_risk = plan["risk_level"]
+            if bool(plan["requires_step_up"]) and effective_risk == "low":
+                effective_risk = "medium"
+
             # Enforce operator permissions & server-owned risk step-up policy inside transaction.
             self._assert_fresh_operator_in_tx(
                 conn,
                 session_ctx,
                 "confirm",
-                risk_level=plan["risk_level"],
+                risk_level=effective_risk,
                 auth_service=self.auth_service,
                 now_dt=now_dt,
             )
@@ -393,6 +412,13 @@ class ApprovalService:
                     409,
                 )
 
+            if effective_risk in {"medium", "high"} and channel not in {"web_host", "web"}:
+                raise ApprovalError(
+                    "step_up_channel_required",
+                    "Action yêu cầu step-up phải xác nhận trên trang duyệt web (web_host), không cho phép duyệt qua kênh yếu hơn",
+                    403,
+                )
+
             chg = conn.execute(
                 "SELECT * FROM approval_challenges WHERE challenge_sha256=?",
                 (challenge_digest,),
@@ -403,6 +429,8 @@ class ApprovalService:
                 raise ApprovalError("challenge_actor_mismatch", "Challenge không khớp operator hoặc phiên quyền hiện tại", 403)
             if chg["status"] != "active":
                 raise ApprovalError("challenge_consumed", f"Challenge không còn hiệu lực ({chg['status']})", 409)
+            if chg["session_id"] and chg["session_id"] != session_ctx.session_id:
+                raise ApprovalError("challenge_session_mismatch", "Challenge không khớp phiên đăng nhập hiện tại", 403)
             if parse_utc(chg["expires_at"], "challenge.expires_at") <= now_dt:
                 conn.execute(
                     "UPDATE approval_challenges SET status='expired', invalidated_at=?, invalidation_reason='expired' WHERE challenge_id=?",
@@ -635,6 +663,210 @@ class ApprovalService:
                 now_iso=now_iso,
             )
         return {"plan_id": plan_id, "status": "revoked"}
+
+    def build_plan_view(
+        self,
+        plan_id: str,
+        session_ctx: OperatorSessionContext,
+        *,
+        remediation_enabled: bool,
+        now: datetime | None = None,
+    ) -> dict[str, Any] | None:
+        """Strictly read-only enriched plan DTO for web approval UI (0 mutations, 0 secrets)."""
+        plan = self.rem_store.get_plan(plan_id)
+        if plan is None:
+            return None
+
+        now_dt = self._now(now)
+        canon = plan.get("canonical_payload") or {}
+        pres = plan.get("presentation") or {}
+        runtime = self.rem_store.get_runtime_state()
+        perms = ROLE_PERMISSIONS.get(session_ctx.role, frozenset())
+
+        # Version diff vs preceding plan version in same request
+        prev = self.rem_store.get_previous_plan(plan["request_id"], int(plan["plan_version"]))
+        version_diff = None
+        if prev is not None:
+            cmp_res = compare_plans_for_reapproval(prev, plan)
+            prev_canon = prev.get("canonical_payload") or {}
+            changes = []
+            for key in ("target", "risk_level", "requires_step_up", "expires_at_utc", "evidence_snapshot_sha256", "steps"):
+                if prev_canon.get(key) != canon.get(key):
+                    changes.append({
+                        "field": key,
+                        "previous": prev_canon.get(key),
+                        "current": canon.get(key),
+                    })
+            version_diff = {
+                "previous_plan_id": prev["plan_id"],
+                "previous_plan_version": prev["plan_version"],
+                "previous_plan_sha256": prev["plan_sha256"],
+                "previous_status": prev["status"],
+                "requires_reapproval": cmp_res["requires_reapproval"],
+                "changed_fields": cmp_res["changed_fields"],
+                "changes": changes,
+            }
+
+        # Effects & Rollback derived strictly from canonical payload & catalog
+        effects = []
+        rollback_steps = []
+        for step in canon.get("steps") or []:
+            action_id = step.get("action_id", "")
+            expected_effect = ""
+            try:
+                spec = self.registry.get_action(action_id)
+                expected_effect = spec.expected_effect
+            except Exception:
+                expected_effect = ""
+            effects.append({
+                "step_index": step.get("step_index"),
+                "action_id": action_id,
+                "action_version": step.get("action_version"),
+                "parameters": copy.deepcopy(step.get("parameters") or {}),
+                "expected_effect": expected_effect,
+                "script_name": step.get("script_name"),
+                "script_sha256": step.get("script_sha256"),
+                "preconditions": list(step.get("preconditions") or []),
+                "verifier": copy.deepcopy(step.get("verifier") or {}),
+            })
+            rollback_steps.append({
+                "step_index": step.get("step_index"),
+                "action_id": action_id,
+                "rollback": copy.deepcopy(step.get("rollback") or {}),
+            })
+
+        ex = plan.get("execution")
+        execution_cleanup = None
+        if isinstance(ex, dict):
+            execution_cleanup = {
+                "execution_id": ex.get("execution_id"),
+                "status": ex.get("status"),
+                "cleanup_required": bool(ex.get("cleanup_required")),
+                "cleanup_status": ex.get("cleanup_status"),
+                "cleanup_owner": ex.get("cleanup_owner"),
+                "cleanup_result": copy.deepcopy(ex.get("cleanup_result") or {}),
+            }
+
+        # Missing evidence & advisory freshness notices (read-only)
+        missing_evidence: list[dict[str, str]] = []
+        if not canon.get("evidence_snapshot_sha256"):
+            missing_evidence.append({
+                "code": "missing_snapshot_hash",
+                "vi": "Thiếu evidence_snapshot_sha256 trong canonical payload.",
+                "en": "Missing evidence_snapshot_sha256 in canonical payload.",
+            })
+        if not (canon.get("evidence_refs") or []):
+            missing_evidence.append({
+                "code": "missing_evidence_refs",
+                "vi": "Chưa có receipt điều tra đã xác minh cho kế hoạch này.",
+                "en": "No verified investigation receipts attached to this plan.",
+            })
+        for item in pres.get("missing_evidence") or []:
+            if isinstance(item, str) and item.strip():
+                missing_evidence.append({
+                    "code": "presentation_gap",
+                    "vi": item.strip(),
+                    "en": item.strip(),
+                })
+        created_iso = canon.get("created_at_utc")
+        if isinstance(created_iso, str) and created_iso:
+            created_dt = parse_utc(created_iso, "created_at_utc")
+            age_seconds = int((now_dt - created_dt).total_seconds())
+            if age_seconds > 60:
+                missing_evidence.append({
+                    "code": "advisory_evidence_age",
+                    "vi": f"Snapshot bằng chứng đã tạo cách đây {age_seconds}s (>60s); worker sẽ kiểm tra lại trước khi thực thi.",
+                    "en": f"Evidence snapshot is {age_seconds}s old (>60s); worker preflight will re-verify before dispatch.",
+                })
+
+        reapproval_conditions = {
+            "vi": [
+                "Đổi target agent, target IP hoặc inventory_revision.",
+                "Đổi action, tham số source_ip/ttl_seconds, thứ tự bước hoặc hash script/policy/schema.",
+                "Tăng mức rủi ro (risk_level) hoặc bổ sung yêu cầu step-up.",
+                "Kế hoạch hết hạn (expiry), bị thu hồi (revoke), thay thế (superseded) hoặc đổi role_version operator.",
+                "Worker preflight phát hiện state drift hoặc bằng chứng quá hạn / mâu thuẫn.",
+            ],
+            "en": [
+                "Target agent, target IP, or inventory_revision changes.",
+                "Action, parameters (source_ip/ttl_seconds), step order, or script/policy/schema hash changes.",
+                "Risk level escalates or step-up requirement is added.",
+                "Plan expires, is revoked/superseded, or operator role_version changes.",
+                "Worker preflight detects target state drift or stale/contradictory evidence.",
+            ],
+        }
+
+        effective_risk = plan["risk_level"]
+        if bool(plan["requires_step_up"]) and effective_risk == "low":
+            effective_risk = "medium"
+        reauth_window = int(self.auth_service.config["reauth_window_seconds"])
+        reauth_satisfied = False
+        reauth_expires_at = None
+        if session_ctx.reauth_at:
+            reauth_dt = parse_utc(session_ctx.reauth_at, "reauth_at")
+            reauth_exp_dt = reauth_dt + timedelta(seconds=reauth_window)
+            reauth_expires_at = format_utc(reauth_exp_dt)
+            if now_dt - reauth_dt <= timedelta(seconds=reauth_window):
+                reauth_satisfied = True
+
+        step_up_policy = {
+            "risk_level": plan["risk_level"],
+            "requires_step_up": bool(plan["requires_step_up"]),
+            "effective_risk": effective_risk,
+            "supported": effective_risk != "high",
+            "allowed_channels": ["web_host"] if effective_risk in {"medium", "high"} else ["web_host"],
+            "reauth_satisfied": reauth_satisfied,
+            "reauth_at": session_ctx.reauth_at,
+            "reauth_expires_at": reauth_expires_at,
+            "reauth_window_seconds": reauth_window,
+        }
+
+        chg_meta = self.rem_store.get_active_challenge_meta(plan_id)
+        active_challenge = {
+            "present": chg_meta is not None,
+            "challenge_id": chg_meta["challenge_id"] if chg_meta else None,
+            "expires_at": chg_meta["expires_at"] if chg_meta else None,
+            "operator_id": chg_meta["operator_id"] if chg_meta else None,
+            "matches_current_session": bool(
+                chg_meta
+                and chg_meta["operator_id"] == session_ctx.operator_id
+                and (not chg_meta["session_id"] or chg_meta["session_id"] == session_ctx.session_id)
+                and int(chg_meta["role_version"]) == int(session_ctx.role_version)
+            ),
+        }
+
+        is_expired = parse_utc(plan["expires_at"], "expires_at") <= now_dt
+        writable = not runtime["kill_switch_active"] and not runtime["recovery_required"]
+        status = plan["status"]
+        allowed_actions = {
+            "can_review": bool(writable and not is_expired and status == "awaiting_review" and "review" in perms),
+            "can_confirm": bool(
+                remediation_enabled
+                and writable
+                and not is_expired
+                and status == "awaiting_confirmation"
+                and effective_risk != "high"
+                and "confirm" in perms
+                and "execute" in perms
+            ),
+            "can_reject": bool(status in {"awaiting_review", "awaiting_confirmation"} and "review" in perms),
+            "can_revoke": bool(status not in {"rejected", "superseded", "revoked", "expired"} and "revoke" in perms),
+            "is_expired": is_expired,
+        }
+
+        enriched = dict(plan)
+        enriched["version_diff"] = version_diff
+        enriched["effects"] = effects
+        enriched["rollback"] = {
+            "steps": rollback_steps,
+            "execution_cleanup": execution_cleanup,
+        }
+        enriched["missing_evidence"] = missing_evidence
+        enriched["reapproval_conditions"] = reapproval_conditions
+        enriched["step_up_policy"] = step_up_policy
+        enriched["active_challenge"] = active_challenge
+        enriched["allowed_actions"] = allowed_actions
+        return enriched
 
     def expire_stale(self, *, now: datetime | None = None) -> dict[str, int]:
         now_dt = self._now(now)

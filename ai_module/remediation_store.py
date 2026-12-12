@@ -197,6 +197,30 @@ class RemediationStore:
                 plan["execution"] = None
             return plan
 
+    def get_previous_plan(self, request_id: str, plan_version: int) -> dict[str, Any] | None:
+        """Read-only lookup for the immediately preceding plan version in the same request."""
+        with closing(self.store._connect()) as connection:
+            row = connection.execute(
+                "SELECT plan_id FROM remediation_plans WHERE request_id=? AND plan_version < ? "
+                "ORDER BY plan_version DESC LIMIT 1",
+                (request_id, int(plan_version)),
+            ).fetchone()
+        if row is None:
+            return None
+        return self.get_plan(row["plan_id"])
+
+    def get_active_challenge_meta(self, plan_id: str) -> dict[str, Any] | None:
+        """Read-only metadata of active challenge; intentionally excludes challenge_sha256."""
+        with closing(self.store._connect()) as connection:
+            row = connection.execute(
+                "SELECT challenge_id, plan_id, plan_sha256, operator_id, session_id, "
+                "role_version, status, created_at, expires_at "
+                "FROM approval_challenges WHERE plan_id=? AND status='active' "
+                "ORDER BY created_at DESC LIMIT 1",
+                (plan_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
     def list_plans(self, *, request_id: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
         checked_limit = max(1, min(int(limit), 200))
         with closing(self.store._connect()) as connection:

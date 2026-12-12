@@ -1,6 +1,12 @@
 # Handoff — local-ai-siem-analyzer
 
-Ngày cập nhật 2026-12-11
+Ngày cập nhật 2026-12-12
+
+## R5.1 (#24) — Trang duyệt Web & Step-Up (2026-12-12)
+
+- R5.1 (#24, `2026-12-12`): triển khai trang duyệt web loopback `/approvals` (`ai_module/web/approvals.html`, `ai_module/web/approvals.js`, liên kết từ `ai_module/web/index.html`, CSS hai theme WCAG AA & responsive ở `ai_module/web/styles.css`, 0 `innerHTML`, song ngữ VI/EN, ARIA/keyboard); bổ sung `ApprovalService.build_plan_view` chỉ đọc (`ai_module/approval_service.py`, `ai_module/remediation_store.py`, `ai_module/blueprints/approvals.py`) hiển thị `version_diff`, `effects`, `rollback`, `missing_evidence`, `reapproval_conditions`, `step_up_policy` và `allowed_actions`; siết bảo vệ session-challenge rotation trong `ai_module/operator_auth.py`, đối chiếu `reauth_at` từ DB và chặn duyệt action step-up qua kênh yếu hơn (`step_up_channel_required`); cập nhật hướng dẫn truy cập mobile qua TLS reverse proxy trong `docs/security-governance.md` & `ai_module/config.example.yaml` (giữ mặc định `operator_auth.enabled: false`, `remediation.enabled: false`, bind `127.0.0.1`).
+- Verification (`#24`, giả lập/mock): `tests/test_web_approval_ui.py` cùng bộ liên quan đạt **129 passed**; full suite `python -m pytest tests -q -p no:cacheprovider` đạt **1080 passed, 2 skipped**; `node --check ai_module/web/app.js`, `node --check ai_module/web/approvals.js`, `python -m compileall -q ai_module eval tests`, `python scripts/check_tracked_secrets.py`, `git diff --check` đều PASS.
+- Giới hạn & khôi phục: mới kiểm thử bằng Flask `test_client()` và kiểm contract tĩnh (chưa chạy trên trình duyệt thật với `operator_auth.enabled: true` + `remediation.enabled: true`; đã chuyển sang `#46`); hành động thực thi vẫn ở chế độ `fake_dry_run` cho tới khi hoàn thành Chặng 1 (`#21`) và Chặng 2 (`#22`). Khôi phục nhanh bằng giữ `operator_auth.enabled: false` và `remediation.enabled: false`.
 
 ## R1.1 (#14) & Nghiệm thu chỉ đọc R0 (2026-12-11)
 

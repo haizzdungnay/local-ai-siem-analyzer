@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Phê duyệt Remediation - Wazuh AI Analyst</title>
+  <link rel="stylesheet" href="/assets/styles.css?v=approval-20261212-1">
+  <script src="/assets/approvals.js?v=approval-20261212-1" defer></script>
+</head>
+<body class="approval-page">
+  <header>
+    <div>
+      <strong id="hdr-title">Wazuh AI Analyst</strong>
+      <span id="hdr-subtitle">Web Approval · Hai bước &amp; Step-up</span>
+    </div>
+    <div class="header-tools">
+      <a id="nav-dashboard" class="button-link secondary" href="/">Dashboard</a>
+      <a id="nav-security-tests" class="button-link secondary" href="/security-tests">Kiểm thử DVWA</a>
+      <span id="runtime-badge" class="badge" role="status" aria-live="polite">Đang tải...</span>
+      <label class="header-select" for="approval-lang">
+        <span id="lbl-lang">Ngôn ngữ</span>
+        <select id="approval-lang">
+          <option value="vi">Tiếng Việt</option>
+          <option value="en">English</option>
+        </select>
+      </label>
+      <label class="header-select" for="approval-theme">
+        <span id="lbl-theme">Giao diện</span>
+        <select id="approval-theme">
+          <option value="dark">Tối</option>
+          <option value="light">Sáng</option>
+        </select>
+      </label>
+    </div>
+  </header>
+
+  <main>
+    <div id="approval-banner" class="approval-status-banner hidden" role="status" aria-live="polite"></div>
+    <div id="approval-error" class="security-test-confirm-error hidden" role="alert" aria-live="assertive" tabindex="-1"></div>
+
+    <section id="auth-section" class="card" aria-labelledby="auth-heading">
+      <div class="section-title">
+        <div>
+          <p id="auth-eyebrow" class="eyebrow">Xác thực nội bộ</p>
+          <h1 id="auth-heading">Phiên Operator &amp; Step-Up Reauth</h1>
+          <p id="auth-desc" class="muted">Mở trang hoặc GET chỉ đọc; mọi mutation đều yêu cầu session cookie, role và X-CSRF-Token.</p>
+        </div>
+        <span id="auth-state-badge" class="badge">Chưa đăng nhập</span>
+      </div>
+
+      <p id="auth-disabled-notice" class="message hidden"></p>
+
+      <form id="login-form" class="approval-inline-form">
+        <label for="login-username"><span id="lbl-login-username">Tên đăng nhập</span>
+          <input id="login-username" type="text" autocomplete="username" required>
+        </label>
+        <label for="login-password"><span id="lbl-login-password">Mật khẩu</span>
+          <input id="login-password" type="password" autocomplete="current-password" required>
+        </label>
+        <button id="login-submit" type="submit">Đăng nhập</button>
+      </form>
+
+      <div id="session-panel" class="hidden">
+        <dl id="session-meta" class="ops-detail"></dl>
+
+        <div class="approval-step-grid">
+          <form id="reauth-form" class="approval-step-box">
+            <h2 id="reauth-heading">Xác thực lại (Step-Up Reauth)</h2>
+            <p id="reauth-help" class="muted">Hành động rủi ro trung bình (vd. block IP tạm thời) yêu cầu xác thực lại mật khẩu trong cửa sổ tươi.</p>
+            <label for="reauth-password"><span id="lbl-reauth-password">Mật khẩu hiện tại</span>
+              <input id="reauth-password" type="password" autocomplete="current-password" required>
+            </label>
+            <div class="actions">
+              <button id="reauth-submit" type="submit">Xác thực lại (Step-Up)</button>
+            </div>
+          </form>
+
+          <div class="approval-step-box">
+            <h2 id="session-actions-heading">Quản lý phiên</h2>
+            <p id="session-actions-help" class="muted">Đăng xuất hoặc thu hồi toàn bộ phiên và challenge đang hoạt động của tài khoản.</p>
+            <div class="actions">
+              <button id="btn-logout" type="button" class="secondary">Đăng xuất phiên này</button>
+              <button id="btn-revoke-all" type="button" class="danger">Thu hồi tất cả phiên</button>
+            </div>
+          </div>
+        </div>
+
+        <details id="auth-audit-details" class="approval-details-box">
+          <summary id="auth-audit-summary">Nhật ký xác thực (chỉ admin/approver)</summary>
+          <div class="actions">
+            <button id="btn-refresh-audit" type="button" class="secondary">Tải nhật ký auth</button>
+          </div>
+          <div class="table-scroll">
+            <table class="batch-table">
+              <thead>
+                <tr>
+                  <th id="th-audit-time">Thời gian</th>
+                  <th id="th-audit-event">Sự kiện</th>
+                  <th id="th-audit-operator">Operator</th>
+                  <th id="th-audit-outcome">Kết quả</th>
+                  <th id="th-audit-reason">Lý do</th>
+                </tr>
+              </thead>
+              <tbody id="auth-audit-body"></tbody>
+            </table>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <div id="authenticated-workspace" class="hidden">
+      <section id="runtime-section" class="card" aria-labelledby="runtime-heading">
+        <div class="section-title">
+          <div>
+            <p id="runtime-eyebrow" class="eyebrow">Kiểm soát an toàn</p>
+            <h2 id="runtime-heading">Kill Switch &amp; Phục hồi</h2>
+          </div>
+          <button id="btn-refresh-all" type="button" class="secondary">Làm mới toàn bộ</button>
+        </div>
+        <dl id="runtime-summary" class="ops-detail"></dl>
+        <div class="approval-step-grid">
+          <div class="approval-step-box approval-danger-zone">
+            <h3 id="kill-switch-heading">Dừng khẩn (Kill Switch)</h3>
+            <label for="kill-switch-reason"><span id="lbl-kill-reason">Lý do</span>
+              <input id="kill-switch-reason" type="text" maxlength="120" placeholder="emergency_stop">
+            </label>
+            <div class="actions">
+              <button id="btn-kill-switch-on" type="button" class="danger">Bật Kill Switch</button>
+              <button id="btn-kill-switch-off" type="button" class="secondary">Tắt Kill Switch (cần Step-Up)</button>
+            </div>
+          </div>
+          <div class="approval-step-box">
+            <h3 id="recovery-heading">Reconcile sau Restore DB</h3>
+            <label for="recovery-note"><span id="lbl-recovery-note">Ghi chú reconcile</span>
+              <input id="recovery-note" type="text" maxlength="120" placeholder="verified_clean">
+            </label>
+            <div class="actions">
+              <button id="btn-reconcile-recovery" type="button" class="secondary">Xác nhận Reconcile Recovery (cần Step-Up)</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="plans-section" class="card" aria-labelledby="plans-heading">
+        <div class="section-title">
+          <div>
+            <p id="plans-eyebrow" class="eyebrow">Quy trình duyệt 2 bước</p>
+            <h2 id="plans-heading">Danh sách Kế hoạch Remediation</h2>
+          </div>
+          <button id="btn-refresh-plans" type="button" class="secondary">Tải lại danh sách</button>
+        </div>
+        <div class="table-scroll">
+          <table class="batch-table">
+            <thead>
+              <tr>
+                <th id="th-plan-id">Plan ID</th>
+                <th id="th-plan-ver">Phiên bản</th>
+                <th id="th-plan-target">Đích (Agent / IP)</th>
+                <th id="th-plan-risk">Rủi ro</th>
+                <th id="th-plan-status">Trạng thái</th>
+                <th id="th-plan-expiry">Hết hạn</th>
+                <th id="th-plan-action">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody id="plans-table-body"></tbody>
+          </table>
+        </div>
+
+        <div id="plan-detail-empty" class="muted">Chọn một kế hoạch ở bảng trên để xem chi tiết, diff phiên bản và thực hiện duyệt 2 bước.</div>
+
+        <article id="plan-detail-panel" class="approval-detail hidden" aria-labelledby="detail-title">
+          <div class="section-title">
+            <div>
+              <p id="detail-eyebrow" class="eyebrow">Chi tiết kế hoạch bất biến</p>
+              <h3 id="detail-title">Chi tiết kế hoạch</h3>
+            </div>
+            <span id="detail-status" class="badge">awaiting_review</span>
+          </div>
+
+          <dl class="ops-detail approval-meta-grid">
+            <dt id="dt-plan-id">Plan ID</dt><dd id="detail-plan-id" class="mono-code">-</dd>
+            <dt id="dt-plan-ver">Phiên bản</dt><dd id="detail-plan-version">-</dd>
+            <dt id="dt-plan-sha">Plan SHA-256</dt><dd id="detail-plan-sha256" class="mono-code">-</dd>
+            <dt id="dt-plan-risk">Rủi ro / Step-Up</dt><dd id="detail-risk">-</dd>
+            <dt id="dt-plan-expiry">Hết hạn (UTC)</dt><dd id="detail-expiry">-</dd>
+            <dt id="dt-plan-target">Đích &amp; Inventory</dt><dd id="detail-target">-</dd>
+          </dl>
+
+          <div id="detail-presentation" class="approval-subpanel"></div>
+          <div id="detail-version-diff" class="approval-subpanel"></div>
+          <div id="detail-effects" class="approval-subpanel"></div>
+          <div id="detail-rollback" class="approval-subpanel"></div>
+          <div id="detail-missing-evidence" class="approval-subpanel"></div>
+          <div id="detail-reapproval-conditions" class="approval-subpanel"></div>
+
+          <div class="approval-step-grid">
+            <div id="step-1-review-box" class="approval-step-box">
+              <h4 id="step-1-title">Bước 1: Review kế hoạch</h4>
+              <p id="step-1-desc" class="muted">Review chỉ tạo one-time challenge trên bộ nhớ phiên; không tự enqueue hay thực thi.</p>
+              <button id="btn-plan-review" type="button">Bước 1: Review &amp; Tạo Challenge</button>
+            </div>
+            <div id="step-2-confirm-box" class="approval-step-box">
+              <h4 id="step-2-title">Bước 2: Confirm thực thi</h4>
+              <p id="step-2-policy-note" class="muted">-</p>
+              <p id="step-2-challenge-note" class="muted">-</p>
+              <button id="btn-plan-confirm" type="button">Bước 2: Confirm Thực Thi</button>
+            </div>
+          </div>
+
+          <div class="approval-step-box">
+            <label for="plan-action-reason"><span id="lbl-plan-reason">Lý do Reject / Revoke</span>
+              <input id="plan-action-reason" type="text" maxlength="120" placeholder="operator_decision">
+            </label>
+            <div class="actions">
+              <button id="btn-plan-reject" type="button" class="secondary">Từ chối (Reject)</button>
+              <button id="btn-plan-revoke" type="button" class="danger">Thu hồi (Revoke)</button>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <section id="grants-section" class="card" aria-labelledby="grants-heading">
+        <div class="section-title">
+          <div>
+            <p id="grants-eyebrow" class="eyebrow">Cấp quyền đọc có giới hạn</p>
+            <h2 id="grants-heading">Dynamic Tool Grants</h2>
+          </div>
+        </div>
+        <h3 id="access-requests-heading">Yêu cầu cấp Tool (Access Requests)</h3>
+        <div class="table-scroll">
+          <table class="batch-table">
+            <thead>
+              <tr>
+                <th id="th-req-id">Request ID</th>
+                <th id="th-req-tool">Tool</th>
+                <th id="th-req-scope">Scope</th>
+                <th id="th-req-status">Trạng thái</th>
+                <th id="th-req-action">Quyết định</th>
+              </tr>
+            </thead>
+            <tbody id="access-requests-body"></tbody>
+          </table>
+        </div>
+
+        <h3 id="active-grants-heading">Grants đã cấp</h3>
+        <div class="table-scroll">
+          <table class="batch-table">
+            <thead>
+              <tr>
+                <th id="th-grant-id">Grant ID</th>
+                <th id="th-grant-tool">Tool &amp; Kind</th>
+                <th id="th-grant-uses">Lượt dùng</th>
+                <th id="th-grant-status">Trạng thái</th>
+                <th id="th-grant-expiry">Hết hạn</th>
+                <th id="th-grant-action">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody id="tool-grants-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="executions-section" class="card" aria-labelledby="executions-heading">
+        <div class="section-title">
+          <div>
+            <p id="executions-eyebrow" class="eyebrow">Trạng thái thực thi &amp; Audit</p>
+            <h2 id="executions-heading">Executions, Rollback &amp; Events</h2>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table class="batch-table">
+            <thead>
+              <tr>
+                <th id="th-exec-id">Execution ID</th>
+                <th id="th-exec-plan">Plan ID</th>
+                <th id="th-exec-status">Trạng thái</th>
+                <th id="th-exec-mode">Mode</th>
+                <th id="th-exec-cleanup">Cleanup / Rollback</th>
+                <th id="th-exec-action">Điều khiển</th>
+              </tr>
+            </thead>
+            <tbody id="executions-body"></tbody>
+          </table>
+        </div>
+
+        <h3 id="events-heading">Sự kiện Remediation (Immutable Ledger)</h3>
+        <div class="table-scroll">
+          <table class="batch-table">
+            <thead>
+              <tr>
+                <th id="th-evt-time">Thời gian</th>
+                <th id="th-evt-type">Loại sự kiện</th>
+                <th id="th-evt-actor">Actor</th>
+                <th id="th-evt-outcome">Kết quả</th>
+                <th id="th-evt-reason">Lý do</th>
+              </tr>
+            </thead>
+            <tbody id="events-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

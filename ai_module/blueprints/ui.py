@@ -25,6 +25,11 @@ def security_tests_page():
     return send_from_directory(dashboard.WEB_DIR, "test.html")
 
 
+@ui_bp.route("/approvals")
+def approvals_page():
+    return send_from_directory(dashboard.WEB_DIR, "approvals.html")
+
+
 @ui_bp.route("/assets/<path:name>")
 def assets(name):
     return send_from_directory(dashboard.WEB_DIR, name)

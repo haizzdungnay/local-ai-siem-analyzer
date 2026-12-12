@@ -58,3 +58,27 @@ working. This application currently sets no cookies, so Secure-cookie is N/A;
 any future session cookie must use `Secure`, `HttpOnly`, and an appropriate
 `SameSite` value. Header values must be a non-empty single line; CR/LF and
 overlong values are rejected at startup.
+
+## Remote and mobile access to `/approvals`
+
+The dashboard and `/approvals` web approval interface MUST remain bound to
+loopback (`dashboard.host: 127.0.0.1`, port `8765`) in default and repository
+configs. Never expose Waitress directly on `0.0.0.0` or via an unauthenticated
+public tunnel just to make approval links reachable from mobile devices.
+
+When mobile or remote operator access to `/approvals` is required:
+
+1. Terminate TLS in a local reverse proxy (or private WireGuard/VPN + local TLS
+   proxy such as Nginx/Caddy) that is the sole path able to reach `127.0.0.1:8765`,
+   and enforce independent proxy authentication or client mTLS at the edge.
+2. Enable `operator_auth.enabled: true` with a scrypt/pbkdf2 hash injected via
+   `operator_auth.bootstrap_operator.password_hash_env` (never stored in Git),
+   and keep `remediation.enabled` explicitly controlled.
+3. Configure `dashboard.trust_proxy_headers: true`, add the exact HTTPS proxy
+   origin to `dashboard.cors_allowed_origins`, and configure
+   `dashboard.security_headers.hsts` so session cookies carry `Secure`,
+   `HttpOnly`, and `SameSite=Strict`.
+4. All `/api/*` endpoints remain protected by `HttpOnly` session cookies,
+   server-side RBAC, `X-CSRF-Token`, `Host`/`Origin` validation, and server-side
+   step-up `reauth` policy; `GET /approvals` serves only the static shell and
+   never consumes approval challenges.
