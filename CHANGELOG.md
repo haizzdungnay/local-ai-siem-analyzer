@@ -5,6 +5,7 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- `eval/study_metrics.py`: thêm `data_origin` `live_lab_ai_operator` cho lượt lab thật do AI agent thao tác bước analyst/duyệt. `--require-live` vẫn chỉ nhận `live_lab_human` (fail-closed với lượt AI); thêm `--require-live-ai-operator` (loại trừ lẫn nhau với `--require-live`), trường `operator_kind` (`human`/`ai`/`none`), và cảnh báo + nhãn dòng "không phải người" trong Markdown. Báo cáo người thật giữ nguyên từng byte. Test mới trong `tests/test_study_metrics.py`.
 - Đối chứng Ollama `qwen2.5:7b` + RAG trên lab máy Trung Nguyên (`#40`, `#14`/`#15`, một phần `#27`, `2026-12-12`): thêm `docs/ollama-rag-crosscheck-20261212.md` (sanitized) và manifest `eval/manifests/manifest-20261212T082630Z.json` (`manifest_sha256=515975df…d080`, `FREEZE OK --check-services` trước & sau). Job #313 (cửa sổ noise 01/12): `partial`, 15/95 nhóm, `dropped_groups_for_budget=80`, `represented_alerts=29/174` (lý do `reserve_output_tokens` với `num_ctx=16384`). Job #314/#315 (SSH thật, đủ retention): `succeeded`, `T1110/T1110.001`, investigation 5760 `complete`. Job #316 (`retention_days: 1`): `partial`/`abstain_needs_evidence` (`retention_insufficient`). Ghi nhận sai lệch đếm trong summary ("8 lần" so với 6×5760 + 5×5503).
 - UI `/approvals` (sau held-out): sửa header tràn ngang ở viewport 390px bằng CSS scoped `body.approval-page` trong `@media (max-width: 600px)` (`ai_module/web/styles.css`); thêm assertion trong `tests/test_web_approval_ui.py`. Desktop giữ một hàng 64px.
 

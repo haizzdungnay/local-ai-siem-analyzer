@@ -173,3 +173,36 @@ def test_require_live_rejects_synthetic_and_simulated_and_cli_outputs(tmp_path):
     assert "synthetic_test" in md_text
     assert "approval_wait_s" in md_text
     assert render_markdown(json.loads(json_out.read_text(encoding="utf-8"))) == md_text
+
+
+def test_ai_operator_origin_is_separate_gate_and_never_passes_human_live_gate(tmp_path):
+    ai = _synthetic_fixture(data_origin="live_lab_ai_operator", simulated=False)
+    # Human live gate must fail closed for AI-operated runs.
+    with pytest.raises(ValueError, match="Live-only gate"):
+        analyze_study(ai, require_live=True)
+    summary = analyze_study(ai, require_live_ai_operator=True)
+    assert summary["operator_kind"] == "ai"
+    md = render_markdown(summary)
+    assert "không phải người" in md
+    assert "Thời gian analyst chủ động" not in md
+    assert "Chờ duyệt người" not in md
+
+    human = _synthetic_fixture(data_origin="live_lab_human", simulated=False)
+    with pytest.raises(ValueError, match="AI-operator gate"):
+        analyze_study(human, require_live_ai_operator=True)
+    assert analyze_study(human, require_live=True)["operator_kind"] == "human"
+    assert "AI operator" not in render_markdown(analyze_study(human))
+
+    sim = _synthetic_fixture(data_origin="live_lab_ai_operator", simulated=True)
+    with pytest.raises(ValueError, match="simulated=true"):
+        analyze_study(sim, require_live_ai_operator=True)
+    with pytest.raises(ValueError, match="mutually exclusive"):
+        analyze_study(ai, require_live=True, require_live_ai_operator=True)
+
+    in_path = tmp_path / "ai.json"
+    in_path.write_text(json.dumps(ai), encoding="utf-8")
+    assert main(["--input", str(in_path), "--require-live-ai-operator", "--markdown-out", str(tmp_path / "ai.md")]) == 0
+    with pytest.raises(SystemExit):
+        main(["--input", str(in_path), "--require-live", "--require-live-ai-operator"])
+    with pytest.raises(ValueError, match="Live-only gate"):
+        main(["--input", str(in_path), "--require-live"])

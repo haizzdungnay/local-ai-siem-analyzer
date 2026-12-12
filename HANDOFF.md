@@ -2,6 +2,10 @@
 
 Ngày cập nhật 2026-12-12
 
+## Nhãn `live_lab_ai_operator` (`2026-12-12`)
+
+- `eval/study_metrics.py` nhận `data_origin=live_lab_ai_operator`; dùng `--require-live-ai-operator` để tổng hợp. Số liệu AI thao tác **không** dùng để đóng gate người thật (`--require-live` từ chối). Verify: `tests/test_study_metrics.py` pass; báo cáo `heldout-report-20261212` tái tạo không đổi.
+
 ## Đối chứng Ollama + RAG trên máy Trung Nguyên (`2026-12-12`)
 
 - **Đã xong (phần máy):** preflight Indexer/Manager PASS; freeze `eval/manifests/manifest-20261212T082630Z.json` → `FREEZE OK --check-services` trước & sau; `#40` job #313 (80/95 nhóm bị bỏ, 29/174 alert; tệ hơn #289 do `reserve_output_tokens`); `#14`/`#15` job #314–#316 trên SSH thật (đủ retention → `complete`; `retention_days: 1` → `partial`/`abstain_needs_evidence`). Chi tiết: `docs/ollama-rag-crosscheck-20261212.md`.
