@@ -82,6 +82,7 @@ from blueprints import (
 from remediation_actions import (
     ActionRegistry,
     RemediationPolicyError,
+    SshEndpointProbe,
     WazuhBlockIpAdapter,
     normalize_remediation_config,
 )
@@ -536,6 +537,12 @@ def _is_allowed_host(hostname, allowed_origins):
 
 def _build_remediation_adapter(cfg, rem_cfg, planner):
     if rem_cfg["enabled"] and rem_cfg["execution_mode"] == "wazuh_active_response":
+        probe_cfg = rem_cfg.get("endpoint_probe") or {}
+        endpoint_probe = (
+            SshEndpointProbe.from_config(probe_cfg, inventory=planner.inventory)
+            if probe_cfg.get("enabled")
+            else None
+        )
         return WazuhBlockIpAdapter(
             cfg.get("wazuh") or {},
             allowed_live_agent_ids=rem_cfg["allowed_live_agent_ids"],
@@ -543,6 +550,7 @@ def _build_remediation_adapter(cfg, rem_cfg, planner):
             inventory=planner.inventory,
             nat_shared_source_ips=rem_cfg["nat_shared_source_ips"],
             min_wazuh_version=rem_cfg["min_wazuh_version"],
+            endpoint_probe=endpoint_probe,
         )
     return StatefulFakeAdapter()
 

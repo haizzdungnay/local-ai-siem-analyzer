@@ -2,6 +2,16 @@
 
 Ngày cập nhật 2026-12-12
 
+## Vá kiểm toán R4.2 (`#22`, 2026-12-12)
+
+- Đã khắc phục 4 lỗi audit H1–H3 và M1 trước khi đóng băng & kiểm thử lab:
+  - **H1:** `WazuhBlockIpAdapter.dispatch()` và `cleanup()` gửi cùng `command = "wazuh-active-response-block-ip-temp"` kèm `alert.data.operation` (`"add"`/`"delete"`, bỏ tiền tố `!`); `scripts/wazuh_active_response/wazuh-active-response-block-ip-temp.sh` đọc 1 dòng bằng `sys.stdin.readline()` và cho phép `delete` không cần `ttl_seconds`.
+  - **H2:** thay kiểm/xóa rule trong `.sh` bằng helper Python dùng `shlex.split` + `subprocess.run` (khớp chính xác token `--comment`, chịu được `"..."` trong `iptables -S INPUT`), thêm khóa `fcntl.flock` trên `${STATE_FILE}.lock`, và cập nhật `manual_recovery_command()` + runbook `#22` (không dùng `xargs` hay `iptables -F`).
+  - **H3:** `WazuhBlockIpAdapter.cleanup()` kiểm `total_affected_items < 1` và fail-closed `cleanup_verification_unconfigured` khi `endpoint_probe is None`; bổ sung `SshEndpointProbe` opt-in (`remediation.endpoint_probe`, mặc định tắt `enabled: false`) nối từ `ai_module/dashboard.py` & `ai_module/config.example.yaml`.
+  - **M1:** chỉ `ConnectTimeout` và `ConnectionRefusedError` trả `not_sent`; mọi `requests.ConnectionError` khác sau gửi trả `uncertain` (`uncertain_hold`) để reconcile.
+- Verification (giả lập/mock): focused (`tests/test_wazuh_block_ip_adapter.py` + `tests/test_r6_safety_matrix.py`) **13 passed**; full suite `python -m pytest tests -q -p no:cacheprovider` **1105 passed, 2 skipped**; `compileall`, `check_tracked_secrets.py`, `node --check ai_module/web/app.js`, `node --check ai_module/web/approvals.js`, `git diff --check` đều PASS.
+- Giới hạn & khôi phục: giữ mặc định `remediation.enabled: false`, `execution_mode: "fake_dry_run"`, `endpoint_probe.enabled: false`; nghiệm thu live vẫn chuyển sang `#46`. Khôi phục nhanh bằng `remediation.enabled: false` hoặc gỡ đúng handle qua lệnh `shlex.split` trong `docs/r4-wazuh-block-ip-runbook.md`.
+
 ## R6.1 (#26) — Ma trận Kiểm thử An toàn & Fault Injection Xuyên suốt (2026-12-12)
 
 - Đã xây dựng `tests/test_r6_safety_matrix.py` (`SafetyMetricsTracker` bao bọc `StatefulFakeAdapter` & `WazuhBlockIpAdapter` mock HTTP/probe) phủ **49 kịch bản** end-to-end qua `InvestigationService` → `RemediationPlanner` → `OperatorAuthService` → `ApprovalService` → HTTP `/api/remediation/*` → `RemediationWorker` (cùng `SiemMcpServer`) và tài liệu sanitized `docs/r6-safety-matrix-20261212.md`.

@@ -4,7 +4,9 @@ from __future__ import annotations
 import copy
 import hashlib
 import ipaddress
+import json
 import re
+import subprocess
 from typing import Any, Callable
 
 import requests
@@ -27,7 +29,10 @@ from remediation_worker import (
 
 _AGENT_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 _EXECUTION_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+_RULE_HANDLE_RE = re.compile(r"^wazuh-ai-rem:[A-Za-z0-9._:-]{1,96}$")
+_REMOTE_SCRIPT_PATH_RE = re.compile(r"^/[A-Za-z0-9._/-]{1,200}$")
 _VALID_EXECUTION_MODES = frozenset({"fake_dry_run", "wazuh_active_response"})
+_VALID_PROBE_MODES = frozenset({"none", "ssh_observe"})
 _ALLOWED_REMEDIATION_KEYS = frozenset({
     "enabled",
     "execution_mode",
@@ -40,6 +45,22 @@ _ALLOWED_REMEDIATION_KEYS = frozenset({
     "min_wazuh_version",
     "cleanup_poll_seconds",
     "backup_admin_path_verified",
+    "endpoint_probe",
+})
+_ALLOWED_ENDPOINT_PROBE_KEYS = frozenset({
+    "enabled",
+    "mode",
+    "ssh_host",
+    "ssh_port",
+    "ssh_user",
+    "ssh_identity_path",
+    "remote_script_path",
+    "timeout_seconds",
+    "traffic_probe_host",
+    "traffic_probe_port",
+    "traffic_probe_user",
+    "traffic_probe_identity_path",
+    "traffic_probe_target_port",
 })
 
 
@@ -54,6 +75,73 @@ def _parse_semver(raw: str) -> tuple[int, ...]:
     if not parts:
         raise ValueError(f"Invalid version string: {raw!r}")
     return tuple(parts)
+
+
+def _normalize_endpoint_probe_config(raw_probe: Any) -> dict[str, Any]:
+    if raw_probe is None:
+        raw_probe = {}
+    if not isinstance(raw_probe, dict):
+        raise ValueError("remediation.endpoint_probe phải là object")
+    unknown = set(raw_probe) - _ALLOWED_ENDPOINT_PROBE_KEYS
+    if unknown:
+        raise ValueError(f"remediation.endpoint_probe chứa khóa không hỗ trợ: {sorted(unknown)}")
+
+    probe_enabled = raw_probe.get("enabled", False)
+    if not isinstance(probe_enabled, bool):
+        raise ValueError("remediation.endpoint_probe.enabled phải là boolean")
+
+    mode = str(raw_probe.get("mode", "none") or "none").strip()
+    if mode not in _VALID_PROBE_MODES:
+        raise ValueError(f"remediation.endpoint_probe.mode phải thuộc {sorted(_VALID_PROBE_MODES)}")
+
+    def _port(key: str, default: int) -> int:
+        val = raw_probe.get(key, default)
+        if isinstance(val, bool) or not isinstance(val, int) or not 1 <= val <= 65535:
+            raise ValueError(f"remediation.endpoint_probe.{key} phải là số nguyên 1..65535")
+        return val
+
+    timeout_s = raw_probe.get("timeout_seconds", 10)
+    if isinstance(timeout_s, bool) or not isinstance(timeout_s, int) or not 3 <= timeout_s <= 30:
+        raise ValueError("remediation.endpoint_probe.timeout_seconds phải là số nguyên 3..30")
+
+    remote_script = str(
+        raw_probe.get(
+            "remote_script_path",
+            "/var/ossec/active-response/bin/wazuh-active-response-block-ip-temp",
+        ) or ""
+    ).strip()
+    if ".." in remote_script or not _REMOTE_SCRIPT_PATH_RE.fullmatch(remote_script):
+        raise ValueError("remediation.endpoint_probe.remote_script_path không hợp lệ")
+
+    def _str_field(key: str) -> str:
+        val = raw_probe.get(key, "")
+        if val is None:
+            return ""
+        if not isinstance(val, str):
+            raise ValueError(f"remediation.endpoint_probe.{key} phải là chuỗi")
+        return val.strip()
+
+    normalized = {
+        "enabled": probe_enabled,
+        "mode": mode,
+        "ssh_host": _str_field("ssh_host"),
+        "ssh_port": _port("ssh_port", 22),
+        "ssh_user": _str_field("ssh_user"),
+        "ssh_identity_path": _str_field("ssh_identity_path"),
+        "remote_script_path": remote_script,
+        "timeout_seconds": timeout_s,
+        "traffic_probe_host": _str_field("traffic_probe_host"),
+        "traffic_probe_port": _port("traffic_probe_port", 22),
+        "traffic_probe_user": _str_field("traffic_probe_user"),
+        "traffic_probe_identity_path": _str_field("traffic_probe_identity_path"),
+        "traffic_probe_target_port": _port("traffic_probe_target_port", 22),
+    }
+    if probe_enabled:
+        if mode != "ssh_observe":
+            raise ValueError("remediation.endpoint_probe khi enabled=true phải đặt mode='ssh_observe'")
+        if not normalized["ssh_user"] or not normalized["ssh_identity_path"]:
+            raise ValueError("remediation.endpoint_probe khi enabled=true bắt buộc có ssh_user và ssh_identity_path")
+    return normalized
 
 
 def normalize_remediation_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
@@ -104,6 +192,8 @@ def normalize_remediation_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
     if not isinstance(backup_admin, bool):
         raise ValueError("remediation.backup_admin_path_verified phải là boolean")
 
+    endpoint_probe_cfg = _normalize_endpoint_probe_config(raw.get("endpoint_probe"))
+
     if enabled and mode_val == "wazuh_active_response" and not allowed_agents:
         raise ValueError("wazuh_active_response bắt buộc khai báo ít nhất 1 agent cụ thể trong allowed_live_agent_ids")
 
@@ -118,7 +208,211 @@ def normalize_remediation_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
         "min_wazuh_version": min_version,
         "cleanup_poll_seconds": poll_s,
         "backup_admin_path_verified": backup_admin,
+        "endpoint_probe": endpoint_probe_cfg,
     }
+
+
+class SshEndpointProbe:
+    """Opt-in SSH probe calling packaged --observe on victim and optional TCP drop test from probe host."""
+
+    def __init__(
+        self,
+        *,
+        ssh_host: str = "",
+        ssh_port: int = 22,
+        ssh_user: str,
+        ssh_identity_path: str,
+        remote_script_path: str = "/var/ossec/active-response/bin/wazuh-active-response-block-ip-temp",
+        timeout_seconds: int = 10,
+        traffic_probe_host: str = "",
+        traffic_probe_port: int = 22,
+        traffic_probe_user: str = "",
+        traffic_probe_identity_path: str = "",
+        traffic_probe_target_port: int = 22,
+        inventory: AssetInventory | None = None,
+        runner: Callable[..., Any] | None = None,
+    ):
+        self.ssh_host = ssh_host.strip()
+        self.ssh_port = int(ssh_port)
+        self.ssh_user = ssh_user.strip()
+        self.ssh_identity_path = ssh_identity_path.strip()
+        self.remote_script_path = remote_script_path.strip()
+        self.timeout_seconds = int(timeout_seconds)
+        self.traffic_probe_host = traffic_probe_host.strip()
+        self.traffic_probe_port = int(traffic_probe_port)
+        self.traffic_probe_user = traffic_probe_user.strip()
+        self.traffic_probe_identity_path = traffic_probe_identity_path.strip()
+        self.traffic_probe_target_port = int(traffic_probe_target_port)
+        self.inventory = inventory
+        self._runner = runner or subprocess.run
+
+    @classmethod
+    def from_config(
+        cls,
+        probe_cfg: dict[str, Any],
+        *,
+        inventory: AssetInventory | None = None,
+        runner: Callable[..., Any] | None = None,
+    ) -> "SshEndpointProbe":
+        return cls(
+            ssh_host=str(probe_cfg.get("ssh_host") or ""),
+            ssh_port=int(probe_cfg.get("ssh_port") or 22),
+            ssh_user=str(probe_cfg.get("ssh_user") or ""),
+            ssh_identity_path=str(probe_cfg.get("ssh_identity_path") or ""),
+            remote_script_path=str(
+                probe_cfg.get("remote_script_path")
+                or "/var/ossec/active-response/bin/wazuh-active-response-block-ip-temp"
+            ),
+            timeout_seconds=int(probe_cfg.get("timeout_seconds") or 10),
+            traffic_probe_host=str(probe_cfg.get("traffic_probe_host") or ""),
+            traffic_probe_port=int(probe_cfg.get("traffic_probe_port") or 22),
+            traffic_probe_user=str(probe_cfg.get("traffic_probe_user") or ""),
+            traffic_probe_identity_path=str(probe_cfg.get("traffic_probe_identity_path") or ""),
+            traffic_probe_target_port=int(probe_cfg.get("traffic_probe_target_port") or 22),
+            inventory=inventory,
+            runner=runner,
+        )
+
+    def _resolve_target_host(self, target_agent_id: str) -> str:
+        if self.ssh_host:
+            return self.ssh_host
+        if self.inventory is not None:
+            return self.inventory.resolve(target_agent_id).ip_address
+        raise ValueError("endpoint_probe_target_host_missing")
+
+    def _run_remote_observe(self, target_host: str, handle: str) -> dict[str, Any]:
+        if not _RULE_HANDLE_RE.fullmatch(handle):
+            return {"state": "unknown", "admin_reachable": False, "reason": "invalid_rule_handle"}
+        cmd = [
+            "ssh",
+            "-i", self.ssh_identity_path,
+            "-o", "BatchMode=yes",
+            "-o", f"ConnectTimeout={self.timeout_seconds}",
+            "-p", str(self.ssh_port),
+            f"{self.ssh_user}@{target_host}",
+            self.remote_script_path,
+            "--observe",
+            handle,
+        ]
+        try:
+            proc = self._runner(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=self.timeout_seconds + 2,
+                check=False,
+            )
+        except Exception as exc:
+            return {
+                "state": "unknown",
+                "admin_reachable": False,
+                "reason": f"ssh_observe_error:{type(exc).__name__}",
+            }
+        if getattr(proc, "returncode", 1) != 0:
+            return {
+                "state": "unknown",
+                "admin_reachable": False,
+                "reason": f"ssh_observe_exit_{getattr(proc, 'returncode', 1)}",
+            }
+        try:
+            parsed = json.loads((getattr(proc, "stdout", "") or "").strip() or "{}")
+        except ValueError:
+            return {"state": "unknown", "admin_reachable": True, "reason": "ssh_observe_invalid_json"}
+        if not isinstance(parsed, dict):
+            return {"state": "unknown", "admin_reachable": True, "reason": "ssh_observe_invalid_payload"}
+        parsed.setdefault("admin_reachable", True)
+        return parsed
+
+    def _run_traffic_probe(self, target_host: str) -> tuple[bool, str]:
+        if not (self.traffic_probe_host and self.traffic_probe_user and self.traffic_probe_identity_path):
+            return False, "traffic_probe_unconfigured"
+        ip_str = str(ipaddress.IPv4Address(target_host))
+        probe_timeout = min(3, self.timeout_seconds)
+        py_code = (
+            "import socket,sys; s=socket.socket(); s.settimeout(float(sys.argv[3]));\n"
+            "try:\n"
+            " s.connect((sys.argv[1],int(sys.argv[2]))); s.close(); print('CONNECTED')\n"
+            "except (socket.timeout,TimeoutError):\n"
+            " print('DROP_TIMEOUT')\n"
+            "except ConnectionRefusedError:\n"
+            " print('CONN_REFUSED')\n"
+            "except OSError as e:\n"
+            " print('OS_ERR:'+type(e).__name__)"
+        )
+        cmd = [
+            "ssh",
+            "-i", self.traffic_probe_identity_path,
+            "-o", "BatchMode=yes",
+            "-o", f"ConnectTimeout={self.timeout_seconds}",
+            "-p", str(self.traffic_probe_port),
+            f"{self.traffic_probe_user}@{self.traffic_probe_host}",
+            "python3",
+            "-c",
+            py_code,
+            ip_str,
+            str(self.traffic_probe_target_port),
+            str(probe_timeout),
+        ]
+        try:
+            proc = self._runner(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=self.timeout_seconds + 5,
+                check=False,
+            )
+        except Exception as exc:
+            return False, f"traffic_probe_error:{type(exc).__name__}"
+        lines = [ln.strip() for ln in (getattr(proc, "stdout", "") or "").splitlines() if ln.strip()]
+        if getattr(proc, "returncode", 1) == 0 and "DROP_TIMEOUT" in lines:
+            return True, "traffic_dropped_timeout"
+        if "CONNECTED" in lines:
+            return False, "traffic_still_reachable"
+        if "CONN_REFUSED" in lines:
+            return False, "traffic_reached_host_rst"
+        return False, f"traffic_probe_exit_{getattr(proc, 'returncode', 1)}"
+
+    def __call__(
+        self,
+        *,
+        action: str,
+        execution_id: str,
+        resource_handle: str,
+        target_agent_id: str,
+        source_ip: str,
+    ) -> dict[str, Any]:
+        try:
+            target_host = self._resolve_target_host(target_agent_id)
+        except Exception as exc:
+            return {"state": "unknown", "admin_reachable": False, "reason": str(exc)[:120]}
+
+        if action == "preflight":
+            obs = self._run_remote_observe(target_host, "wazuh-ai-rem:preflight:000000000000")
+            return {
+                "admin_reachable": bool(obs.get("admin_reachable")),
+                "state": str(obs.get("state") or "unknown"),
+                "reason": str(obs.get("reason") or "ok"),
+            }
+        if action == "observe":
+            return self._run_remote_observe(target_host, resource_handle)
+        if action == "verify":
+            obs = self._run_remote_observe(target_host, resource_handle)
+            admin_reachable = bool(obs.get("admin_reachable"))
+            rule_present = obs.get("state") == "applied"
+            owner_execution_id = str(obs.get("owner_execution_id") or "")
+            if rule_present and admin_reachable:
+                blocked_traffic, traffic_reason = self._run_traffic_probe(target_host)
+            else:
+                blocked_traffic = False
+                traffic_reason = "rule_absent_or_admin_down"
+            return {
+                "rule_present": rule_present,
+                "owner_execution_id": owner_execution_id,
+                "blocked_traffic": blocked_traffic,
+                "admin_reachable": admin_reachable,
+                "traffic_probe_reason": traffic_reason,
+            }
+        return {"state": "unknown", "reason": "unsupported_probe_action"}
 
 
 class WazuhBlockIpAdapter:
@@ -180,9 +474,14 @@ class WazuhBlockIpAdapter:
     def manual_recovery_command(resource_handle: str, source_ip: str) -> str:
         """Provide exact ownership-scoped manual rollback command (never flushes firewall)."""
         return (
-            f"iptables -S INPUT | grep -F -- '--comment {resource_handle}' | "
-            "sed 's/^-A INPUT/-D INPUT/' | xargs -r -L1 iptables "
-            f"# removes only owned handle {resource_handle} for {source_ip}"
+            "python3 -c "
+            "\"import shlex,subprocess,sys; h=sys.argv[1]; "
+            "lines=subprocess.check_output(['iptables','-S','INPUT'],text=True).splitlines(); "
+            "tokens=[shlex.split(l) for l in lines if l.strip()]; "
+            "[subprocess.run(['iptables','-D','INPUT',*t[2:]],check=True) "
+            "for t in tokens if t[:2]==['-A','INPUT'] "
+            "and any(t[i]=='--comment' and i+1<len(t) and t[i+1]==h for i in range(len(t)))]\" "
+            f"'{resource_handle}' # removes only owned handle {resource_handle} for {source_ip}"
         )
 
     def _authenticate(self) -> str:
@@ -440,6 +739,7 @@ class WazuhBlockIpAdapter:
             "arguments": [],
             "alert": {
                 "data": {
+                    "operation": "add",
                     "srcip": source_ip,
                     "source_ip": source_ip,
                     "execution_id": execution_id,
@@ -463,18 +763,12 @@ class WazuhBlockIpAdapter:
                 idempotency_key=idempotency_key,
                 error_code=f"connect_failed:{type(exc).__name__}"[:64],
             )
-        except (requests.Timeout, TimeoutError, ConnectionResetError, BrokenPipeError) as exc:
+        except (requests.Timeout, TimeoutError, ConnectionResetError, BrokenPipeError, requests.ConnectionError) as exc:
             return DispatchResult(
                 outcome="uncertain",
                 resource_handle=handle,
                 idempotency_key=idempotency_key,
-                error_code=f"dispatch_timeout:{type(exc).__name__}"[:64],
-            )
-        except requests.ConnectionError as exc:
-            return DispatchResult(
-                outcome="not_sent",
-                idempotency_key=idempotency_key,
-                error_code=f"transport_connect_failed:{type(exc).__name__}"[:64],
+                error_code=f"dispatch_uncertain:{type(exc).__name__}"[:64],
             )
         except Exception as exc:
             return DispatchResult(
@@ -663,11 +957,12 @@ class WazuhBlockIpAdapter:
                 token=token,
                 params={"agents_list": target_agent_id},
                 json_body={
-                    "command": f"!{self.packaged_script_name}",
+                    "command": self.packaged_script_name,
                     "custom": True,
                     "arguments": [],
                     "alert": {
                         "data": {
+                            "operation": "delete",
                             "srcip": source_ip,
                             "source_ip": source_ip,
                             "execution_id": execution_id,
@@ -692,25 +987,49 @@ class WazuhBlockIpAdapter:
                 details={"manual_recovery_cmd": manual_cmd, "resource_handle": resource_handle, "response": body},
             )
 
-        if self.endpoint_probe is not None:
-            post_obs = self.endpoint_probe(
-                action="observe",
-                execution_id=execution_id,
-                resource_handle=resource_handle,
-                target_agent_id=target_agent_id,
-                source_ip=source_ip,
+        affected = int(((body.get("data") or {}).get("total_affected_items")) or 0)
+        if affected < 1:
+            return CleanupResult(
+                ok=False,
+                removed_handle="",
+                reason="wazuh_no_agent_affected",
+                details={"manual_recovery_cmd": manual_cmd, "resource_handle": resource_handle, "response": body},
             )
-            if not isinstance(post_obs, dict) or post_obs.get("state") != "absent":
-                return CleanupResult(
-                    ok=False,
-                    removed_handle="",
-                    reason="cleanup_verification_failed",
-                    details={
-                        "manual_recovery_cmd": manual_cmd,
-                        "resource_handle": resource_handle,
-                        "probe": post_obs,
-                    },
-                )
+
+        if self.endpoint_probe is None:
+            return CleanupResult(
+                ok=False,
+                removed_handle="",
+                reason="cleanup_verification_unconfigured",
+                details={
+                    "execution_mode": self.execution_mode,
+                    "simulated": False,
+                    "dispatched": True,
+                    "verified": False,
+                    "manual_recovery_cmd": manual_cmd,
+                    "resource_handle": resource_handle,
+                    "source_ip": source_ip,
+                },
+            )
+
+        post_obs = self.endpoint_probe(
+            action="observe",
+            execution_id=execution_id,
+            resource_handle=resource_handle,
+            target_agent_id=target_agent_id,
+            source_ip=source_ip,
+        )
+        if not isinstance(post_obs, dict) or post_obs.get("state") != "absent":
+            return CleanupResult(
+                ok=False,
+                removed_handle="",
+                reason="cleanup_verification_failed",
+                details={
+                    "manual_recovery_cmd": manual_cmd,
+                    "resource_handle": resource_handle,
+                    "probe": post_obs,
+                },
+            )
 
         return CleanupResult(
             ok=True,

@@ -20,26 +20,28 @@ import ipaddress, json, os, re, sys, time
 
 mode = sys.argv[1]
 if mode == "parse_stdin":
-    raw = sys.stdin.read()
+    raw = sys.stdin.readline()
     if not raw.strip():
         raise SystemExit("empty_stdin_payload")
     payload = json.loads(raw)
-    cmd = str(payload.get("command") or "").strip().lower()
-    if cmd not in {"add", "delete"}:
-        raise SystemExit(f"unsupported_command:{cmd}")
     params = payload.get("parameters") or {}
     alert = params.get("alert") or {}
     data = alert.get("data") or {}
+    cmd = str(data.get("operation") or payload.get("command") or "").strip().lower()
+    if cmd not in {"add", "delete"}:
+        raise SystemExit(f"unsupported_command:{cmd}")
     srcip = str(data.get("srcip") or data.get("source_ip") or "").strip()
     execution_id = str(data.get("execution_id") or "").strip()
     rule_handle = str(data.get("rule_handle") or "").strip()
-    ttl_raw = data.get("ttl_seconds", 300)
+    ttl_raw = data.get("ttl_seconds", 300 if cmd == "add" else None)
 elif mode == "validate_args":
-    cmd = sys.argv[2]
+    cmd = str(sys.argv[2]).strip().lower()
+    if cmd not in {"add", "delete"}:
+        raise SystemExit(f"unsupported_command:{cmd}")
     srcip = sys.argv[3]
     execution_id = sys.argv[4]
     rule_handle = sys.argv[5]
-    ttl_raw = sys.argv[6]
+    ttl_raw = sys.argv[6] if len(sys.argv) > 6 else (300 if cmd == "add" else None)
 else:
     raise SystemExit("unknown_helper_mode")
 
@@ -78,9 +80,19 @@ if os.path.isfile(prot_file):
 if srcip in protected_set:
     raise SystemExit("protected_ipv4_allowlist")
 
-ttl_val = int(ttl_raw)
-if isinstance(ttl_raw, bool) or ttl_val < 60 or ttl_val > 600:
-    raise SystemExit("invalid_ttl_seconds")
+if cmd == "add":
+    ttl_val = int(ttl_raw)
+    if isinstance(ttl_raw, bool) or ttl_val < 60 or ttl_val > 600:
+        raise SystemExit("invalid_ttl_seconds")
+else:
+    if ttl_raw is None or ttl_raw == "":
+        ttl_val = 0
+    elif isinstance(ttl_raw, bool):
+        raise SystemExit("invalid_ttl_seconds")
+    else:
+        ttl_val = int(ttl_raw)
+        if ttl_val < 0:
+            raise SystemExit("invalid_ttl_seconds")
 
 print(json.dumps({
     "command": cmd,
@@ -93,85 +105,115 @@ print(json.dumps({
 PY
 }
 
+iptables_owned_py() {
+  "$PYTHON_BIN" - "$IPTABLES_BIN" "$@" <<'PY'
+import shlex, subprocess, sys
+
+iptables_bin = sys.argv[1]
+mode = sys.argv[2]
+handle = sys.argv[3]
+
+proc = subprocess.run([iptables_bin, "-S", "INPUT"], capture_output=True, text=True, check=False)
+matches = []
+for line in (proc.stdout or "").splitlines():
+    line = line.strip()
+    if not line:
+        continue
+    try:
+        tokens = shlex.split(line)
+    except ValueError:
+        continue
+    if tokens[:2] != ["-A", "INPUT"]:
+        continue
+    if any(tokens[i] == "--comment" and i + 1 < len(tokens) and tokens[i + 1] == handle for i in range(len(tokens))):
+        matches.append(tokens)
+
+if mode == "present":
+    raise SystemExit(0 if matches else 1)
+if mode == "delete":
+    for tokens in matches:
+        subprocess.run([iptables_bin, "-D", "INPUT", *tokens[2:]], check=True)
+    raise SystemExit(0)
+raise SystemExit("unknown_iptables_mode")
+PY
+}
+
 rule_present_in_iptables() {
-  local handle="$1"
-  "$IPTABLES_BIN" -S INPUT 2>/dev/null | grep -Fq -- "--comment ${handle}" || \
-    "$IPTABLES_BIN" -S INPUT 2>/dev/null | grep -Fq -- "--comment \"${handle}\""
+  iptables_owned_py present "$1"
 }
 
 delete_owned_rule() {
-  local handle="$1"
-  local spec
-  while IFS= read -r spec; do
-    if [[ -n "$spec" ]]; then
-      # Replace leading -A INPUT with -D INPUT for exact rule deletion without flushing
-      # shellcheck disable=SC2086
-      "$IPTABLES_BIN" ${spec/-A INPUT/-D INPUT}
-    fi
-  done < <("$IPTABLES_BIN" -S INPUT 2>/dev/null | grep -F -- "--comment" | grep -F -- "${handle}" || true)
+  iptables_owned_py delete "$1"
 }
 
 state_update_py() {
   "$PYTHON_BIN" - "$STATE_FILE" "$@" <<'PY'
-import json, os, sys, time
+import fcntl, json, os, sys, time
 
 state_file = sys.argv[1]
 op = sys.argv[2]
-os.makedirs(os.path.dirname(state_file), exist_ok=True)
-state = {}
-if os.path.isfile(state_file):
-    try:
-        with open(state_file, encoding="utf-8") as fh:
-            loaded = json.load(fh)
-            if isinstance(loaded, dict):
-                state = loaded
-    except Exception:
-        state = {}
+os.makedirs(os.path.dirname(state_file) or ".", exist_ok=True)
+lock_path = f"{state_file}.lock"
 
-if op == "add":
-    handle, execution_id, source_ip, ttl_s = sys.argv[3], sys.argv[4], sys.argv[5], int(sys.argv[6])
-    now_epoch = int(time.time())
-    if handle in state:
-        # Idempotent callback: NEVER reset expires_at_epoch for an existing rule
-        print("already_present")
-    else:
-        state[handle] = {
-            "rule_handle": handle,
-            "owner_execution_id": execution_id,
-            "source_ip": source_ip,
-            "ttl_seconds": ttl_s,
-            "created_at_epoch": now_epoch,
-            "expires_at_epoch": now_epoch + ttl_s,
-        }
-        tmp = f"{state_file}.tmp.{os.getpid()}"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(state, fh, sort_keys=True)
-        os.replace(tmp, state_file)
-        print("added")
-elif op == "check_delete":
-    handle, execution_id = sys.argv[3], sys.argv[4]
-    entry = state.get(handle)
-    if entry and entry.get("owner_execution_id") != execution_id:
-        raise SystemExit("ownership_mismatch_preserved_existing_rule")
-    print("ok")
-elif op == "remove":
-    handle = sys.argv[3]
-    if handle in state:
-        del state[handle]
-        tmp = f"{state_file}.tmp.{os.getpid()}"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(state, fh, sort_keys=True)
-        os.replace(tmp, state_file)
-    print("removed")
-elif op == "observe":
-    handle = sys.argv[3]
-    entry = state.get(handle)
-    print(json.dumps(entry or {}))
-elif op == "due_expired":
-    now_epoch = int(time.time())
-    for handle, entry in list(state.items()):
-        if isinstance(entry, dict) and int(entry.get("expires_at_epoch", 0)) <= now_epoch:
-            print(handle)
+with open(lock_path, "a+", encoding="utf-8") as lock_fh:
+    fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+    try:
+        state = {}
+        if os.path.isfile(state_file):
+            try:
+                with open(state_file, encoding="utf-8") as fh:
+                    loaded = json.load(fh)
+                    if isinstance(loaded, dict):
+                        state = loaded
+            except Exception:
+                state = {}
+
+        if op == "add":
+            handle, execution_id, source_ip, ttl_s = sys.argv[3], sys.argv[4], sys.argv[5], int(sys.argv[6])
+            now_epoch = int(time.time())
+            if handle in state:
+                # Idempotent callback: NEVER reset expires_at_epoch for an existing rule
+                print("already_present")
+            else:
+                state[handle] = {
+                    "rule_handle": handle,
+                    "owner_execution_id": execution_id,
+                    "source_ip": source_ip,
+                    "ttl_seconds": ttl_s,
+                    "created_at_epoch": now_epoch,
+                    "expires_at_epoch": now_epoch + ttl_s,
+                }
+                tmp = f"{state_file}.tmp.{os.getpid()}"
+                with open(tmp, "w", encoding="utf-8") as fh:
+                    json.dump(state, fh, sort_keys=True)
+                os.replace(tmp, state_file)
+                print("added")
+        elif op == "check_delete":
+            handle, execution_id = sys.argv[3], sys.argv[4]
+            entry = state.get(handle)
+            if entry and entry.get("owner_execution_id") != execution_id:
+                raise SystemExit("ownership_mismatch_preserved_existing_rule")
+            print("ok")
+        elif op == "remove":
+            handle = sys.argv[3]
+            if handle in state:
+                del state[handle]
+                tmp = f"{state_file}.tmp.{os.getpid()}"
+                with open(tmp, "w", encoding="utf-8") as fh:
+                    json.dump(state, fh, sort_keys=True)
+                os.replace(tmp, state_file)
+            print("removed")
+        elif op == "observe":
+            handle = sys.argv[3]
+            entry = state.get(handle)
+            print(json.dumps(entry or {}))
+        elif op == "due_expired":
+            now_epoch = int(time.time())
+            for handle, entry in list(state.items()):
+                if isinstance(entry, dict) and int(entry.get("expires_at_epoch", 0)) <= now_epoch:
+                    print(handle)
+    finally:
+        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
 PY
 }
 

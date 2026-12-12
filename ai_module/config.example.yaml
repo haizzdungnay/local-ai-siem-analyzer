@@ -208,3 +208,19 @@ remediation:
   min_wazuh_version: "4.7.0"
   cleanup_poll_seconds: 15
   backup_admin_path_verified: false
+  # Probe thực opt-in để kiểm chứng rule iptables (--observe) & lưu lượng bị DROP (mặc định tắt).
+  # Nếu để enabled: false thì verify/cleanup không tự nhận thành công từ HTTP 200 của Manager.
+  endpoint_probe:
+    enabled: false
+    mode: "none"                       # none | ssh_observe
+    ssh_host: ""                       # để trống để lấy từ inventory hoặc điền IP quản trị victim (vd 198.51.100.20)
+    ssh_port: 22
+    ssh_user: ""                       # tài khoản chỉ được phép chạy --observe trên victim
+    ssh_identity_path: ""              # đường dẫn khóa riêng local trên máy điều khiển
+    remote_script_path: "/var/ossec/active-response/bin/wazuh-active-response-block-ip-temp"
+    timeout_seconds: 10
+    traffic_probe_host: ""             # máy nguồn kiểm chứng DROP (vd Kali lab 203.0.113.50)
+    traffic_probe_port: 22
+    traffic_probe_user: ""
+    traffic_probe_identity_path: ""
+    traffic_probe_target_port: 22

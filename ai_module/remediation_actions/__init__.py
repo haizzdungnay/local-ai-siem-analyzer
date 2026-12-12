@@ -14,6 +14,7 @@ from remediation_actions.registry import (
     RemediationPolicyError,
 )
 from remediation_actions.wazuh_adapter import (
+    SshEndpointProbe,
     WazuhBlockIpAdapter,
     normalize_remediation_config,
 )
@@ -30,6 +31,7 @@ __all__ = [
     "ActionSpec",
     "FakeBlockIpAdapter",
     "ActionRegistry",
+    "SshEndpointProbe",
     "WazuhBlockIpAdapter",
     "normalize_remediation_config",
 ]

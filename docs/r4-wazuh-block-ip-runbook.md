@@ -10,7 +10,8 @@
 
 - **Containment tạm thời (`effect_verified=true`, `containment_only=true`):** rule firewall trên victim Linux đã được kiểm chứng đang DROP lưu lượng từ `source_ip` trong thời gian TTL và đường quản trị (`admin_reachable=true`) vẫn thông.
 - **Chưa chứng minh xử lý sạch xâm nhập (`eradication_not_proven=true`):** chặn tạm một IP nguồn **không** đồng nghĩa attacker chưa để lại persistence, tài khoản mới, SUID/cron hay khóa SSH trên victim. Operator vẫn phải kiểm tra điều tra sau sự cố.
-- **HTTP 200 từ Wazuh Manager API (`PUT /active-response`):** chỉ là `dispatch.outcome = "accepted"`, **không bao giờ** được báo cáo là `effect_verified`.
+- **HTTP 200 từ Wazuh Manager API (`PUT /active-response`):** chỉ là `dispatch.outcome = "accepted"`, **không bao giờ** được báo cáo là `effect_verified` hay `cleanup` thành công.
+- **Giao thức Active Response nội bộ (`custom: true`):** cả lệnh thêm rule (`dispatch`) và lệnh gỡ rule (`cleanup`) đều gửi `command = "wazuh-active-response-block-ip-temp"` và phân biệt hành động bằng `alert.data.operation` (`"add"` hoặc `"delete"`). Script đọc đúng 1 dòng JSON qua `sys.stdin.readline()` để tương thích `wazuh-execd` 4.2+ (không chờ EOF) và dùng `fcntl.flock` trên `wazuh-ai-rem-state.json.lock` khi cập nhật state TTL.
 
 ---
 
@@ -60,6 +61,7 @@
      - `allowed_live_agent_ids: ["001"]` (chỉ 1 agent victim Linux cụ thể)
      - `protected_ips` gồm Manager/Indexer/Admin/Gateway/DNS
      - `nat_shared_source_ips` gồm các IP NAT/dùng chung cần chặn auto-block
+     - `endpoint_probe`: bật `enabled: true`, `mode: "ssh_observe"` với `ssh_user`/`ssh_identity_path` (và `traffic_probe_*` từ Kali lab để kiểm chứng DROP thật); nếu tắt probe (`enabled: false`), cả `verify` và `cleanup` sẽ fail-closed (`endpoint_probe_unconfigured` / `cleanup_verification_unconfigured`) chứ không báo thành công giả.
 
 ---
 
@@ -68,9 +70,9 @@
 - **Tắt nhanh executor trên host điều khiển:** đặt `remediation.enabled: false` (hoặc kích hoạt **Kill Switch** trên `/approvals` để chặn ngay mọi duyệt/dispatch mới mà vẫn giữ quyền cleanup rule đang chạy).
 - **Khi `cleanup_status == "failed"` hoặc `status == "uncertain"`:**
   - Tuyệt đối **KHÔNG** dùng `iptables -F` hay xóa toàn bộ bảng firewall vì có thể tự khóa đường quản trị hoặc xóa rule bảo vệ có sẵn.
-  - Xem `cleanup_result.rollbacks[0].details.manual_recovery_cmd` hoặc chạy đúng lệnh gỡ theo `resource_handle` trên victim:
+  - Xem `cleanup_result.rollbacks[0].details.manual_recovery_cmd` hoặc chạy đúng lệnh gỡ theo `resource_handle` trên victim (phân tích token qua `shlex.split` để xử lý đúng dấu ngoặc kép `"..."` của `iptables -S`, không dùng `xargs`):
     ```bash
-    iptables -S INPUT | grep -F -- '--comment wazuh-ai-rem:<execution_id>:<hash>' | sed 's/^-A INPUT/-D INPUT/' | xargs -r -L1 iptables
+    python3 -c "import shlex,subprocess,sys; h=sys.argv[1]; lines=subprocess.check_output(['iptables','-S','INPUT'],text=True).splitlines(); tokens=[shlex.split(l) for l in lines if l.strip()]; [subprocess.run(['iptables','-D','INPUT',*t[2:]],check=True) for t in tokens if t[:2]==['-A','INPUT'] and any(t[i]=='--comment' and i+1<len(t) and t[i+1]==h for i in range(len(t)))]" 'wazuh-ai-rem:<execution_id>:<hash>'
     ```
   - Kiểm tra lại trạng thái rule không mute firewall:
     ```bash

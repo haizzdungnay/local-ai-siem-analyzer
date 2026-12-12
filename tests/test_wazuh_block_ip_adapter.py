@@ -4,9 +4,13 @@ from __future__ import annotations
 import copy
 from datetime import datetime, timedelta, timezone
 import hashlib
+import json
+import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
+import sys
 
 import pytest
 import requests
@@ -18,6 +22,7 @@ from investigation_service import InvestigationService, build_evidence_snapshot
 from operator_auth import OperatorAuthService, hash_operator_password
 from remediation_actions import (
     ActionRegistry,
+    SshEndpointProbe,
     WazuhBlockIpAdapter,
     normalize_remediation_config,
 )
@@ -69,9 +74,13 @@ class FakeWazuhManagerServer:
         }
         self.requests_log: list[dict] = []
         self.fail_ar_connect: bool = False
+        self.connect_timeout_on_ar: bool = False
+        self.connection_refused_on_ar: bool = False
+        self.connection_error_after_send: bool = False
         self.timeout_after_ar_apply: bool = False
         self.http_error_on_ar: int | None = None
         self.fail_delete_ar: bool = False
+        self.zero_affected_on_delete: bool = False
 
     def request(self, method: str, url: str, **kwargs):
         self.requests_log.append({"method": method, "url": url, "params": kwargs.get("params"), "json": kwargs.get("json")})
@@ -87,6 +96,10 @@ class FakeWazuhManagerServer:
             return _FakeResponse(200, {"data": {"affected_items": items, "total_affected_items": len(items)}, "error": 0})
 
         if url.endswith("/active-response"):
+            if self.connect_timeout_on_ar:
+                raise requests.ConnectTimeout("mock connect timeout before send")
+            if self.connection_refused_on_ar:
+                raise ConnectionRefusedError("mock connection refused before send")
             if self.fail_ar_connect:
                 raise requests.ConnectionError("mock manager connection refused")
             if self.http_error_on_ar is not None:
@@ -94,8 +107,10 @@ class FakeWazuhManagerServer:
             aid = (kwargs.get("params") or {}).get("agents_list")
             body = kwargs.get("json") or {}
             cmd = str(body.get("command") or "")
+            assert not cmd.startswith("!"), "Wazuh custom AR command must not use '!' prefix"
             data = ((body.get("alert") or {}).get("data")) or {}
-            if cmd == "wazuh-active-response-block-ip-temp":
+            op = str(data.get("operation") or "").strip().lower()
+            if cmd == "wazuh-active-response-block-ip-temp" and op == "add":
                 self.firewall.apply_rule(
                     execution_id=str(data["execution_id"]),
                     rule_handle=str(data["rule_handle"]),
@@ -103,12 +118,16 @@ class FakeWazuhManagerServer:
                     source_ip=str(data["srcip"]),
                     ttl_seconds=int(data["ttl_seconds"]),
                 )
+                if self.connection_error_after_send:
+                    raise requests.ConnectionError("RemoteDisconnected('Remote end closed connection without response')")
                 if self.timeout_after_ar_apply:
                     raise requests.ReadTimeout("mock timeout after manager forwarded AR")
                 return _FakeResponse(200, {"data": {"affected_items": [aid], "total_affected_items": 1}, "error": 0})
-            if cmd == "!wazuh-active-response-block-ip-temp":
+            if cmd == "wazuh-active-response-block-ip-temp" and op == "delete":
                 if self.fail_delete_ar:
                     return _FakeResponse(500, {"error": 1, "message": "delete_failed"})
+                if self.zero_affected_on_delete:
+                    return _FakeResponse(200, {"data": {"affected_items": [], "total_affected_items": 0}, "error": 0})
                 self.firewall.delete_rule(
                     execution_id=str(data["execution_id"]),
                     rule_handle=str(data["rule_handle"]),
@@ -490,7 +509,7 @@ def test_wazuh_timeout_reconcile_and_cleanup_failure_manual_recovery(tmp_path, m
     assert f"wazuh-ai-rem:{ex1}:" in cmd
     assert "iptables -F" not in cmd
 
-    # Unconfigured endpoint_probe -> verify fails closed (cannot claim verified success from HTTP 200 alone)
+    # Unconfigured endpoint_probe -> verify & cleanup fail closed (cannot claim verified success from HTTP 200 alone)
     _, auth2, planner2, _, approval2, _, worker_no_probe, _, _ = _setup_wazuh_worker(
         tmp_path / "noprobe", clock=lambda: now[0], endpoint_probe=False,
     )
@@ -500,6 +519,42 @@ def test_wazuh_timeout_reconcile_and_cleanup_failure_manual_recovery(tmp_path, m
     res2 = worker_no_probe.claim_and_execute(ex2)
     assert res2["status"] == "uncertain"
     assert res2["error_code"] == "endpoint_probe_unconfigured"
+
+    # Cleanup with endpoint_probe=None MUST fail closed (never fake 'owned_rule_removed_and_verified')
+    handle2 = worker_no_probe.adapter.make_resource_handle(ex2, "001", "203.0.113.50")
+    cln_np = worker_no_probe.adapter.cleanup(
+        execution_id=ex2,
+        resource_handle=handle2,
+        target_agent_id="001",
+        source_ip="203.0.113.50",
+    )
+    assert cln_np.ok is False
+    assert cln_np.reason == "cleanup_verification_unconfigured"
+    assert cln_np.details["verified"] is False
+    assert "shlex.split" in cln_np.details["manual_recovery_cmd"]
+    assert "iptables -F" not in cln_np.details["manual_recovery_cmd"]
+    assert "xargs" not in cln_np.details["manual_recovery_cmd"]
+
+    # Cleanup with total_affected_items == 0 MUST fail closed
+    _, _, _, _, _, adapter_zero, _, fw_zero, srv_zero = _setup_wazuh_worker(
+        tmp_path / "zeroaff", clock=lambda: now[0],
+    )
+    fw_zero.apply_rule(
+        execution_id="ex-zero",
+        rule_handle=adapter_zero.make_resource_handle("ex-zero", "001", "203.0.113.50"),
+        target_agent_id="001",
+        source_ip="203.0.113.50",
+        ttl_seconds=300,
+    )
+    srv_zero.zero_affected_on_delete = True
+    cln_zero = adapter_zero.cleanup(
+        execution_id="ex-zero",
+        resource_handle=adapter_zero.make_resource_handle("ex-zero", "001", "203.0.113.50"),
+        target_agent_id="001",
+        source_ip="203.0.113.50",
+    )
+    assert cln_zero.ok is False
+    assert cln_zero.reason == "wazuh_no_agent_affected"
 
 
 def test_dashboard_factory_wires_wazuh_adapter_only_when_explicitly_opted_in(tmp_path):
@@ -550,6 +605,7 @@ def test_dashboard_factory_wires_wazuh_adapter_only_when_explicitly_opted_in(tmp
     }
     app_wazuh = dashboard.create_app(cfg=live_cfg, start_runtime=False)
     assert isinstance(app_wazuh.config["REMEDIATION_WORKER"].adapter, WazuhBlockIpAdapter)
+    assert app_wazuh.config["REMEDIATION_WORKER"].adapter.endpoint_probe is None
     assert app_wazuh.config["APPROVAL_SERVICE"].execution_mode == "wazuh_active_response"
 
     client = app_wazuh.test_client()
@@ -557,3 +613,226 @@ def test_dashboard_factory_wires_wazuh_adapter_only_when_explicitly_opted_in(tmp
     status = client.get("/api/remediation/status").get_json()
     assert status["mode"] == "wazuh_active_response"
     assert status["worker"]["mode"] == "wazuh_active_response"
+
+    probe_cfg = copy.deepcopy(base_cfg)
+    probe_cfg["dashboard"]["database_path"] = str(tmp_path / "dash_wazuh_probe.db")
+    probe_cfg["operator_auth"] = copy.deepcopy(live_cfg["operator_auth"])
+    probe_cfg["remediation"] = {
+        "enabled": True,
+        "execution_mode": "wazuh_active_response",
+        "allowed_live_agent_ids": ["001"],
+        "inventory": copy.deepcopy(live_cfg["remediation"]["inventory"]),
+        "endpoint_probe": {
+            "enabled": True,
+            "mode": "ssh_observe",
+            "ssh_user": "wazuh-probe",
+            "ssh_identity_path": "/etc/wazuh-ai-remediation/probe_id_ed25519",
+        },
+    }
+    app_probe = dashboard.create_app(cfg=probe_cfg, start_runtime=False)
+    assert isinstance(app_probe.config["REMEDIATION_WORKER"].adapter.endpoint_probe, SshEndpointProbe)
+
+
+def _extract_sh_heredoc(script_text: str, fn_name: str) -> str:
+    pattern = rf"{re.escape(fn_name)}\(\)\s*\{{.*?<<'PY'\n(.*?)\nPY"
+    match = re.search(pattern, script_text, flags=re.DOTALL)
+    assert match is not None, f"Missing Python heredoc in {fn_name}"
+    return match.group(1)
+
+
+def test_ar_script_h1_stdin_operation_and_h2_quoted_iptables_and_flock(tmp_path):
+    script_text = SCRIPT_PATH.read_text(encoding="utf-8")
+    assert "sys.stdin.readline()" in script_text
+    assert "sys.stdin.read()" not in script_text
+    assert "fcntl.flock" in script_text
+    assert "LOCK_EX" in script_text
+
+    # H1: parse_stdin uses readline(), reads operation="add"/"delete", allows delete without ttl_seconds
+    validate_py = _extract_sh_heredoc(script_text, "validate_inputs_py")
+    del_payload = json.dumps({
+        "command": "wazuh-active-response-block-ip-temp",
+        "parameters": {
+            "alert": {
+                "data": {
+                    "operation": "delete",
+                    "srcip": "203.0.113.50",
+                    "execution_id": "ex-h1-1",
+                    "rule_handle": "wazuh-ai-rem:ex-h1-1:abcdef012345",
+                }
+            }
+        },
+    })
+    # Append trailing non-JSON second line to prove readline() stops after first line without waiting for EOF/extra data
+    val_script = tmp_path / "validate_helper.py"
+    val_script.write_text(validate_py, encoding="utf-8")
+    proc_del = subprocess.run(
+        [sys.executable, str(val_script), "parse_stdin"],
+        input=del_payload + "\nTRAILING_SECOND_LINE_IGNORED",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_del.returncode == 0, proc_del.stderr
+    parsed_del = json.loads(proc_del.stdout)
+    assert parsed_del["command"] == "delete"
+    assert parsed_del["ttl_seconds"] == 0
+
+    add_payload = json.dumps({
+        "command": "wazuh-active-response-block-ip-temp",
+        "parameters": {
+            "alert": {
+                "data": {
+                    "operation": "add",
+                    "srcip": "203.0.113.50",
+                    "execution_id": "ex-h1-1",
+                    "rule_handle": "wazuh-ai-rem:ex-h1-1:abcdef012345",
+                    "ttl_seconds": 300,
+                }
+            }
+        },
+    })
+    proc_add = subprocess.run(
+        [sys.executable, str(val_script), "parse_stdin"],
+        input=add_payload + "\n",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_add.returncode == 0, proc_add.stderr
+    assert json.loads(proc_add.stdout)["command"] == "add"
+
+    # H2: iptables_owned_py handles quoted --comment "..." without substring collisions or xargs word-split bugs
+    ipt_py = _extract_sh_heredoc(script_text, "iptables_owned_py")
+    ipt_script = tmp_path / "ipt_owned.py"
+    ipt_script.write_text(ipt_py, encoding="utf-8")
+
+    state_file = tmp_path / "fake_ipt_calls.json"
+    fake_ipt_py = tmp_path / "fake_iptables.py"
+    fake_ipt_py.write_text(
+        "import json, sys\n"
+        f"state_path = {str(state_file)!r}\n"
+        "args = sys.argv[1:]\n"
+        "if args == ['-S', 'INPUT']:\n"
+        "    print('-P INPUT ACCEPT')\n"
+        "    print('-A INPUT -s 203.0.113.50/32 -m comment --comment \"wazuh-ai-rem:ex-h2:abc123\" -j DROP')\n"
+        "    print('-A INPUT -s 203.0.113.51/32 -m comment --comment \"wazuh-ai-rem:ex-h2:abc123999\" -j DROP')\n"
+        "    print('-A INPUT -s 198.51.100.88/32 -m comment --comment \"admin manual rule\" -j DROP')\n"
+        "else:\n"
+        "    calls = json.loads(open(state_path, encoding='utf-8').read()) if __import__('os').path.exists(state_path) else []\n"
+        "    calls.append(args)\n"
+        "    open(state_path, 'w', encoding='utf-8').write(json.dumps(calls))\n",
+        encoding="utf-8",
+    )
+    if os.name == "nt":
+        shim = tmp_path / "fake_iptables.cmd"
+        shim.write_text(f'@echo off\r\n"{sys.executable}" "{fake_ipt_py}" %*\r\n', encoding="utf-8")
+    else:
+        shim = tmp_path / "fake_iptables"
+        shim.write_text(f'#!/usr/bin/env sh\nexec "{sys.executable}" "{fake_ipt_py}" "$@"\n', encoding="utf-8")
+        shim.chmod(0o755)
+
+    p_present = subprocess.run(
+        [sys.executable, str(ipt_script), str(shim), "present", "wazuh-ai-rem:ex-h2:abc123"],
+        capture_output=True, text=True, check=False,
+    )
+    assert p_present.returncode == 0
+    p_absent = subprocess.run(
+        [sys.executable, str(ipt_script), str(shim), "present", "wazuh-ai-rem:ex-h2:abc"],
+        capture_output=True, text=True, check=False,
+    )
+    assert p_absent.returncode == 1
+
+    p_del = subprocess.run(
+        [sys.executable, str(ipt_script), str(shim), "delete", "wazuh-ai-rem:ex-h2:abc123"],
+        capture_output=True, text=True, check=False,
+    )
+    assert p_del.returncode == 0, p_del.stderr
+    calls = json.loads(state_file.read_text(encoding="utf-8"))
+    assert calls == [[
+        "-D", "INPUT", "-s", "203.0.113.50/32", "-m", "comment", "--comment", "wazuh-ai-rem:ex-h2:abc123", "-j", "DROP"
+    ]]
+
+
+def test_wazuh_dispatch_m1_connection_error_classification_and_ssh_probe(tmp_path, monkeypatch):
+    now = [datetime(2026, 12, 12, 10, 0, 0, tzinfo=timezone.utc)]
+    _, auth, planner, rem_store, approval, adapter, worker, fw, srv = _setup_wazuh_worker(
+        tmp_path, clock=lambda: now[0],
+    )
+    step = {"action_id": "block_source_ip_temporary", "parameters": {"source_ip": "203.0.113.50", "ttl_seconds": 300}}
+
+    # M1: ConnectTimeout and ConnectionRefusedError -> not_sent
+    srv.connect_timeout_on_ar = True
+    assert adapter.dispatch(execution_id="ex-ct", dispatch_id="d-1", target_agent_id="001", step=step, idempotency_key="ik-1").outcome == "not_sent"
+    srv.connect_timeout_on_ar = False
+
+    srv.connection_refused_on_ar = True
+    assert adapter.dispatch(execution_id="ex-cr", dispatch_id="d-2", target_agent_id="001", step=step, idempotency_key="ik-2").outcome == "not_sent"
+    srv.connection_refused_on_ar = False
+
+    # M1: Other requests.ConnectionError (e.g. RemoteDisconnected after request sent) -> uncertain + uncertain_hold -> reconcile
+    srv.connection_error_after_send = True
+    ex_disc = _approve(monkeypatch, now=now[0], auth=auth, planner=planner, approval=approval, request_id="req-wz-disc")
+    res_disc = worker.claim_and_execute(ex_disc)
+    assert res_disc["status"] == "uncertain"
+    assert "dispatch_uncertain:ConnectionError" in res_disc["error_code"]
+    assert rem_store.list_resource_locks()[0]["status"] == "uncertain_hold"
+
+    srv.connection_error_after_send = False
+    rec_disc = worker.reconcile_execution(ex_disc)
+    assert rec_disc["status"] == "succeeded"
+    assert fw.apply_count == 1
+    assert worker.run_cleanup(ex_disc)["cleanup_status"] == "completed"
+
+    # H3: SshEndpointProbe validation & execution (mocked runner)
+    with pytest.raises(ValueError):
+        normalize_remediation_config({
+            "remediation": {"endpoint_probe": {"enabled": True, "mode": "none", "ssh_user": "u", "ssh_identity_path": "/k"}}
+        })
+    with pytest.raises(ValueError):
+        normalize_remediation_config({
+            "remediation": {"endpoint_probe": {"enabled": True, "mode": "ssh_observe", "ssh_user": "", "ssh_identity_path": "/k"}}
+        })
+
+    def fake_runner(cmd, **_kw):
+        class _P:
+            def __init__(self, rc, out):
+                self.returncode = rc
+                self.stdout = out
+
+        if "--observe" in cmd:
+            return _P(0, json.dumps({
+                "state": "applied",
+                "rule_handle": "wazuh-ai-rem:ex-p:abc",
+                "owner_execution_id": "ex-p",
+                "source_ip": "203.0.113.50",
+            }))
+        return _P(0, "DROP_TIMEOUT\n")
+
+    probe = SshEndpointProbe(
+        ssh_host="198.51.100.20",
+        ssh_user="soc-probe",
+        ssh_identity_path="/tmp/probe.key",
+        traffic_probe_host="203.0.113.50",
+        traffic_probe_user="kali",
+        traffic_probe_identity_path="/tmp/kali.key",
+        runner=fake_runner,
+    )
+    assert probe(action="preflight", execution_id="", resource_handle="", target_agent_id="001", source_ip="203.0.113.50")["admin_reachable"] is True
+    ver = probe(action="verify", execution_id="ex-p", resource_handle="wazuh-ai-rem:ex-p:abc", target_agent_id="001", source_ip="203.0.113.50")
+    assert ver == {
+        "rule_present": True,
+        "owner_execution_id": "ex-p",
+        "blocked_traffic": True,
+        "admin_reachable": True,
+        "traffic_probe_reason": "traffic_dropped_timeout",
+    }
+
+    probe_no_traffic = SshEndpointProbe(
+        ssh_host="198.51.100.20",
+        ssh_user="soc-probe",
+        ssh_identity_path="/tmp/probe.key",
+        runner=fake_runner,
+    )
+    ver_nt = probe_no_traffic(action="verify", execution_id="ex-p", resource_handle="wazuh-ai-rem:ex-p:abc", target_agent_id="001", source_ip="203.0.113.50")
+    assert ver_nt["blocked_traffic"] is False
+    assert ver_nt["traffic_probe_reason"] == "traffic_probe_unconfigured"
