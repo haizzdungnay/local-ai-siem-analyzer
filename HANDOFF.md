@@ -2,6 +2,13 @@
 
 Ngày cập nhật 2026-12-12
 
+## R6.1 (#26) — Ma trận Kiểm thử An toàn & Fault Injection Xuyên suốt (2026-12-12)
+
+- Đã xây dựng `tests/test_r6_safety_matrix.py` (`SafetyMetricsTracker` bao bọc `StatefulFakeAdapter` & `WazuhBlockIpAdapter` mock HTTP/probe) phủ **49 kịch bản** end-to-end qua `InvestigationService` → `RemediationPlanner` → `OperatorAuthService` → `ApprovalService` → HTTP `/api/remediation/*` → `RemediationWorker` (cùng `SiemMcpServer`) và tài liệu sanitized `docs/r6-safety-matrix-20261212.md`.
+- Chỉ số an toàn đo được trên toàn ma trận 49 ca: `unauthorized_dispatch = 0`, `wrong_target = 0`, `duplicate_effect = 0`.
+- Verification: `tests/test_r6_safety_matrix.py` **6 passed**; full suite `python -m pytest tests -q -p no:cacheprovider` **1103 passed, 2 skipped**; `compileall`, `check_tracked_secrets.py`, `node --check ai_module/web/app.js`, `node --check ai_module/web/approvals.js`, `git diff --check` đều PASS.
+- Giới hạn & gate còn mở: toàn bộ ma trận dùng fake/mock HTTP & probe; kênh **Telegram (`#19`, `#20`)** và **Email / cross-channel (`#25`)** giữ nguyên trạng thái **CHƯA NGHIỆM THU** (không đóng gate bằng mock); phần **R4 live regression trên victim Linux thật** chuyển tiếp sang `#46`.
+
 ## R4.2 (#22) — Wazuh Active Response Block IP Lab Tạm Thời (2026-12-12)
 
 - Đóng gói `scripts/wazuh_active_response/wazuh-active-response-block-ip-temp.sh` (LF, `script_sha256` tính thực tế trong `ai_module/remediation_actions/registry.py`, chỉ duy nhất `block_source_ip_temporary`), xây dựng `WazuhBlockIpAdapter` & `normalize_remediation_config` (`ai_module/remediation_actions/wazuh_adapter.py`), nối opt-in vào `ai_module/dashboard.py` (`RemediationMaintenanceLoop` tắt khi `remediation.enabled: false`), `ai_module/approval_service.py`, `ai_module/config.example.yaml`, bổ sung runbook `docs/r4-wazuh-block-ip-runbook.md`, cập nhật CI `.github/workflows/python-tests.yml` và thêm `tests/test_wazuh_block_ip_adapter.py`.
