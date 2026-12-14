@@ -16,17 +16,17 @@ Nguyên tắc chung:
 
 | # | Việc | Người | Máy | Tiêu chí xong |
 |---|---|---|---|---|
-| 1.1 | Quyết định đóng `#28` (replay Mục 5 live đã PASS, người thao tác là AI agent) | Dương + Nguyên | — | Hai bên đồng ý trên issue. Nếu hội đồng yêu cầu chữ ký reviewer là người: Nguyên tự bấm lại luồng chính E2E trên `/approvals` (khoảng 15 phút) rồi ghi vào biên bản |
-| 1.2 | Chốt hướng cho `#27` | Dương + Nguyên | — | Chọn **A** (chạy người thật, xem 1.3) **hoặc** ghi nhận giới hạn "chỉ có số liệu AI operator" vào báo cáo đồ án rồi đóng |
-| 1.3 | *(Nếu chọn A)* Held-out người thật `H01`–`H04` × A/B/C | **Nguyên** thao tác tay | **Máy Nguyên**: lab đã cài AR, timer cleanup, khóa `ssh_observe` | Freeze manifest mới trên cây sạch → đo với `data_origin="live_lab_human"` → `study_metrics.py --require-live` PASS → `freeze_manifest.py --verify … --check-services` = `FREEZE OK` |
-| 1.4 | Đóng `#23` | Dương + Nguyên | — | Sau 1.1 và 1.2; các chỗ chồng lấn playbook chuyển sang `#51` |
+| 1.1 | Quyết định đóng `#28` (replay Mục 5 live đã PASS, người thao tác là AI agent) | Dương + Nguyên | — | **Đã chốt `2026-12-14` (Nguyên):** đóng dựa trên replay AI, không bấm lại bằng người; giới hạn ghi tại `docs/bcbv-fact-sheet.md` Mục 4 |
+| 1.2 | Chốt hướng cho `#27` | Dương + Nguyên | — | **Đã chốt `2026-12-14` (Nguyên): hướng B** — ghi nhận giới hạn "chỉ có số liệu AI operator" (`docs/bcbv-fact-sheet.md` Mục 3–4) rồi đóng; `#27` coi như **đã khóa**, mở Giai đoạn 2 |
+| 1.3 | ~~*(Nếu chọn A)*~~ *Không chạy (chọn B)* — Held-out người thật `H01`–`H04` × A/B/C | **Nguyên** thao tác tay | **Máy Nguyên**: lab đã cài AR, timer cleanup, khóa `ssh_observe` | Freeze manifest mới trên cây sạch → đo với `data_origin="live_lab_human"` → `study_metrics.py --require-live` PASS → `freeze_manifest.py --verify … --check-services` = `FREEZE OK` |
+| 1.4 | Đóng `#23` | Dương + Nguyên | — | Sau 1.1 và 1.2; các chỗ chồng lấn playbook chuyển sang `#51`. **Đã chốt `2026-12-14` (Nguyên)** đóng cùng `#28` |
 | 1.5 | Đánh dấu `#19`, `#20`, `#25` ngoài phạm vi MVP (hậu đồ án) | Dương | — | Comment lý do lên từng issue (đã ghi trong runbook), rồi đóng hoặc gắn nhãn tùy nhóm |
 | 1.6 | Đóng `#46`, rồi epic `#10` | Dương | — | Khi các issue con ở trên đã đóng |
 
-**Lưu ý khi chạy 1.3 (rút từ lượt AI operator):**
+**Lưu ý khi chạy 1.3 (rút từ lượt AI operator; giữ lại cho lần đo sau nếu cần):**
 - Đăng nhập và Step-Up **trước** khi plan được tạo. Worker chỉ chấp nhận evidence ≤ `60s` tính từ lúc tạo plan, quá hạn thì execution vào `evidence_stale` (`#47`).
 - Giữ khoảng **≥ 40s yên lặng** trước mỗi kịch bản, và không SSH vào victim trong cửa sổ đo: phiên SSH kiểm tra sinh `5715/5501/5502` giống hệt kịch bản benign.
-- Bật NTP cho victim trước (`#53`); nếu chưa bật thì phải quy đổi cửa sổ theo độ lệch đo được.
+- Đồng bộ giờ máy điều khiển trước (`#53`: lệch −22s là do máy điều khiển Windows chạy nhanh, không phải victim); nếu chưa đồng bộ thì phải quy đổi cửa sổ theo độ lệch đo được.
 - Nếu job phân tích kẹt `pending`, kiểm log `database is locked` (`#49`) và khởi động lại dashboard; không đổi code/config giữa vòng đo.
 
 ---
@@ -43,7 +43,7 @@ Tất cả gán cho **Nguyên**. Có thể làm trên máy bất kỳ (code + te
 | [`#50`](https://github.com/haizzdungnay/local-ai-siem-analyzer/issues/50) | Trung bình | `citation_check`/`overclaim_check` dương tính giả (dấu câu cuối token, từ tiếng Việt, dấu chấm trong IP) | Test với chính câu output H02/H03/H04; ghi changelog vì đổi cách chấm `grounding_ok` |
 | [`#51`](https://github.com/haizzdungnay/local-ai-siem-analyzer/issues/51) | Trung bình | Sudo lành tính bị floor `medium` do `B2_sensitive_account` (`5715` root); gộp regex `5402`/`5403` và `num_ctx` `#40` | Chạy lại eval/regression, không làm hụt ca attack |
 | [`#52`](https://github.com/haizzdungnay/local-ai-siem-analyzer/issues/52) | Thấp | Window investigation không ghi `timings_ms.investigation` | Provenance có khóa timing + test |
-| [`#53`](https://github.com/haizzdungnay/local-ai-siem-analyzer/issues/53) | Thấp (lab) | Victim lệch đồng hồ −22s → bật NTP | Lệch < 1s giữa victim / Manager / Kali / máy điều khiển. Có thể làm **ngay**, không phụ thuộc `#27` |
+| [`#53`](https://github.com/haizzdungnay/local-ai-siem-analyzer/issues/53) | Thấp (lab) | Lệch đồng hồ −22s. **Đo lại `2026-12-14`:** victim đã chạy NTP (`systemd-timesyncd`) và đúng giờ; máy điều khiển Windows mới chạy nhanh `22,53s` (Windows Time chưa đồng bộ), Kali bị VMware Tools kéo theo giờ host | **Đã xử lý `2026-12-14`:** tắt VMware timesync trên Kali; chỉnh đồng hồ máy điều khiển theo NTP → lệch tối đa ~`19ms` giữa victim / Manager / Kali / máy điều khiển. Windows Time chưa tự đồng bộ được (dịch vụ không nhận phản hồi NTP) → đo lại trước mỗi vòng đo live |
 
 Thứ tự gợi ý: `#53` (làm ngay) → khóa `#27` → `#49` → `#47` → `#48` → `#50` → `#51` → `#52`.
 

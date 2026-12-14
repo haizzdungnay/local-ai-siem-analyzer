@@ -46,16 +46,21 @@ lab bên dưới vẫn gắn với commit ghi kèm.
 - Mọi số liệu user study / thời gian thủ công vs AI (`eval/user_study_protocol.py` sinh dữ liệu **mô phỏng** bằng `np.random`).
 - "33 ca là bộ test" — là dữ liệu phát triển (few-shot trùng 10/33, rubric bám `rule.level`).
 - "AI tự gán MITRE" — từ 03/12 MITRE do code gán theo bằng chứng; LLM chỉ kể.
+- `analyst_active_time_s` / `approval_wait_s` của held-out `#27` như thời gian **người** thao tác — đó là thời gian AI operator (`live_lab_ai_operator`) hoặc thời gian script điều phối (lượt `2026-12-12`).
 
 ## 4. Giới hạn phải khai (chương Giới hạn & hướng phát triển)
 
-1. Nhãn chuẩn do tác giả gán; không có κ; 33 ca là development; held-out chưa chạy (nếu chưa kịp).
+1. Nhãn chuẩn do tác giả gán; không có κ; 33 ca là development. Held-out `#27` (`H01`–`H04` × A/B/C, nhãn đóng băng trước vòng đo)
+   **chỉ có số liệu AI operator** (`live_lab_ai_operator`, `n=4`/nhánh: deepseek và Ollama `qwen2.5:7b` + RAG, `2026-12-14`) cùng lượt
+   `2026-12-12` do script điều phối; **không có phiên người vận hành thao tác tay**, nên gate `--require-live` không đóng và không có số liệu
+   thời gian của người (chốt hướng B ngày `2026-12-14`).
 2. Baseline level-only thắng LLM ở phân loại severity → đóng góp là diễn giải, chuỗi sự kiện, MITRE theo bằng chứng, next steps.
 3. LLM không tất định ở temperature 0 → severity/MITRE do code quyết định.
 4. Điểm mù phát hiện: cắt 20 mẫu/nhóm, chế độ aggregate không có full_log, rule 554 không có diff/tín hiệu (NOPASSWD không thấy),
    `usermod -aG sudo` không có rule stock, FIM chưa phủ `/root/.ssh`, `/var/spool/cron`.
 5. `citation_check` báo nhầm câu phủ định; chỉ so thực thể, chưa bắt động từ sai.
-6. Lab: 7 kịch bản, 1 agent Linux; Windows/Sysmon chưa xác nhận.
+6. Lab: 7 kịch bản, 1 agent Linux; Windows/Sysmon chưa xác nhận. Replay Runbook `#28` (Mục 5, live `wazuh_active_response`) do AI agent
+   thao tác, không có chữ ký reviewer là người.
 
 ## 5. Checklist Nguyên đọc lại bản nháp
 

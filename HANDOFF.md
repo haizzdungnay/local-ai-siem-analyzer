@@ -2,6 +2,16 @@
 
 Ngày cập nhật 2026-12-14
 
+## Chốt gate `#27`/`#28`/`#23` & đo đồng hồ lab `#53` (`2026-12-14`, phiên tiếp quản)
+
+- **Quyết định (Nguyên):** `#27` chọn **hướng B** — không chạy phiên người thật, ghi nhận giới hạn "chỉ có số liệu AI operator"; `#27` coi như **đã khóa**. `#28` và `#23` đóng dựa trên replay AI operator, không bấm lại bằng người.
+- **Đã xong (docs):** `docs/bcbv-fact-sheet.md` Mục 3–4 (giới hạn cho báo cáo đồ án), `docs/release-runbook-mvp.md` (R6.2, biên bản Mục 5), `docs/next-steps-20261214.md` (1.1–1.4, `#53`). Nguyên duyệt `2026-12-14`: commit + push docs, đăng comment tổng kết (có SHA commit) và đóng `#27`, `#28`, `#23`, `#53`.
+- **`#53` — đo đồng hồ (script scratch, SSH giữ phiên + `_nodes/_local/stats/os`, RTT 2–10ms; offset = máy xa − máy điều khiển):** victim `−22,528s`, Kali `−22,521s`, Indexer/Manager (cùng SIEM VM) `−22,533s`; `w32tm /stripchart` cho thấy máy điều khiển nhanh `22,53s` so với `time.windows.com` và server NTP của victim. Nguyên nhân: Windows Time máy điều khiển chưa đồng bộ (`Source: Local CMOS Clock`, `Leap Indicator: 3`). Victim đã có NTP (`systemd-timesyncd`, offset `+6,9ms`, VMware timesync tắt) — không cần sửa. Kali bật VMware Tools periodic timesync → giằng co với timesyncd (log nhảy lùi ~22s), giải thích phép đo cũ "Kali +0,6s".
+- **`#53` đã xử lý (`2026-12-14`):** Kali `vmware-toolbox-cmd timesync disable` + restart `systemd-timesyncd` (offset NTP `−0,8ms`). Máy điều khiển: `w32time` khởi động tự động, peer `time.windows.com,0x9 ntp.ubuntu.com,0x9`, `SpecialPollInterval=3600`; dịch vụ vẫn `Local CMOS Clock` (`resync`: "no time data was available" sau 7 lần thử) dù `w32tm /stripchart` tới NTP bình thường → nghi gói NTP gửi từ cổng nguồn UDP 123 bị lọc phía mạng; gateway LAN không phục vụ NTP. Đã chỉnh đồng hồ một lần bằng `Set-Date -Adjust` theo offset NTP đo trong cùng script nâng quyền (`−22,530s` → `+0,005s`).
+- **Verification `#53`:** đo lại (20 mẫu/máy): victim `−0,000s` (dải `−4..+2ms`), Kali `+0,010s`, Indexer/Manager (cùng SIEM VM, timestamp ms của Indexer) `−0,009s` so với máy điều khiển; máy điều khiển so `time.windows.com` `+0,004s` → lệch tối đa ~`19ms`, đạt < 1s. Header `Date` của Manager API (độ phân giải 1s, có cache) chỉ cho cận thô `−0,46s`.
+- **Giới hạn `#53`:** đồng hồ máy điều khiển không tự đồng bộ nên sẽ trôi lại; trước mỗi vòng đo live cần đo lại (script đo nằm trong thư mục scratch replay, ngoài repo) và chỉnh nếu lệch.
+- **Next:** Giai đoạn 2: `#49` → `#47` → `#48` → `#50` → `#51` → `#52`. Tùy chọn cho `#53`: tìm chỗ chặn NTP cổng 123 hoặc đặt tác vụ định kỳ chỉnh giờ máy điều khiển.
+
 ## Replay độc lập Runbook `#28` & Held-Out AI-Operator Ollama `H01`–`H04` (lab thứ 2, `2026-12-14`)
 
 - **Trạng thái:** xong phần máy, chờ quyết định đóng issue. Phạm vi phát hành đã chốt **Web-Approval-Only**; Telegram `#19`/`#20` và Email `#25` chuyển hậu đồ án.
