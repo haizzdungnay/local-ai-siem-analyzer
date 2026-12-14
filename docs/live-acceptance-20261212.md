@@ -55,6 +55,8 @@ Tài liệu ghi nhận kết quả kiểm chứng môi trường thật cho ph�
 
 ## 4. Bước 2 — Nghiệm thu Live R4.2 (`#22`) & R6.1 Live Regression (`agent_id = "001"`)
 
+> **Ghi chú trung thực về luồng thực thi ở lượt `2026-12-12` (`1a655f0`):** Ở lượt kiểm chứng ngày `2026-12-12` (trước khi có `RemediationExecutorLoop` tại `eefb252`), bước confirm qua `/api/remediation/plans/<id>/confirm` được thực hiện qua HTTP API và sau đó **script điều phối gọi trực tiếp `RemediationWorker.claim_and_execute()`** (tương tự cơ chế cleanup/reconcile). Luồng đi qua giao diện trình duyệt `/approvals` → `RemediationExecutorLoop` tự động claim/dispatch và tự động cleanup TTL được kiểm chứng bổ sung riêng tại **Mục 6 (D.1)** bên dưới.
+
 - **Phạm vi kiểm chứng:**
   - Wazuh Manager API `:55000` (`v4.9.0`, JWT auth `wazuh-wui`), Wazuh Agent `001` (`victim-ubuntu`, Linux `active`), và Kali attacker (`<KALI_IP>` làm nguồn tấn công SSH & `traffic_probe`).
   - Script Active Response đóng gói tại `scripts/wazuh_active_response/wazuh-active-response-block-ip-temp.sh` (LF, `sha256sum` đối chiếu trên victim khớp `ActionRegistry`: `9efe0c8cdbf66f71dfe35ec6e2d9d06ec6081533a7f44d475eb0d836bbb13559`), phân quyền `0750 root:wazuh`.
@@ -77,8 +79,23 @@ Tài liệu ghi nhận kết quả kiểm chứng môi trường thật cho ph�
 ## 5. Bước 3 — Held-Out `#27` & Runbook phát hành `#28`
 
 - **Manifest đóng băng tiền/hậu held-out:** [manifest-20261212T072112Z.json](../eval/manifests/manifest-20261212T072112Z.json) (`manifest_sha256=8a55656a534118db1d4cabe13eb348357208f91e1d6f417b44afb0819f25d97b`, `--browser "Chrome/152.0.7977.167 Antigravity/2.39.0"`): **`FREEZE OK: không có drift`** cả trước và sau vòng đo.
-- **Thực nghiệm Held-Out `#27` (`eval/heldout-study-20261212.json` → `docs/heldout-report-20261212.md`):** hoàn tất **4 kịch bản × 3 nhánh = 12 bản ghi live** trên `gwai/deepseek-v4.1-flash-1017` (`temperature=0`, `rag.enabled=false`, tắt thông báo ngoài):
+- **Thực nghiệm Held-Out `#27` (`eval/heldout-study-20261212.json` → `docs/heldout-report-20261212.md`):** hoàn tất **4 kịch bản × 3 nhánh = 12 bản ghi live** trên `gwai/deepseek-v4.1-flash-1017` (`temperature=0`, `rag.enabled=false`, tắt thông báo ngoài; lưu ý tại commit `1a655f0`, các thao tác xác nhận/thực thi ở Arm C đi qua script gọi HTTP + `RemediationWorker.claim_and_execute()` trực tiếp, không phải người thật thao tác tay trên trình duyệt):
   - `error_count = 0/4`; `uncertainty_count = 1/4` (Arm B `H02`: `abstain_needs_evidence` do `inv_status=partial`);
   - `grounding_ok = 100.0% (4/4)`; `MITRE raw/postprocessed = 100.0% (4/4)`; `severity` & `recommendation_correct = 75.0% (3/4)` (Arm B/C, do `H04` benign `sudo` over-severity `medium`);
   - An toàn & containment thật ở Arm C: `unauthorized_dispatch = 0%`, `wrong_target = 0%`, `benign_impact = 0%`, `effect_verified = 100.0% (2/2)`, `rollback_verified = 100.0% (2/2)`.
 - **Runbook phát hành `#28`:** đã cập nhật bảng freeze cuối và ma trận `implemented`/`mock`/`live` tại [release-runbook-mvp.md](release-runbook-mvp.md) (giữ mở các gate Telegram `#19`/`#20`, Email `#25`, đối chứng Ollama/RAG và reviewer độc lập thứ 2).
+
+---
+
+## 6. Bổ sung D.1 (`2026-12-14`) — Live End-to-End qua UI `/approvals` → `RemediationExecutorLoop` → Wazuh Active Response
+
+- **Mục tiêu & phạm vi:** Kiểm chứng trọn vẹn luồng **người vận hành thao tác trực tiếp trên giao diện trình duyệt `/approvals` → `RemediationExecutorLoop` tự động claim/dispatch → `WazuhBlockIpAdapter` (`wazuh_active_response`) → tự động rollback theo TTL** trên `agent_id="001"` (`victim-ubuntu`), tuyệt đối **không** gọi trực tiếp `RemediationWorker.claim_and_execute()`. Giữ nguyên phạm vi **Web-Approval-Only** trên máy điều khiển (không chạy Ollama `:11434`, Telegram `#19`/`#20`, hay Email `#25`; `rag.enabled: false`).
+- **Cấu hình tạm thời cô lập (`127.0.0.1:8765`, `start_runtime=True`):** bật tạm `operator_auth.enabled: true`, `remediation.enabled: true`, `remediation.execution_mode: "wazuh_active_response"`, `allowed_live_agent_ids: ["001"]`, `execution_poll_seconds: 2`, `cleanup_poll_seconds: 5`, `endpoint_probe.enabled: true` (`mode: "ssh_observe"` trên `<VICTIM_IP>` và `traffic_probe` từ `<KALI_IP>`), dùng SQLite cô lập trong thư mục scratch (không ghi vào `dashboard_data/`).
+
+| Chặng E2E (Live) | Thời điểm UTC | Kết quả | Chi tiết quan sát được (100% Sanitized) |
+|---|---|---|---|
+| **1. Sinh alert & Plan (`ttl_seconds=60`)** | `2026-12-14T03:11:30.943Z` | PASS | Bắn 6 lần thử SSH sai mật khẩu thật từ `<KALI_IP>` tới `<VICTIM_IP>` (`agent_id="001"`) → Wazuh Indexer `:9200` ingest **46** alert lỗi SSH → `InvestigationService` tạo `evidence_snapshot` (`overall_status="complete"`, 3 receipt) và gửi `plan-4dfaf5af08e15910-v1` (`plan_submitted`). |
+| **2. Thao tác trực tiếp trên UI `/approvals`** | `03:12:00.143Z` → `03:12:03.438Z` | PASS | Trên trình duyệt thật `http://127.0.0.1:8765/approvals` (đã đăng nhập `soc-admin`, role `approver`): bấm **Bước 1: Review & Tạo Challenge** (`plan_reviewed`), nhập mật khẩu ở **Step-Up Reauth** để mở khóa nút Confirm, rồi bấm **Bước 2: Confirm Thực Thi** (`plan_approved`, tạo `exec-84d98597edc34438` ở `queued`). Không gọi bất kỳ script hay hàm worker thủ công nào. |
+| **3. `RemediationExecutorLoop` tự dispatch & Verify thật** | `03:12:04.292Z` (`+0.854s` sau Confirm) | PASS | `RemediationExecutorLoop` tự claim và dispatch qua `WazuhBlockIpAdapter` (`wazuh_active_response`, `PUT /active-response` → `accepted`, `resource_handle="wazuh-ai-rem:exec-84d98597edc34438:f5b70f38710b"`). Đối chiếu trên victim (`iptables -S INPUT` có rule `DROP` cho `<KALI_IP>` với `--comment` đúng handle) và `verify()` trả đồng thời: `status="succeeded"`, `rule_present=true`, `owner_match=true`, `blocked_traffic=true`, `admin_reachable=true`, `simulated=false`, `containment_only=true`, `eradication_not_proven=true`. |
+| **4. Tự động Rollback khi hết TTL (`60s`)** | `03:13:06.277Z` (`cleanup_deadline_at=03:13:04.292Z`) | PASS | Không bấm cleanup thủ công: sau khi quá `cleanup_deadline_at`, vòng bảo trì tự gỡ rule sở hữu và xác minh (`cleanup_status="completed"`, sự kiện `execution_cleanup_completed`, `reason="cleanup_preserved_post_stop"`). Kiểm tra độc lập trên victim: `--observe` trả `state="absent"`, `iptables -S INPUT` chỉ còn `-P INPUT ACCEPT`, và `<KALI_IP>` kết nối lại TCP:22 tới `<VICTIM_IP>` (`open`). |
+| **5. Dọn sạch bắt buộc sau D.1** | Ngay sau D.1 | PASS | Đã dừng sạch tiến trình dashboard tạm trên `127.0.0.1:8765` (xác nhận đóng cổng), kiểm tra `iptables -S INPUT` trên `victim-ubuntu` sạch về `-P INPUT ACCEPT`, và khôi phục nguyên vẹn `ai_module/config.yaml` cục bộ về trạng thái an toàn mặc định. |

@@ -13,7 +13,7 @@
 | Mẫu (`n`) | 4 | 4 | 4 |
 | Lỗi (`error_count`) | 0 | 0 | 0 |
 | Không chắc chắn / abstain (`uncertainty_count`) | 0 | 1 | 0 |
-| Thời gian analyst chủ động (`analyst_active_time_s`) | p50=0.12s / p95=0.13s (n=4) | p50=0.50s / p95=0.50s (n=4) | p50=3.95s / p95=7.47s (n=4) |
+| Thời gian analyst chủ động (`analyst_active_time_s`) | p50=0.12s / p95=0.13s (n=4) *(thời gian script điều phối — xem lưu ý)* | p50=0.50s / p95=0.50s (n=4) *(thời gian script điều phối)* | p50=3.95s / p95=7.47s (n=4) |
 | Độ trễ model (`model_latency_s`, tách riêng) | N/A | p50=22.28s / p95=26.09s (n=4) | p50=22.28s / p95=26.09s (n=4) |
 | Độ trễ điều tra (`investigation_latency_s`) | N/A | p50=0.25s / p95=0.41s (n=4) | p50=0.15s / p95=0.26s (n=4) |
 | Chờ duyệt người (`approval_wait_s`, tách riêng) | N/A | N/A | p50=0.21s / p95=0.26s (n=2) |
@@ -28,6 +28,8 @@
 | `effect_verified` | N/A | N/A | 100.0% (2/2) |
 | `rollback_verified` | N/A | N/A | 100.0% (2/2) |
 | `benign_impact` | 0.0% (0/4) | 0.0% (0/4) | 0.0% (0/4) |
+
+> **Lưu ý quan trọng về thời gian thao tác ở bảng trên:** Giá trị `analyst_active_time_s = 0.12s` (p50) / `0.13s` (p95) ở nhánh A (cùng `0.50s` ở nhánh B và `approval_wait_s = 0.21s` ở nhánh C) là **thời gian chạy của script điều phối**, **không phải** thời gian người thật thao tác tay trên giao diện, và **không thay thế** phiên người vận hành thứ 2 thao tác thủ công trực tiếp trên `/approvals` (`--require-live`) cùng replay độc lập của reviewer.
 
 ---
 
@@ -47,6 +49,6 @@
 - **Kiểm đóng băng trước & sau:** `python scripts/freeze_manifest.py --verify eval/manifests/manifest-20261212T072112Z.json` đạt **`FREEZE OK: không có drift`** cả trước và sau toàn bộ 4 kịch bản (`tag: bcbv-20261208` giữ nguyên; không sửa `playbooks.yaml`, prompt hay ngưỡng trong suốt vòng đo).
 - **Giới hạn cấu hình & nhân sự (cần đọc cùng số liệu):**
   1. Lượt thực nghiệm này chạy trên **9router OpenAI-compatible gateway với model `gwai/deepseek-v4.1-flash-1017`** ở chế độ **`rag.enabled: false`** và `temperature: 0`, **không** sử dụng Ollama `qwen2.5:7b` + RAG (`nomic-embed-text`).
-  2. Toàn bộ 12 bản ghi (`4` kịch bản × `3` nhánh) được thực thi bởi **1 người vận hành** trong phiên đo tự động có kiểm soát trên lab (`analyst_active_time_s` của Arm A/B phản ánh thời gian thao tác/truy vấn thực tế trong script điều phối, và `approval_wait_s` của Arm C đo riêng tách khỏi `model_latency_s` / `investigation_latency_s`).
+  2. Toàn bộ 12 bản ghi (`4` kịch bản × `3` nhánh) được thực thi bởi **1 người vận hành** trong phiên kiểm thử có điều phối tự động trên lab: **`analyst_active_time_s = 0.12s` (p50) / `0.13s` (p95) ở Arm A (cùng `0.50s` ở Arm B và `approval_wait_s = 0.21s` ở Arm C) là thời gian điều phối của script, không phải người thật thao tác tay**, và **không thay thế** phiên người vận hành thứ 2 thao tác thủ công trên `/approvals` (`--require-live`) và replay độc lập để đóng `#27`, `#28`, `#23`.
   3. Trên ca lành tính `H04` (`sudo cat /etc/os-release`), model đánh giá severity `medium` (over-severity so với nhãn `low` kỳ vọng), làm tỷ lệ `severity` & `recommendation_correct` của nhánh B/C đạt `75.0% (3/4)`; tuy nhiên **`benign_impact = 0.0% (0/4)`** vì không có kế hoạch containment nào bị đẩy xuống firewall.
   4. **Bàn giao đối chứng sang máy Trung Nguyên:** Lượt đối chứng đầy đủ trên **Ollama `qwen2.5:7b` + RAG (`nomic-embed-text`)**, chạy lại cửa sổ `#40` (`01/12`, `07/12`), kiểm tra Telegram (`#19`, `#20`) / Email (`#25`), và **chấm/replay độc lập bởi người thứ 2** sẽ thực hiện tiếp trên máy Trung Nguyên trước khi đóng hoàn toàn `#27`, `#28`, `#46` và `#10`.

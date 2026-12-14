@@ -1,6 +1,19 @@
 # Handoff — local-ai-siem-analyzer
 
-Ngày cập nhật 2026-12-12
+Ngày cập nhật 2026-12-14
+
+## Live D.1 UI `/approvals` → `RemediationExecutorLoop` → Active Response, B.1/B.2 & Hardening hàng đợi (`2026-12-14`)
+
+- **Đã xong (D.1 live trên `agent_id="001"`, Web-Approval-Only):**
+  - Bắn SSH brute-force thật từ `<KALI_IP>` → Indexer `:9200` ingest 46 alert SSH → `InvestigationService` tạo `evidence_snapshot` (`complete`) → submit `plan-4dfaf5af08e15910-v1` (`ttl_seconds=60`).
+  - Thao tác trực tiếp trên trình duyệt `/approvals` (Login → Step 1 Review → Step-Up Reauth → Step 2 Confirm), **không** gọi trực tiếp `claim_and_execute()`: `RemediationExecutorLoop` tự claim & dispatch sau `0.854s` (`exec-84d98597edc34438`, `status="succeeded"`, `wazuh_active_response`, `rule_present=true`, `owner_match=true`, `blocked_traffic=true`, `admin_reachable=true`, `simulated=false`, `containment_only=true`, `eradication_not_proven=true`), và vòng bảo trì tự động cleanup khi hết TTL (`cleanup_status="completed"`, victim `--observe` → `absent`, `<KALI_IP>` TCP:22 mở lại).
+  - Đã dọn sạch: dừng dashboard tạm trên `127.0.0.1:8765`, xác nhận `iptables -S INPUT` trên `victim-ubuntu` là `-P INPUT ACCEPT`, và khôi phục nguyên vẹn `ai_module/config.yaml` cục bộ.
+- **Đã xong (B.1 + B.2 tài liệu trung thực, 100% sanitized):**
+  - `docs/live-acceptance-20261212.md`: ghi rõ lượt `2026-12-12` (`1a655f0`) gọi worker trực tiếp trước khi có `RemediationExecutorLoop`, và bổ sung Mục 6 cho vòng live D.1.
+  - `docs/heldout-report-20261212.md`: chú thích rõ `analyst_active_time_s = 0.12s` ở Arm A (cùng `0.50s` ở Arm B, `approval_wait_s = 0.21s` ở Arm C) là thời gian điều phối của script, không thay thế phiên người vận hành thứ 2 thao tác tay (`--require-live`).
+- **Đã xong (Hardening `run_queued_executions`):**
+  - `ai_module/remediation_worker.py` (`_PERMANENT_QUEUE_REFUSAL_STATUS`, `_terminalize_permanent_refusal()`): chuyển các bản ghi lỗi bất biến ở Phase 1 (như `plan_hash_mismatch`, `operator_invalidated`, `unsupported_multi_step`, `plan_expired`, `grant_expired`, ...) sang `'failed'` / `'expired'` kèm event `execution_permanently_refused` trên Immutable Ledger để không kẹt `'queued'` hay gây nghẽn `LIMIT 10`; giữ nguyên lỗi tạm thời (`resource_locked`, ...) ở `'queued'`. Test hồi quy (`>= 12` bản ghi lỗi chắn đầu) trong `tests/test_remediation_worker.py`.
+- **Còn mở (gate bàn giao sang máy đối chứng / người thứ 2):** phiên người vận hành thứ 2 thao tác tay trên `/approvals` cho `H01`–`H04` (`--require-live`), replay độc lập `docs/release-runbook-mvp.md` (`#28`, `#27`, `#23`), và quyết định phạm vi Telegram (`#19`/`#20`) & Email (`#25`). Giữ nguyên `tag: bcbv-20261208`.
 
 ## Arm C chạy lại sau sửa executor (`2026-12-12`)
 

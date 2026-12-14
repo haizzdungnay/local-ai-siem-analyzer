@@ -16,6 +16,20 @@ from remediation_planner import AssetInventory, compute_plan_sha256
 from remediation_store import ApprovalError, RemediationStore
 
 
+_PERMANENT_QUEUE_REFUSAL_STATUS: dict[str, str] = {
+    "plan_hash_mismatch": "failed",
+    "approval_invalidated": "failed",
+    "operator_invalidated": "failed",
+    "invalid_plan_payload": "failed",
+    "unsupported_multi_step": "failed",
+    "action_not_allowed": "failed",
+    "tool_digest_mismatch": "failed",
+    "grant_inactive": "failed",
+    "plan_expired": "expired",
+    "grant_expired": "expired",
+}
+
+
 def _canonical_json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
@@ -1410,12 +1424,60 @@ class RemediationWorker:
             ).fetchall()
         return [self.reconcile_execution(r["execution_id"], force_running_reconcile=True, now=now_dt) for r in rows]
 
+    def _terminalize_permanent_refusal(
+        self,
+        *,
+        execution_id: str,
+        terminal_status: str,
+        error_code: str,
+        reason_message: str,
+        now_dt: datetime,
+    ) -> dict[str, Any]:
+        """Move a permanently refused queued execution to a terminal state so it is not re-polled."""
+        with self.rem_store.tx_with_busy_retry() as conn:
+            now_iso = self.rem_store.check_and_advance_clock(conn, now_dt)
+            row = conn.execute(
+                "SELECT request_id, plan_id FROM remediation_executions WHERE execution_id=?",
+                (execution_id,),
+            ).fetchone()
+            upd = conn.execute(
+                """UPDATE remediation_executions
+                   SET status=?, error_code=?, cleanup_required=0, cleanup_status='not_needed',
+                       updated_at=?, finished_at=?
+                   WHERE execution_id=? AND status='queued'""",
+                (terminal_status, error_code[:64], now_iso, now_iso, execution_id),
+            ).rowcount
+            if upd == 1 and row is not None:
+                self.rem_store.append_event(
+                    conn,
+                    "execution_permanently_refused",
+                    request_id=row["request_id"],
+                    plan_id=row["plan_id"],
+                    execution_id=execution_id,
+                    actor_id=self.worker_identity.service_id,
+                    outcome="blocked",
+                    reason=error_code[:120],
+                    details={
+                        "terminal_status": terminal_status,
+                        "error_code": error_code,
+                        "message": str(reason_message or "")[:200],
+                    },
+                    now_iso=now_iso,
+                )
+        return self.rem_store.get_execution(execution_id) or {
+            "execution_id": execution_id,
+            "status": terminal_status,
+            "error_code": error_code,
+        }
+
     def run_queued_executions(self, *, limit: int = 10, now: datetime | None = None) -> list[dict[str, Any]]:
         """Dispatch approved executions still in 'queued', oldest first.
 
         Each one goes through claim_and_execute, so approval, hash, operator,
         kill-switch, preflight and deadline checks all still apply; a refusal
-        for one execution is recorded and never blocks the rest.
+        for one execution is recorded and never blocks the rest. Permanent,
+        non-recoverable Phase 1 refusals are terminalized ('failed'/'expired')
+        with an immutable ledger event so they do not starve the LIMIT queue.
         """
         self.worker_identity.assert_capability("execute_approved_plan")
         if not self._is_enabled():
@@ -1433,7 +1495,19 @@ class RemediationWorker:
             try:
                 results.append(self.claim_and_execute(execution_id, now=now_dt))
             except ApprovalError as exc:
-                results.append({"execution_id": execution_id, "status": "refused", "error_code": exc.code})
+                terminal_status = _PERMANENT_QUEUE_REFUSAL_STATUS.get(exc.code)
+                if terminal_status is not None:
+                    results.append(
+                        self._terminalize_permanent_refusal(
+                            execution_id=execution_id,
+                            terminal_status=terminal_status,
+                            error_code=exc.code,
+                            reason_message=str(exc),
+                            now_dt=now_dt,
+                        )
+                    )
+                else:
+                    results.append({"execution_id": execution_id, "status": "refused", "error_code": exc.code})
             except Exception as exc:  # adapter/runtime fault: leave it to reconcile, keep draining the queue
                 results.append({
                     "execution_id": execution_id,

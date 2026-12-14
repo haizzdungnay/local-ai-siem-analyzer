@@ -933,27 +933,146 @@ def test_run_queued_executions_drains_queue_isolates_refusals_disabled_and_expir
     assert off.run_queued_executions() == []
     assert adapter.dispatch_calls == []
 
-    # The oldest execution is tampered: it is refused, and the next one still runs.
+    # The oldest execution is tampered: it is terminalized as 'failed' with ledger event, and the next one still runs.
     with rem_store.tx_with_busy_retry() as conn:
         conn.execute("UPDATE remediation_executions SET plan_sha256=? WHERE execution_id=?", ("0" * 64, ex1))
     results = worker.run_queued_executions()
     assert [r["execution_id"] for r in results] == [ex1, ex2]
-    assert results[0]["status"] == "refused" and results[0]["error_code"] == "plan_hash_mismatch"
+    assert results[0]["status"] == "failed" and results[0]["error_code"] == "plan_hash_mismatch"
+    ex1_row = rem_store.get_execution(ex1)
+    assert ex1_row["status"] == "failed"
+    assert ex1_row["cleanup_required"] is False
+    assert ex1_row["cleanup_status"] == "not_needed"
+    assert ex1_row["finished_at"] is not None
+    assert any(
+        ev["event_type"] == "execution_permanently_refused" and ev["reason"] == "plan_hash_mismatch"
+        for ev in rem_store.list_events(request_id="req-q-1")
+    )
     assert results[1]["status"] == "succeeded"
     assert rem_store.get_execution(ex2)["status"] == "succeeded"
     assert len(adapter.dispatch_calls) == 1
 
-    # Second pass: only the refused one is still queued; ex2 is never dispatched twice.
-    again = worker.run_queued_executions()
-    assert [r["execution_id"] for r in again] == [ex1]
+    # Second pass: ex1 was terminalized and ex2 already ran, so nothing remains queued.
+    assert worker.run_queued_executions() == []
     assert len(adapter.dispatch_calls) == 1
 
     # Executor loop: expire_stale moves queued executions past their deadline to 'expired'.
+    now[0] = now[0] + timedelta(seconds=1)
+    _, _, ex3 = _approve_plan(monkeypatch, now=now[0], auth=auth, planner=planner, approval=approval,
+                              request_id="req-q-3", source_ip="203.0.113.52")
     loop = dashboard.RemediationExecutorLoop(worker, approval, poll_seconds=1)
     now[0] = now[0] + timedelta(seconds=901)
     assert loop.run_once() == []
-    assert rem_store.get_execution(ex1)["status"] == "expired"
+    assert rem_store.get_execution(ex3)["status"] == "expired"
     assert len(adapter.dispatch_calls) == 1
+
+
+def test_run_queued_executions_permanent_refusals_do_not_starve_queue_beyond_limit(tmp_path, monkeypatch):
+    now = [datetime(2026, 12, 12, 10, 0, 0, tzinfo=timezone.utc)]
+    clock = lambda: now[0]
+    store, auth, inventory, planner, rem_store, approval, adapter, worker = _setup_worker_env(tmp_path, clock=clock)
+
+    # 1. Enqueue 12 tampered executions (more than default LIMIT 10) + 1 valid execution behind them.
+    bad_ids = []
+    for idx in range(12):
+        now[0] += timedelta(seconds=1)
+        _, _, ex_bad = _approve_plan(
+            monkeypatch,
+            now=now[0],
+            auth=auth,
+            planner=planner,
+            approval=approval,
+            request_id=f"req-hol-{idx}",
+            source_ip=f"203.0.113.{60 + idx}",
+        )
+        bad_ids.append(ex_bad)
+    with rem_store.tx_with_busy_retry() as conn:
+        for ex_bad in bad_ids:
+            conn.execute("UPDATE remediation_executions SET plan_sha256=? WHERE execution_id=?", ("0" * 64, ex_bad))
+
+    now[0] += timedelta(seconds=1)
+    _, _, ex_valid = _approve_plan(
+        monkeypatch,
+        now=now[0],
+        auth=auth,
+        planner=planner,
+        approval=approval,
+        request_id="req-hol-valid",
+        source_ip="203.0.113.99",
+    )
+
+    # Pass 1 (limit=10) terminalizes first 10 bad rows to 'failed'; no dispatches occur.
+    pass1 = worker.run_queued_executions(limit=10)
+    assert len(pass1) == 10
+    assert all(r["status"] == "failed" and r["error_code"] == "plan_hash_mismatch" for r in pass1)
+    assert adapter.dispatch_calls == []
+
+    # Pass 2 drains the remaining 2 bad rows AND reaches/dispatches ex_valid.
+    pass2 = worker.run_queued_executions(limit=10)
+    assert [r["execution_id"] for r in pass2] == [bad_ids[10], bad_ids[11], ex_valid]
+    assert pass2[0]["status"] == "failed" and pass2[1]["status"] == "failed"
+    assert pass2[2]["status"] == "succeeded"
+    assert len(adapter.dispatch_calls) == 1
+    assert worker.run_queued_executions(limit=10) == []
+
+    # 2. Plan expiry without execution deadline expiry -> terminalized to 'expired' with ledger event.
+    now[0] += timedelta(seconds=1)
+    _, _, ex_plan_exp = _approve_plan(
+        monkeypatch,
+        now=now[0],
+        auth=auth,
+        planner=planner,
+        approval=approval,
+        request_id="req-plan-exp",
+        source_ip="203.0.113.100",
+    )
+    with rem_store.tx_with_busy_retry() as conn:
+        past_iso = (now[0] - timedelta(seconds=10)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        conn.execute(
+            "UPDATE remediation_plans SET expires_at=? WHERE plan_id=?",
+            (past_iso, rem_store.get_execution(ex_plan_exp)["plan_id"]),
+        )
+    res_exp = worker.run_queued_executions()
+    assert [r["execution_id"] for r in res_exp] == [ex_plan_exp]
+    assert res_exp[0]["status"] == "expired"
+    assert res_exp[0]["error_code"] == "plan_expired"
+    assert any(
+        ev["event_type"] == "execution_permanently_refused" and ev["reason"] == "plan_expired"
+        for ev in rem_store.list_events(request_id="req-plan-exp")
+    )
+
+    # 3. Transient refusal (resource_locked) stays 'queued' and succeeds once lock clears.
+    now[0] += timedelta(seconds=1)
+    _, _, ex_locked = _approve_plan(
+        monkeypatch,
+        now=now[0],
+        auth=auth,
+        planner=planner,
+        approval=approval,
+        request_id="req-transient-lock",
+        source_ip="203.0.113.101",
+    )
+    with rem_store.tx_with_busy_retry() as conn:
+        now_iso = rem_store.check_and_advance_clock(conn, now[0])
+        future_iso = (now[0] + timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        conn.execute(
+            """INSERT INTO remediation_resource_locks(
+                   resource_key, execution_id, plan_id, lease_owner, fencing_token,
+                   status, lease_expires_at, acquired_at, updated_at
+               ) VALUES('agent:001:block_ip:203.0.113.101','exec-other','plan-other','w-other',1,'locked',?,?,?)""",
+            (future_iso, now_iso, now_iso),
+        )
+    locked_res = worker.run_queued_executions()
+    assert locked_res == [{"execution_id": ex_locked, "status": "refused", "error_code": "resource_locked"}]
+    assert rem_store.get_execution(ex_locked)["status"] == "queued"
+
+    with rem_store.tx_with_busy_retry() as conn:
+        conn.execute("DELETE FROM remediation_resource_locks WHERE execution_id='exec-other'")
+    unlocked_res = worker.run_queued_executions()
+    assert len(unlocked_res) == 1
+    assert unlocked_res[0]["execution_id"] == ex_locked
+    assert unlocked_res[0]["status"] == "succeeded"
+    assert len(adapter.dispatch_calls) == 2
 
 
 def test_remediation_execution_poll_seconds_is_validated():
