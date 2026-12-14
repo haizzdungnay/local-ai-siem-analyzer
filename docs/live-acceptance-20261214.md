@@ -102,3 +102,19 @@ Dashboard tạm `127.0.0.1:8766` (waitress, DB và config scratch ngoài repo, `
 | Nộp `v2` | PASS | `201`, `plan-601f20958b76ec25-v2`; `v1` chuyển `superseded` như thiết kế. |
 | Nộp lại `v2` | PASS | `409 plan_version_conflict`, gợi ý `plan_version 3`. |
 | Dọn sạch | PASS | Reject `v2` → `200`; `0` execution; log server không có lỗi; victim `iptables -S INPUT` `-P INPUT ACCEPT`; dashboard tạm đã dừng. |
+
+## 7. Kiểm chứng `#51` — Root key từ nguồn quản trị, wrapper `env`, `5403`, `num_ctx` 32k (`2026-12-14`)
+
+Chạy in-process trên code HEAD `a10f310` + bản sửa `#51` chưa commit; `qwen2.5:7b` (`temperature=0`) + RAG, Ollama máy điều khiển (GPU 16 GB → `num_ctx` hiệu lực `32768`); alert đọc từ Indexer `:9200`, không remediation, không bắn tấn công mới (trừ 1 lệnh `sudo` lành tính ở dòng "Wrapper `env`"). Config scratch ngoài repo: `playbooks.trusted_admin_sources` = IP máy điều khiển (`/32`, đúng nguồn của `5715` root trong `H04`). Script và kết quả đầy đủ ở thư mục scratch.
+
+| Ca | Trước (`#27` đóng băng / code cũ) | Sau `#51` | Quan sát (100% Sanitized) |
+|---|---|---|---|
+| `H01` attack (user không tồn tại) | `medium`, MITRE `T1110, T1110.001` | `medium`, MITRE `T1110, T1110.001` | Nhánh, sàn, MITRE không đổi; `citation`/`contradiction` `clean`. |
+| `H02` attack (root, sai mật khẩu) | `medium` (sàn `B3_guessing_no_success`), `T1110.001` | `medium` (sàn giữ nguyên), `T1110.001` | Không hụt ca attack; 3 bộ kiểm `clean`. |
+| `H03` benign (SSH user thường) | `low` | `low` | Không đổi. |
+| `H04` benign (root key + `sudo cat`) | `medium` (sàn `B2_sensitive_account` từ `5715` root) | **`low`** (model `low`, không sàn) | `5715` → `B_unknown`, `exempted_branches=["B2_sensitive_account"]`; `5403` nay có playbook (alias `5402`) → `B_unknown`, không MITRE; `overclaim_check` `not_applicable`, `citation`/`contradiction` `clean`. Không khai báo nguồn quản trị → vẫn `B2` + sàn `medium` như cũ. |
+| Wrapper `env` (alert thật, `sudo /usr/bin/env bash -c true` qua root key) | `5402` → `B_unknown`, không MITRE | `5402` → `B2_unusual_sudo_command_or_context`, `T1548.003, T1059.004` | Chấm tất định trên alert Indexer (không gọi LLM). `5715` root cùng cửa sổ vẫn `B2` vì chấm với config mặc định (không có nguồn quản trị). |
+| Cửa sổ noise `01/12` 12:47–13:52 (giờ victim; 174 alert / 95 nhóm, development) | `num_ctx` 16384: `15/95` nhóm, `29/174` alert (`#313`: bỏ `80` nhóm) | `num_ctx` 32768: **`95/95` nhóm, `174/174` alert**, `0` nhóm bị bỏ | A/B cùng code, chỉ đổi `num_ctx`: 16k → `medium`/75, `prompt_eval_count` 11.882, 21,8 s; 32k → **`high`/85**, `prompt_eval_count` 25.038, `num_predict` 4096, 26,2 s. Sàn (`medium`, `550`/`5402` B2) và MITRE sau mapper giống nhau ở cả hai. `citation_check` `flagged` ở cả hai (`missed_priority` 6); riêng 32k thêm 5 `entity_mismatch` (đường dẫn `/etc/...` trích sai fact) và 3 `term_errors` (`attribute`). |
+
+- Regression tất định (code cũ HEAD vs code mới, không LLM): `403` ca eval (`eval/cases` 33 + `eval/stratified_370` 370) không đổi nhánh/sàn/MITRE; 4 cửa sổ held-out chỉ khác `H04` có thêm nhóm `5403:B_unknown`.
+- Đánh đổi `num_ctx` 32k: phủ đủ cửa sổ lớn nhưng ở cửa sổ noise toàn hoạt động quản trị, model nâng severity từ `medium` lên `high` (dương giả mạnh hơn ở mức model, N=1). Không đổi luật sàn. `ai_module/config.yaml` cục bộ vẫn `num_ctx: 16384` nên dashboard đang chạy giữ hành vi cũ cho đến khi tăng giá trị này.

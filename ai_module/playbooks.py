@@ -9,6 +9,7 @@ Khối playbook chỉ chứa nội dung từ file: không bao giờ chèn giá t
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -116,8 +117,14 @@ UNKNOWN_BRANCH = "B_unknown"
 
 @lru_cache(maxsize=4)
 def _load(path_str: str, mtime_ns: int) -> dict[str, dict]:
+    """rule_id → entry. `also_rule_ids` trỏ rule anh em về cùng entry (vd. 5403 dùng playbook 5402, #51)."""
     data = yaml.safe_load(Path(path_str).read_text(encoding="utf-8")) or {}
-    return {str(entry["rule_id"]): entry for entry in data.get("playbooks") or [] if entry.get("rule_id")}
+    entries = [entry for entry in data.get("playbooks") or [] if entry.get("rule_id")]
+    out = {str(entry["rule_id"]): entry for entry in entries}
+    for entry in entries:
+        for alias in entry.get("also_rule_ids") or []:
+            out.setdefault(str(alias), entry)       # playbook riêng của rule đó (nếu có) luôn thắng
+    return out
 
 
 def load_playbooks(path: Path = PLAYBOOK_PATH) -> dict[str, dict]:
@@ -143,6 +150,63 @@ def playbook_for_config(cfg: dict, rule_id) -> dict | None:
 
 def has_signals(entry: dict) -> bool:
     return bool(entry.get("signals"))
+
+
+# --- #51: nguồn quản trị tin cậy (máy trạm quản trị / jump host) -----------------------------------
+_MIN_TRUSTED_PREFIX = {4: 24, 6: 64}
+
+
+def trusted_admin_networks(cfg: dict | None) -> tuple:
+    """`playbooks.trusted_admin_sources` → tuple ip_network; mặc định rỗng. Sai cấu hình → ValueError.
+
+    Chỉ khai báo máy trạm quản trị/jump host riêng; KHÔNG đưa gateway/NAT vào (traffic tấn công đi qua
+    NAT mang IP gateway). Dải rộng hơn /24 (IPv4) hoặc /64 (IPv6) bị từ chối.
+    """
+    raw = ((cfg or {}).get("playbooks") or {}).get("trusted_admin_sources", [])
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise ValueError("playbooks.trusted_admin_sources phải là danh sách IP/CIDR")
+    networks = []
+    for item in raw:
+        if not isinstance(item, str) or not item.strip():
+            raise ValueError("playbooks.trusted_admin_sources chỉ nhận chuỗi IP/CIDR khác rỗng")
+        try:
+            network = ipaddress.ip_network(item.strip(), strict=False)
+        except ValueError as exc:
+            raise ValueError(f"playbooks.trusted_admin_sources có giá trị không hợp lệ: {item!r}") from exc
+        if network.prefixlen < _MIN_TRUSTED_PREFIX[network.version]:
+            raise ValueError(f"playbooks.trusted_admin_sources quá rộng: {item!r} "
+                             f"(tối thiểu /{_MIN_TRUSTED_PREFIX[network.version]})")
+        networks.append(network)
+    return tuple(networks)
+
+
+_ROOT_KEY_LOGIN_RE = re.compile(r"\bAccepted publickey for root from (\S+)")
+
+
+def _trusted_admin_root_key(extracted: dict, networks: tuple) -> bool:
+    """root đăng nhập bằng khóa từ nguồn quản trị đã khai báo. Thiếu/cắt full_log → không miễn (fail-safe)."""
+    if not networks or extracted.get("data.dstuser") != "root":
+        return False
+    match = _ROOT_KEY_LOGIN_RE.search(extracted.get("full_log") or "")
+    source = extracted.get("data.srcip")
+    if not match or not source or match.group(1) != source:
+        return False
+    try:
+        address = ipaddress.ip_address(source)
+    except ValueError:
+        return False
+    return any(address.version == net.version and address in net for net in networks)
+
+
+# Điều kiện miễn chọn nhánh do CODE quyết định (model không tác động được). Tên lạ → không miễn.
+_BRANCH_EXEMPTIONS = {"trusted_admin_root_key": _trusted_admin_root_key}
+
+
+def _branch_exempt(branch: dict, extracted: dict, networks: tuple) -> bool:
+    check = _BRANCH_EXEMPTIONS.get(str(branch.get("exempt_if") or ""))
+    return bool(check and check(extracted, networks))
 
 
 def playbook_body(entry: dict, fields: tuple[str, ...] = PROMPT_FIELDS) -> str:
@@ -249,18 +313,26 @@ def _select_if_matches(rule, answers: dict[str, dict]) -> bool:
     return False
 
 
-def select_branch(entry: dict, answers: dict[str, dict]) -> str:
+def _select_branch(entry: dict, answers: dict[str, dict], extracted: dict | None = None,
+                   trusted_networks: tuple = ()) -> tuple[str, list[str]]:
+    """→ (nhánh, nhánh khớp tín hiệu nhưng bị miễn theo `exempt_if`)."""
+    matched = [b for b in entry.get("branches") or [] if SEVERITY_RANK.get(b.get("severity"), -1) >= 1
+               and b.get("select_if") and _select_if_matches(b["select_if"], answers)]
+    exempted = [b for b in matched if _branch_exempt(b, extracted or {}, trusted_networks)]
+    branch = max((b for b in matched if b not in exempted),
+                 key=lambda b: SEVERITY_RANK[b["severity"]], default=None)
+    return (str(branch["id"]) if branch else UNKNOWN_BRANCH), [str(b["id"]) for b in exempted]
+
+
+def select_branch(entry: dict, answers: dict[str, dict], *, extracted: dict | None = None,
+                  trusted_networks: tuple = ()) -> str:
     """Chọn nhánh nặng nhất khớp tín hiệu; cùng severity giữ thứ tự YAML.
 
     Chỉ chọn nhánh cần điều tra (medium trở lên). select_if không chứng minh toàn bộ
     điều kiện when; nhánh benign/query-only vẫn cần evaluator dựa trên receipt.
+    Nhánh có `exempt_if` bị bỏ qua khi điều kiện miễn (code-only) thỏa; mặc định không miễn gì.
     """
-    branch = max(
-        (b for b in entry.get("branches") or [] if SEVERITY_RANK.get(b.get("severity"), -1) >= 1
-         and b.get("select_if") and _select_if_matches(b["select_if"], answers)),
-        key=lambda b: SEVERITY_RANK[b["severity"]], default=None,
-    )
-    return str(branch["id"]) if branch else UNKNOWN_BRANCH
+    return _select_branch(entry, answers, extracted, trusted_networks)[0]
 
 
 def render_signal_next_steps(entry: dict, extracted: dict, answers: dict[str, dict],
@@ -361,13 +433,14 @@ def _matched_sample(rule_id: str, group: dict, sample: dict) -> dict:
 
 
 def window_playbook_findings(aggregate: dict, lookup, language: str = "vi",
-                             max_items: int = 20) -> list[dict]:
+                             max_items: int = 20, trusted_admin_sources: tuple = ()) -> list[dict]:
     """Code-only (cách A): với các nhóm có playbook, chạy regex tín hiệu trên TỪNG alert mẫu
     của nhóm, lấy nhánh nặng nhất, dựng bước tra cứu từ alert khớp nhánh đó. Không gọi LLM.
 
     Xếp nhóm theo nhánh (critical → medium → chưa chọn được), không theo rule.level: lab
     2026-11-20, 5402 `sudo /bin/bash` (level 3) bị 550 CUPS (level 7) đẩy ra khỏi top 5.
     Nhánh vẫn là "cần điều tra (chưa xác minh)", không phải kết luận.
+    `trusted_admin_sources` (tuple ip_network từ trusted_admin_networks) chỉ dùng cho `exempt_if`.
     """
     findings: list[dict] = []
     for position, group in enumerate(aggregate.get("groups") or []):
@@ -380,12 +453,13 @@ def window_playbook_findings(aggregate: dict, lookup, language: str = "vi",
         for sample in _group_samples(group):
             extracted = group_extracted(sample)
             answers = normalize_signals(None, entry, extracted) if has_signals(entry) else {}
-            branch_id = select_branch(entry, answers) if answers else UNKNOWN_BRANCH
+            branch_id, exempted = (_select_branch(entry, answers, extracted, trusted_admin_sources)
+                                   if answers else (UNKNOWN_BRANCH, []))
             rank = SEVERITY_RANK.get((get_branch(entry, branch_id) or {}).get("severity"), -1) \
                 if branch_id != UNKNOWN_BRANCH else -1
-            evaluated.append((rank, branch_id, extracted, answers, sample))
+            evaluated.append((rank, branch_id, extracted, answers, sample, exempted))
         best = max(evaluated, key=lambda item: item[0])     # cùng mức: giữ alert đến trước
-        rank, branch_id, extracted, answers, _ = best
+        rank, branch_id, extracted, answers, _, exempted = best
         matched = sum(1 for item in evaluated if item[1] == branch_id)
         if has_signals(entry):
             steps = render_signal_next_steps(entry, extracted, answers, branch_id, language,
@@ -399,9 +473,10 @@ def window_playbook_findings(aggregate: dict, lookup, language: str = "vi",
             candidates = [item for item in evaluated if item[1] == branch_id]
             top = max(candidates, key=lambda item: sum(
                 1 for a in item[3].values() if a.get("answer") == "yes"))
-            matched_sample = _matched_sample(str(entry.get("rule_id", "")), group, top[4])
+            matched_sample = _matched_sample(str(group.get("rule_id") or entry.get("rule_id", "")), group, top[4])
         findings.append({
-            "rule_id": str(entry.get("rule_id", "")),
+            # rule của NHÓM (5403 dùng playbook 5402 vẫn báo 5403); với playbook riêng hai giá trị trùng nhau.
+            "rule_id": str(group.get("rule_id") or entry.get("rule_id", "")),
             "title": str(entry.get("title", "")),
             "group_key": str(group.get("group_key", "")),
             "group_count": group.get("count", 0),
@@ -421,6 +496,8 @@ def window_playbook_findings(aggregate: dict, lookup, language: str = "vi",
         })
         if matched_sample:
             findings[-1]["matched_sample"] = matched_sample
+        if exempted:
+            findings[-1]["exempted_branches"] = exempted
     findings.sort(key=lambda item: item["_order"])
     for item in findings:
         item.pop("_order")

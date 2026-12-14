@@ -106,13 +106,13 @@ NO_LABEL_RULE_REASONS = {
 # Lý do mặc định cho nhãn tĩnh bị bỏ của rule có logic điều kiện (khi điều kiện không thỏa).
 DEFAULT_DROP_REASONS = {
     "550": "generic_fim_change", "554": "generic_fim_change", "553": "single_deletion_no_context",
-    "5402": "routine_sudo", "5715": "login_without_attack_context",
+    "5402": "routine_sudo", "5403": "routine_sudo", "5715": "login_without_attack_context",
     "5503": "failure_not_remote_service_use", "5760": "failure_not_remote_service_use",
     "5710": "failure_not_remote_service_use", "5716": "failure_not_remote_service_use",
     "40112": "login_without_attack_context",
 }
 HANDLED_RULES = frozenset(
-    {"550", "553", "554", "5402", "5715", "506", "5901", "5902", "2961", "100130"}
+    {"550", "553", "554", "5402", "5403", "5715", "506", "5901", "5902", "2961", "100130"}
     | AUTH_FAIL_RULES | BRUTEFORCE_CORRELATION_RULES | WEB_RULES | VULN_DETECTOR_RULES
     | _PACKAGE_RULE_IDS | {"5501", "5502"}
 )
@@ -411,7 +411,7 @@ def map_window_mitre(aggregate: dict, findings: list[dict] | None = None) -> dic
                 collector.add("T1078", HYPOTHESIS, "success_after_bruteforce", supporters, keys,
                               "ssh_success_after_failures", index)
                 collector.add("T1021.004", EVIDENCE, "ssh_login_after_failures", supporters, keys, "", index)
-        elif rule == "5402":
+        elif rule in {"5402", "5403"}:          # 5403 = sudo lần đầu, cùng playbook 5402 (#51)
             finding = finding_by_key.get(gkey)
             if finding and str(finding.get("branch_severity")) in SUDO_MEDIUM_PLUS:
                 collector.add("T1548.003", HYPOTHESIS, f"playbook:{finding.get('branch_id')}", [rule], [gkey],

@@ -13,7 +13,13 @@ import mitre_mapper
 import window_facts
 import window_investigation
 from extractor import _get_nested, extract_fields, format_for_llm, normalize_mitre_ids
-from playbooks import UNKNOWN_BRANCH, has_sensitive_values, playbook_for_config, window_playbook_findings
+from playbooks import (
+    UNKNOWN_BRANCH,
+    has_sensitive_values,
+    playbook_for_config,
+    trusted_admin_networks,
+    window_playbook_findings,
+)
 from overclaim import FAILURE_RULE_IDS, SUCCESS_AFTER_FAILURES_RULE_IDS, SUCCESS_RULE_IDS, contradiction_check, overclaim_check
 from reader import _is_loopback_host, resolve_config_paths
 from llm import (
@@ -954,6 +960,8 @@ class AnalysisService:
     def __init__(self, cfg: dict, *, background_rag: bool = False):
         self.cfg = resolve_config_paths(cfg)
         self.timeout = self.cfg["ollama"].get("timeout", 120)
+        # #51: nguồn quản trị tin cậy cho exempt_if của playbook; cấu hình sai → ValueError ngay khi khởi tạo.
+        self.trusted_admin_networks = trusted_admin_networks(self.cfg)
         self._background_rag = background_rag
         self.rag = None
         self._rag_attempted = False
@@ -1270,6 +1278,7 @@ class AnalysisService:
         findings = window_playbook_findings(
             aggregate, lambda rule_id: playbook_for_config(self.cfg, rule_id), language,
             max_items=int(dashboard_cfg.get("max_playbook_groups", 20)),
+            trusted_admin_sources=self.trusted_admin_networks,
         )
         investigation_bundle = None
         if not aggregate.get("security_test_correlation"):
@@ -1602,7 +1611,10 @@ class AnalysisService:
         provenance["outcome_legend_chars"] = len(outcome_legend)
         provenance["playbooks"] = [
             {"rule_id": f["rule_id"], "branch_id": f["branch_id"], "sha256": f["sha256"],
-             "version": f["version"]} for f in findings
+             "version": f["version"],
+             # #51: ghi lại nhánh bị miễn (vd. root key từ nguồn quản trị) để audit thấy lý do không floor.
+             **({"exempted_branches": list(f["exempted_branches"])} if f.get("exempted_branches") else {})}
+            for f in findings
         ]
         # Sàn severity (chỉ nâng, không hạ; invariant #12) đặt trước overclaim/contradiction để
         # báo cáo nhất quán; hai check đó chỉ đọc text nên thứ tự không đổi kết quả của chúng.
@@ -1672,6 +1684,7 @@ class AnalysisService:
         findings = window_playbook_findings(
             aggregate, lambda rule_id: playbook_for_config(self.cfg, rule_id), language,
             max_items=int(dashboard_cfg.get("max_playbook_groups", 20)),
+            trusted_admin_sources=self.trusted_admin_networks,
         )
         mapping = mitre_mapper.map_window_mitre(aggregate, findings)
         result, raw_mitre = mitre_mapper.apply_mapping(result, mapping)

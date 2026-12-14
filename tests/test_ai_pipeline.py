@@ -1494,7 +1494,7 @@ def test_hardware_detection_and_pacing_options(monkeypatch):
     high_vram_pacing = llm.adaptive_pacing_options(hw_info={"gpu_detected": True, "vram_total_mb": 16000})
     norm_high = llm.normalize_llm_parameters(high_vram_pacing)
     assert norm_high["num_batch"] == 256
-    assert norm_high["num_ctx"] == 16384
+    assert norm_high["num_ctx"] == 32768  # #51: GPU >= 14 GB cho phép 32k
 
     import sys
     monkeypatch.setitem(sys.modules, "psutil", None)

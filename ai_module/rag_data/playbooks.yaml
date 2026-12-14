@@ -388,6 +388,9 @@ playbooks:
       - id: B2_sensitive_account
         when: "V3 là root đăng nhập trực tiếp hoặc tài khoản dịch vụ, BẤT KỂ V2"
         select_if: {any: [S_sensitive_account]}
+        # #51: root đăng nhập bằng KHÓA từ nguồn khai báo ở playbooks.trusted_admin_sources (máy trạm quản trị,
+        # jump host) không tự chọn nhánh này; code kiểm, model không tác động được. Mặc định danh sách rỗng.
+        exempt_if: trusted_admin_root_key
         severity: medium
         actions:
           - "Chạy V4; với tài khoản dịch vụ kiểm shell trong /etc/passwd và FIM 550 trên /etc/passwd"
@@ -1136,6 +1139,9 @@ playbooks:
       - "ATT&CK T1548.003 (Sudo and Sudo Caching), T1110.001 (Password Guessing)"
 
   - rule_id: "5402"
+    # #51 (lab 2026-12-14 H04): lần ĐẦU một tài khoản dùng sudo Wazuh sinh 5403 (if_fts) thay vì 5402,
+    # cùng dòng log sudo → dùng chung playbook này (code trỏ 5403 về đây, finding vẫn ghi rule 5403).
+    also_rule_ids: ["5403"]
     title: "Sudo: thực thi lệnh sudo lên quyền root thành công"
     mitre: ["T1548.003"]
     status: draft
@@ -1191,9 +1197,10 @@ playbooks:
 
     signals:
       # ponytail: cố định prefix USER=root của Wazuh 5402, có thể kèm TSID. Dùng data.command khi luồng đọc có trường đó.
+      # #51: wrapper `env` (`/usr/bin/env bash`, `env -i bash`, `env TERM=x sh`) cũng khớp; `envsubst`, `env python3` thì không.
       - id: S_root_shell
-        question: "Lệnh sudo gọi trực tiếp shell, su, sudo -i hoặc sudo -s?"
-        match: {fields: [full_log], regex: '^(?=(COMMAND=|[^\r\n]*?(?:^|;[ \t]*)USER=root[ \t]*;[ \t]*(?:TSID=\S+[ \t]*;[ \t]*)?COMMAND=))\1(?:\S*/)?(?:(?:bash|sh|zsh|dash|ksh|fish|su)(?=\s|$)|sudo\s+-[is](?=\s|$))'}
+        question: "Lệnh sudo gọi trực tiếp shell, su, sudo -i hoặc sudo -s (kể cả qua env, ví dụ env bash)?"
+        match: {fields: [full_log], regex: '^(?=(COMMAND=|[^\r\n]*?(?:^|;[ \t]*)USER=root[ \t]*;[ \t]*(?:TSID=\S+[ \t]*;[ \t]*)?COMMAND=))\1(?:(?:\S*/)?env(?:\s+(?:-\S+|[A-Za-z_]\w*=\S*))*\s+)?(?:\S*/)?(?:(?:bash|sh|zsh|dash|ksh|fish|su)(?=\s|$)|sudo\s+-[is](?=\s|$))'}
       # Lab 2026-12-01 (lành tính): lệnh chỉ đọc/kiểm cú pháp (cat, grep, true, visudo -cf) không còn khớp; ghi/sửa sudoers,
       # quản lý tài khoản, curl/wget và đọc /etc/shadow|gshadow vẫn khớp. `passwd` trơn (đổi mật khẩu của chính mình) để không khớp.
       - id: S_security_change

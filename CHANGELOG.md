@@ -5,6 +5,16 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Sửa `#51` (gộp hồi quy `5402`/`5403`, `num_ctx` của `#40` và ngoại lệ overclaim tồn từ `#50`): **đổi playbook, ngưỡng ngữ cảnh và cách chấm `overclaim_check`**; chỉ làm sau khi khóa `#27`.
+  - Thêm khóa `playbooks.trusted_admin_sources` (mặc định `[]` = hành vi cũ; IPv4 ≥ `/24`, IPv6 ≥ `/64`; sai kiểu, IP sai hoặc dải quá rộng → `ValueError` khi khởi tạo `AnalysisService`). Nhánh `B2_sensitive_account` của `5715` có `exempt_if: trusted_admin_root_key`: code bỏ nhánh này chỉ khi `dstuser=root`, `full_log` là `Accepted publickey for root from <IP>` với IP trùng `data.srcip` và thuộc danh sách; đăng nhập bằng mật khẩu, tài khoản khác, nguồn lạ hoặc `full_log` bị cắt vẫn `B2` + sàn `medium`. Finding ghi `exempted_branches`, provenance `playbooks[]` cũng ghi để audit. Không tái dùng `remediation.protected_ips` (có thể chứa gateway/NAT).
+  - `5403` (sudo lần đầu) dùng playbook `5402` qua `also_rule_ids` (finding vẫn ghi rule `5403`); `mitre_mapper` xử lý `5403` như `5402` (`T1548.003`/`T1059.004` chỉ khi nhánh medium+, nếu không thì bỏ với lý do `routine_sudo`).
+  - Regex `S_root_shell` (`5402`/`5403`) nhận wrapper `env` (`/usr/bin/env bash`, `env -i bash`, `env TERM=xterm sh`); `envsubst`, `env python3` không khớp.
+  - `adaptive_pacing_options`: GPU ≥ 14 GB cho phép `num_ctx` tối đa `32768` (trước `16384`); vẫn lấy min với config và giới hạn model. `config.example.yaml` để `num_ctx: 32768`. Config cục bộ giữ `16384` thì hành vi không đổi.
+  - `overclaim_check`: khi cửa sổ có `5715` với `dstuser=root`, mệnh đề nói về đăng nhập SSH (không kèm từ leo thang) không bị gắn cờ.
+  - Test hồi quy `tests/test_issue51_sensitive_login_and_sudo.py` (31 test, 21 fail trên code cũ); sửa ví dụ "model yes/regex no" trong `tests/test_playbook_trusted.py` (env bash nay khớp regex).
+  - Regression tất định code cũ vs mới: `403` ca eval không đổi nhánh/sàn/MITRE. Live (`docs/live-acceptance-20261214.md` Mục 7): `H04` `medium` → `low`, `H01`–`H03` giữ nguyên; alert thật `sudo /usr/bin/env bash` → `B2` + `T1548.003/T1059.004`; cửa sổ noise 01/12 với `num_ctx` 32k phủ `95/95` nhóm (16k: `15/95`) nhưng model nâng `medium` → `high`. Cập nhật `docs/heldout-report-ai-operator-ollama-20261214.md`, `docs/next-steps-20261214.md`, `docs/acceptance-r0-20261202.md` (B3).
+  - `playbooks.yaml`, `playbooks.py`, `mitre_mapper.py`, `llm.py`, `analysis_service.py`, `overclaim.py`, `config.example.yaml` nằm trong manifest đóng băng (`FREEZE BROKEN`, dự kiến); vòng đo sau cần freeze manifest mới.
+
 - Sửa `#50`: giảm dương tính giả của bộ kiểm grounding. **Đổi cách chấm `grounding_ok`** (thành phần `citation_check`/`overclaim_check`); chỉ làm sau khi khóa `#27`.
   - `citation_check` (`ai_module/window_facts.py`): user nhắc sau "user/người dùng/tài khoản/account" được bỏ dấu `.`/`-` ở cuối token trước khi so với dữ kiện (`root.` → `root`); token có ký tự không phải ASCII (từ tiếng Việt như "nhạy") không còn bị coi là tên user (user Linux là ASCII); thêm một số từ tiếng Việt viết không dấu vào danh sách bỏ qua. Hàm mới `_user_mentions`.
   - `_IP_RE` nhận IPv4 đứng ngay trước dấu chấm cuối câu (`… từ IP 203.0.113.9.`); trước đây IP này bị bỏ qua hoàn toàn (âm tính giả), nay được kiểm như IP khác. Vẫn không khớp chuỗi dài hơn 4 octet.

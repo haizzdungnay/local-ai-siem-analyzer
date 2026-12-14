@@ -30,7 +30,7 @@ ollama:
     temperature: 0
     top_p: 1
     max_tokens: 4096                # window jobs cap num_predict to the estimated available context
-    num_ctx: 16384                  # local window jobs clamp this to hardware and model limits
+    num_ctx: 32768                  # local window jobs clamp this to hardware (GPU >=14 GB: 32768) and model limits
     # system_prompt: "Optional bounded analyst focus; do not put credentials here."
   base_url: "http://localhost:11434"
   allow_remote: false              # remote only when true with an HTTPS endpoint
@@ -74,6 +74,12 @@ extractor:
 # như chỉ dẫn tin cậy. Tắt để chạy baseline không playbook.
 playbooks:
   enabled: true
+  # #51: nguồn quản trị đã biết. Chỉ khi root đăng nhập bằng KHÓA (5715 "Accepted publickey for root")
+  # từ IP thuộc danh sách này thì nhánh B2_sensitive_account không tự nâng sàn severity; mật khẩu,
+  # tài khoản khác, nguồn lạ hay full_log bị cắt vẫn giữ B2. Mặc định rỗng = hành vi cũ.
+  # Chỉ khai báo IP/CIDR hẹp (IPv4 >= /24, IPv6 >= /64), ví dụ ["192.0.2.10"]. KHÔNG khai báo
+  # gateway/NAT dùng chung (mọi kết nối qua NAT sẽ mang IP đó) và không tái dùng remediation.protected_ips.
+  trusted_admin_sources: []
 
 # Dieutra chi doc R1.2 (#15): mac dinh tat de giu nguyen baseline; khi bat se truy van
 # Indexer (:9200) co gioi han cho pilot 5715/5760 khi phan tich cua so.

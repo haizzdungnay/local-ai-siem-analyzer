@@ -411,10 +411,10 @@ def adaptive_pacing_options(model_name: str = "", model_param_size: str = "", hw
     # Setting num_batch: 256 or 128 paces memory bus, avoiding GPU memory bus spikes.
     pacing = {}
     if hw.get("gpu_detected") and vram_mb >= 14000:
-        # High VRAM (e.g. RTX 5070 Ti 16GB):
-        # 16k context supported, steady 256 batch pacing
+        # High VRAM (e.g. RTX 5070 Ti 16GB): 32k context (#40/#51: 16k bỏ 80/95 nhóm của cửa sổ 174 alert),
+        # steady 256 batch pacing. KV cache qwen2.5:7b ở 32k ≈ 1,9 GB; vẫn bị chặn bởi context gốc của model.
         pacing["num_batch"] = 256
-        pacing["num_ctx"] = 16384
+        pacing["num_ctx"] = 32768
     elif hw.get("gpu_detected") and vram_mb >= 6000:
         pacing["num_batch"] = 128
         pacing["num_ctx"] = 8192

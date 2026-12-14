@@ -56,6 +56,11 @@ _SUDO = re.compile(r"\bsudo\b", _FLAGS)
 _ESCALATION = re.compile(
     r"leo thang|nâng quyền|chiếm quyền|privilege escalation|escalat|compromis|gained|obtained|took control",
     _FLAGS)
+# 5715 với data.dstuser=root là bằng chứng root đăng nhập SSH thành công: câu chỉ mô tả việc đó (không có từ
+# leo thang/chiếm quyền) là quan sát có căn cứ, không phải khẳng định leo thang (#51, held-out H04).
+SSH_LOGIN_EVIDENCE_RULE_IDS = frozenset({"5715"})
+_SSH_LOGIN = re.compile(
+    r"\bssh\b|đăng nhập|\blog(?:ged)?[- ]?in\b|\bsign(?:ed)?[- ]in\b|\baccepted\b", _FLAGS)
 
 
 def _negated(clause: str, match: re.Match) -> bool:
@@ -69,7 +74,12 @@ def _clause_texts(text: str):
     return [part.strip() for part in _SPLIT.split(text) if part and part.strip()]
 
 
-def find_overclaims(text: str, sudo_evidence: bool = False) -> dict:
+def _ssh_root_login_evidence(aggregate: dict) -> bool:
+    return any(str(g.get("rule_id")) in SSH_LOGIN_EVIDENCE_RULE_IDS and str(g.get("dstuser") or "").strip() == "root"
+               for g in (aggregate or {}).get("groups", []) if isinstance(g, dict))
+
+
+def find_overclaims(text: str, sudo_evidence: bool = False, ssh_root_login_evidence: bool = False) -> dict:
     overclaims, failures = [], []
     if not isinstance(text, str):
         return {"overclaims": overclaims, "failure_mentions": failures}
@@ -80,6 +90,8 @@ def find_overclaims(text: str, sudo_evidence: bool = False) -> dict:
             failures.append(clause[:MAX_CLAUSE_CHARS])
             continue
         if sudo_evidence and _SUDO.search(clause) and not _ESCALATION.search(clause):
+            continue
+        if ssh_root_login_evidence and _SSH_LOGIN.search(clause) and not _ESCALATION.search(clause):
             continue
         asserts = list(_ASSERT.finditer(clause))
         if not asserts or _HEDGE.search(clause):
@@ -120,8 +132,9 @@ def overclaim_check(result: dict, findings: list, aggregate: dict) -> dict:
         out["status"] = "skipped_success_evidence"
         return out
     sudo_evidence = any(str(g.get("rule_id")) in SUDO_EVIDENCE_RULE_IDS for g in aggregate.get("groups", []))
+    ssh_root_login = _ssh_root_login_evidence(aggregate)
     for text in analysis_texts(result):
-        found = find_overclaims(text, sudo_evidence=sudo_evidence)
+        found = find_overclaims(text, sudo_evidence=sudo_evidence, ssh_root_login_evidence=ssh_root_login)
         out["overclaims"].extend(found["overclaims"])
         out["failure_mentions"].extend(found["failure_mentions"])
     out["status"] = "flagged" if out["overclaims"] else "clean"
