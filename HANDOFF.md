@@ -2,9 +2,23 @@
 
 Ngày cập nhật 2026-12-14
 
+## Giai đoạn 2 — `#52` `timings_ms.investigation` của job cửa sổ (`2026-12-14`)
+
+- **Trạng thái:** đã sửa, kiểm thử offline và live; Nguyên duyệt `2026-12-14`: commit + push, đóng `#52` kèm comment.
+- **Đã xong:**
+  - `ai_module/analysis_service.py`: bấm giờ `run_window_investigation` → `timings_ms.investigation` (ms; `null` khi tắt/không target/bằng chứng do bên gọi cung cấp); trừ khỏi `timings_ms.prompt`.
+  - `ai_module/window_investigation.py`: `duration_ms` từng target (sanitizer chỉ nhận số hữu hạn ≥ 0), có trong `provenance_view`, bị bỏ khỏi `public_result_view`.
+  - `ai_module/dashboard_worker.py`: khóa `investigation` luôn có trong `timings_ms`. `ai_module/dashboard_reports.py`: báo cáo `v1`/`v2` mang `duration_ms` từng target.
+  - Docs: `docs/live-acceptance-20261214.md` Mục 8, `docs/heldout-study-template.md` (`investigation_latency_s` = `timings_ms.investigation / 1000`), ghi chú `docs/heldout-report-ai-operator-ollama-20261214.md`, `docs/next-steps-20261214.md`.
+- **Verification:**
+  - `tests/test_issue52_investigation_timing.py` 6 test (Indexer giả lập trễ `30 ms`/truy vấn), đều fail trên code cũ, pass trên code mới; full `python -m pytest tests -q -p no:cacheprovider`: `1177 passed, 2 skipped`; `check_tracked_secrets.py` PASS, `git diff --check` sạch, `compileall` OK, `node --check` `app.js`/`approvals.js` OK.
+  - Live qua `DashboardRuntime` thật (DB scratch), cửa sổ `H02`/`H03`/`H04`: `investigation` `251`/`206`/`213 ms`, mỗi cửa sổ 1 target `evidence_complete` (4 truy vấn, `duration_ms` `247`/`202`/`209`); `prompt` `173`/`9`/`15 ms`. `H04` `partial` do `rag_context_incomplete` (như vòng đo).
+- **Giới hạn:** số `prompt` của job có investigation trước `#52` không so trực tiếp được với số sau (trước đây gồm cả thời gian điều tra). Số liệu held-out đóng băng giữ `investigation_latency_s` nhánh B = `null`.
+- **Next:** Hết danh sách sửa lỗi Giai đoạn 2; việc còn lại xem `docs/next-steps-20261214.md` (dọn file chưa track, quyết định `num_ctx`/`trusted_admin_sources` cục bộ, checklist `docs/bcbv-fact-sheet.md` Mục 5).
+
 ## Giai đoạn 2 — `#51` root key từ máy quản trị, `5403`, wrapper `env`, `num_ctx` 32k (`2026-12-14`)
 
-- **Trạng thái:** đã sửa, kiểm thử offline và live; Nguyên duyệt `2026-12-14`: commit + push, đóng `#51` kèm comment.
+- **Trạng thái:** đã sửa, kiểm thử offline và live; Nguyên duyệt `2026-12-14`: commit `3e1ed3a` + push, đóng `#51` kèm comment.
 - **Đã xong:**
   - `ai_module/playbooks.py`: `trusted_admin_networks(cfg)` (kiểm `playbooks.trusted_admin_sources`), `exempt_if` cho nhánh (`trusted_admin_root_key`), `also_rule_ids` (alias), `window_playbook_findings(..., trusted_admin_sources=...)` ghi `exempted_branches`.
   - `ai_module/rag_data/playbooks.yaml`: `5715` `B2_sensitive_account` có `exempt_if`; `5402` có `also_rule_ids: ["5403"]`; regex `S_root_shell` nhận wrapper `env`.

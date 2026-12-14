@@ -118,3 +118,16 @@ Chạy in-process trên code HEAD `a10f310` + bản sửa `#51` chưa commit; `q
 
 - Regression tất định (code cũ HEAD vs code mới, không LLM): `403` ca eval (`eval/cases` 33 + `eval/stratified_370` 370) không đổi nhánh/sàn/MITRE; 4 cửa sổ held-out chỉ khác `H04` có thêm nhóm `5403:B_unknown`.
 - Đánh đổi `num_ctx` 32k: phủ đủ cửa sổ lớn nhưng ở cửa sổ noise toàn hoạt động quản trị, model nâng severity từ `medium` lên `high` (dương giả mạnh hơn ở mức model, N=1). Không đổi luật sàn. `ai_module/config.yaml` cục bộ vẫn `num_ctx: 16384` nên dashboard đang chạy giữ hành vi cũ cho đến khi tăng giá trị này.
+
+## 8. Kiểm chứng `#52` — `timings_ms.investigation` của job cửa sổ (`2026-12-14`)
+
+Chạy job cửa sổ qua `DashboardRuntime` thật (in-process, DB scratch riêng ngoài repo), HEAD `3e1ed3a` + bản sửa `#52` chưa commit, profile held-out (`investigation.enabled: true`, pilot `5715`/`5760`, `qwen2.5:7b` + RAG). Alert đọc từ Indexer `:9200` cho đúng cửa sổ `H02`/`H03`/`H04` của Mục 3; không remediation, không sinh sự kiện mới. Số liệu lấy từ báo cáo export `v1` (`metrics.window_analysis`).
+
+| Cửa sổ | Job | `investigation` (ms) | Target (`duration_ms`) | `prompt` (ms) | `model` (ms) | `analysis` (ms) |
+|---|---|---|---|---|---|---|
+| `H02` | `succeeded` | `251.2` | `5760` `evidence_complete`, 4 truy vấn, `246.5` | `173.5` | `11138.7` | `17485.8` |
+| `H03` | `succeeded` | `206.3` | `5715` `evidence_complete`, 4 truy vấn, `202.3` | `9.5` | `4519.8` | `5455.6` |
+| `H04` | `partial` (`rag_context_incomplete`, như vòng đo) | `212.6` | `5715` `evidence_complete`, 4 truy vấn, `208.9` | `14.8` | `5748.0` | `6657.4` |
+
+- Tổng `duration_ms` các target ≤ `timings_ms.investigation` (phần chênh là chọn target và dựng bundle). `prompt` không còn gồm thời gian điều tra.
+- Cửa sổ không có target điều tra, hoặc tắt investigation: khóa `investigation` vẫn có trong `timings_ms`, giá trị `null`.

@@ -52,7 +52,7 @@ Script `eval/study_metrics.py` chỉ đọc file JSON đã thu thập từ vòng
 | Nhánh | Định nghĩa | Ghi chú đo lường |
 |---|---|---|
 | `A_manual` | Chuyên viên đọc alert/log thủ công trên Wazuh Indexer/Dashboard, không dùng AI phân tích | Ghi `analyst_active_time_s`, độ chính xác severity/MITRE và quyết định containment |
-| `B_ai_recommendation_only` | AI điều tra (`investigation.enabled: true`) + tóm tắt/đề xuất, người duyệt tự xử lý | Đo riêng `model_latency_s`, `investigation_latency_s`, `raw` vs `postprocessing`, `grounding_ok`, `recommendation_correct` |
+| `B_ai_recommendation_only` | AI điều tra (`investigation.enabled: true`) + tóm tắt/đề xuất, người duyệt tự xử lý | Đo riêng `model_latency_s`, `investigation_latency_s` (= `timings_ms.investigation / 1000` của job cửa sổ, từ `#52`; `null` nếu không có target điều tra), `raw` vs `postprocessing`, `grounding_ok`, `recommendation_correct` |
 | `C_ai_approved_execution` | Luồng đầy đủ: AI điều tra + đề xuất kế hoạch → Web 2 bước + Step-Up → `WazuhBlockIpAdapter` + `SshEndpointProbe` | Chỉ hợp lệ sau R4 live có `effect_verified` và `rollback_verified` thật; tách riêng `approval_wait_s` |
 
 ---

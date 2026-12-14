@@ -5,6 +5,13 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Sửa `#52`: job cửa sổ ghi riêng thời gian window investigation.
+  - `AnalysisService.analyze_aggregate` đo `run_window_investigation` và ghi `provenance.timings_ms.investigation` (ms). Giá trị là `null` khi investigation tắt, không có target, hoặc bằng chứng do bên gọi cung cấp (`investigation_evidence`, độ trễ đo ở bên gọi). **`timings_ms.prompt` không còn cộng lẫn thời gian điều tra** (giống `rag`), nên `prompt` của job có investigation nhỏ hơn số đo cũ.
+  - `run_window_investigation` ghi `duration_ms` từng target; `provenance.investigation.targets[]` và báo cáo export (`v1` `metrics.window_analysis.investigation`, `v2` `audit.investigation`) mang trường này. Kết quả phân tích (`investigation_evidence`) không chứa số đo thời gian. `DashboardRuntime` luôn có khóa `investigation` trong `timings_ms` (kể cả job lỗi/rỗng).
+  - Test hồi quy `tests/test_issue52_investigation_timing.py` (6 test, đều fail trên code cũ).
+  - Live qua worker thật trên cửa sổ `H02`/`H03`/`H04`: `investigation` `206–251 ms`/cửa sổ (`docs/live-acceptance-20261214.md` Mục 8). Cập nhật cách lấy `investigation_latency_s` trong `docs/heldout-study-template.md`, ghi chú `docs/heldout-report-ai-operator-ollama-20261214.md`, `docs/next-steps-20261214.md`.
+  - `analysis_service.py` nằm trong manifest đóng băng; vòng đo sau cần freeze manifest mới (như `#47`–`#51`).
+
 - Sửa `#51` (gộp hồi quy `5402`/`5403`, `num_ctx` của `#40` và ngoại lệ overclaim tồn từ `#50`): **đổi playbook, ngưỡng ngữ cảnh và cách chấm `overclaim_check`**; chỉ làm sau khi khóa `#27`.
   - Thêm khóa `playbooks.trusted_admin_sources` (mặc định `[]` = hành vi cũ; IPv4 ≥ `/24`, IPv6 ≥ `/64`; sai kiểu, IP sai hoặc dải quá rộng → `ValueError` khi khởi tạo `AnalysisService`). Nhánh `B2_sensitive_account` của `5715` có `exempt_if: trusted_admin_root_key`: code bỏ nhánh này chỉ khi `dstuser=root`, `full_log` là `Accepted publickey for root from <IP>` với IP trùng `data.srcip` và thuộc danh sách; đăng nhập bằng mật khẩu, tài khoản khác, nguồn lạ hoặc `full_log` bị cắt vẫn `B2` + sàn `medium`. Finding ghi `exempted_branches`, provenance `playbooks[]` cũng ghi để audit. Không tái dùng `remediation.protected_ips` (có thể chứa gateway/NAT).
   - `5403` (sudo lần đầu) dùng playbook `5402` qua `also_rule_ids` (finding vẫn ghi rule `5403`); `mitre_mapper` xử lý `5403` như `5402` (`T1548.003`/`T1059.004` chỉ khi nhánh medium+, nếu không thì bỏ với lý do `routine_sudo`).

@@ -1281,15 +1281,23 @@ class AnalysisService:
             trusted_admin_sources=self.trusted_admin_networks,
         )
         investigation_bundle = None
+        # #52: thời gian investigation do pipeline tự chạy, tách khỏi "prompt" (giống rag). Bằng chứng do bên
+        # gọi cung cấp thì độ trễ đo ở bên gọi → None.
+        investigation_elapsed = 0.0
+        investigation_ms = None
         if not aggregate.get("security_test_correlation"):
             if investigation_evidence is not None:
                 investigation_bundle = window_investigation.normalize_supplied_investigation_evidence(
                     investigation_evidence, language=language,
                 )
             elif (self.cfg.get("investigation") or {}).get("enabled"):
+                investigation_started = perf_counter()
                 investigation_bundle = window_investigation.run_window_investigation(
                     self.cfg, aggregate, findings, language=language,
                 )
+                investigation_elapsed = perf_counter() - investigation_started
+                if investigation_bundle is not None:
+                    investigation_ms = round(investigation_elapsed * 1000, 3)
         if investigation_bundle is not None:
             window_investigation.attach_investigation_to_findings(findings, investigation_bundle)
         inv_block, inv_prompt_truncated = window_investigation.format_investigation_evidence_for_llm(
@@ -1530,7 +1538,7 @@ class AnalysisService:
             if not isinstance(gw_to, bool) and isinstance(gw_to, (int, float)) and gw_to >= 1:
                 timeout = min(timeout, float(gw_to)) if self.timeout >= 1 else float(gw_to)
         trusted_evidence = security_test_evidence_contract(aggregate)
-        prompt_elapsed_ms = (perf_counter() - prompt_started - rag_elapsed) * 1000
+        prompt_elapsed_ms = (perf_counter() - prompt_started - rag_elapsed - investigation_elapsed) * 1000
         result, provenance = analyze_window(
             prompt,
             model=model,
@@ -1581,6 +1589,7 @@ class AnalysisService:
         timings = dict(provenance.get("timings_ms", {}))
         timings["prompt"] = round(prompt_elapsed_ms + timings.get("prompt", 0), 3)
         timings["rag"] = round(rag_elapsed * 1000, 3)
+        timings["investigation"] = investigation_ms
         for stage in ("embedding", "chroma"):
             values = [query["timings_ms"][stage] for query in rag_provenance.get("queries", [])
                       if stage in query.get("timings_ms", {})]

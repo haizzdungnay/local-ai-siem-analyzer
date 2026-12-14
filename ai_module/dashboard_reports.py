@@ -55,6 +55,9 @@ def _sanitized_investigation_summary(provenance):
             "unanswered_signals": list(target.get("unanswered_signals") or ()),
             "missing_evidence_reasons": list(target.get("missing_evidence_reasons") or ()),
             "budget": dict(target.get("budget") or {}),
+            **({"duration_ms": target["duration_ms"]}
+               if isinstance(target.get("duration_ms"), (int, float)) and not isinstance(target.get("duration_ms"), bool)
+               else {}),
         })
     return {
         "version": inv.get("version", ""),

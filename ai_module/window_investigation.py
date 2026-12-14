@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import copy
+import math
 import re
 from datetime import datetime, timedelta, timezone
+from time import perf_counter
 from typing import Any, Callable
 
 from dashboard_time import format_utc, parse_utc
@@ -149,6 +151,11 @@ def _sanitize_target_record(raw: dict[str, Any], *, language: str) -> dict[str, 
             "remaining_queries": int(budget.get("remaining_queries", 0) or 0),
         },
     }
+    # #52: thời gian chạy truy vấn của target (ms), chỉ nhận số hữu hạn không âm.
+    duration = raw.get("duration_ms")
+    if (isinstance(duration, (int, float)) and not isinstance(duration, bool)
+            and math.isfinite(duration) and duration >= 0):
+        record["duration_ms"] = round(float(duration), 3)
     record["summary_text"] = _target_summary_text(record, language)
     return record
 
@@ -496,8 +503,10 @@ def run_window_investigation(
         return None
 
     svc = service if service is not None else InvestigationService(cfg, now_fn=now_fn)
-    records = [
-        _execute_pilot_queries(
+    records = []
+    for target in targets:
+        started = perf_counter()
+        record = _execute_pilot_queries(
             svc,
             target,
             max_queries=max_queries,
@@ -505,8 +514,8 @@ def run_window_investigation(
             retention_days=retention_days,
             language=language,
         )
-        for target in targets
-    ]
+        record["duration_ms"] = round((perf_counter() - started) * 1000, 3)  # #52
+        records.append(record)
     return build_window_investigation_bundle(records, language=language)
 
 
@@ -627,7 +636,11 @@ def public_result_view(bundle: dict[str, Any] | None) -> dict[str, Any] | None:
     """Return sanitized investigation evidence payload suitable for analysis results."""
     if not isinstance(bundle, dict) or not bundle.get("targets"):
         return None
-    return copy.deepcopy(bundle)
+    view = copy.deepcopy(bundle)
+    for target in view["targets"]:
+        if isinstance(target, dict):
+            target.pop("duration_ms", None)  # số đo thời gian chỉ nằm ở provenance (#52)
+    return view
 
 
 def provenance_view(
@@ -660,6 +673,7 @@ def provenance_view(
                 "unanswered_signals": list(t["unanswered_signals"]),
                 "missing_evidence_reasons": list(t["missing_evidence_reasons"]),
                 "budget": dict(t["budget"]),
+                **({"duration_ms": t["duration_ms"]} if "duration_ms" in t else {}),
             }
             for t in bundle["targets"]
         ],

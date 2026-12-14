@@ -384,7 +384,8 @@ class DashboardRuntime:
 
     def _run_job(self, job):
         run_started = time.perf_counter()
-        stages = dict.fromkeys(("indexer", "aggregate", "analysis", "rag", "rag_embedding", "rag_chroma", "prompt", "model"))
+        stages = dict.fromkeys(("indexer", "aggregate", "analysis", "rag", "rag_embedding", "rag_chroma", "prompt", "model",
+                                "investigation"))
         stage = None
         stage_started = run_started
 
