@@ -705,6 +705,7 @@ def create_app(config_path=DEFAULT_CONFIG, *, cfg=None, start_runtime=True):
         operator_auth_service,
         rem_planner,
         execution_mode=getattr(rem_adapter, "execution_mode", "fake_dry_run"),
+        max_evidence_age_seconds=rem_cfg["max_evidence_age_seconds"],
     )
     remediation_worker = RemediationWorker(
         rem_store,
@@ -713,6 +714,7 @@ def create_app(config_path=DEFAULT_CONFIG, *, cfg=None, start_runtime=True):
         rem_adapter,
         inventory=rem_planner.inventory,
         remediation_enabled=lambda: bool((cfg.get("remediation") or {}).get("enabled") is True),
+        max_evidence_age_seconds=rem_cfg["max_evidence_age_seconds"],
     )
     remediation_maintenance = (
         RemediationMaintenanceLoop(remediation_worker, poll_seconds=rem_cfg["cleanup_poll_seconds"])

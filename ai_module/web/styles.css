@@ -750,6 +750,8 @@ summary:focus-visible {
 /* Web Approval Page (R5.1 / #24) */
 .approval-page main { display: flex; flex-direction: column; gap: 20px; }
 .approval-inline-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.approval-page .evidence-warning { color: var(--warning); font-weight: 600; }
+.approval-page .evidence-stale { color: var(--danger); font-weight: 600; }
 .approval-inline-form label { flex: 1 1 220px; }
 .approval-step-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
 .approval-step-box {

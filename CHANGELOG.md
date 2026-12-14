@@ -5,6 +5,13 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Sửa `#47`: ngưỡng tuổi evidence của remediation cấu hình được và hiển thị cho người duyệt.
+  - Thêm khóa `remediation.max_evidence_age_seconds` (số nguyên `30..600`, mặc định `60` như cũ; kiểm tra trong `normalize_remediation_config`, sai kiểu/ngoài khoảng → `ValueError`). `create_app` truyền giá trị này vào `RemediationWorker` (nơi duy nhất quyết định `evidence_stale`) và `ApprovalService` (chỉ để hiển thị). Thêm dòng mẫu vào `ai_module/config.example.yaml`.
+  - `ApprovalService` trả thêm `evidence_freshness` trong plan view (`max_age_seconds`, `created_at_utc`, `fresh_until_utc`, `age_seconds`, `remaining_seconds`, `stale`), thay cảnh báo cứng `>60s` bằng notice `evidence_stale` theo ngưỡng cấu hình khi plan còn chờ duyệt, và notice `execution_evidence_stale` khi execution đã dừng `paused_for_reapproval` vì evidence cũ (`execution_cleanup` có thêm `error_code`).
+  - `/approvals`: dòng **Độ tươi evidence** đếm ngược từng giây (vàng khi còn ≤ `max(10s, 25%)` ngưỡng, đỏ khi quá hạn hoặc execution dừng vì evidence cũ), có bản tiếng Việt/tiếng Anh; tăng phiên bản asset `?v=approval-20261214-1`.
+  - Test hồi quy trong `tests/test_remediation_worker.py`: kiểm tra config, wiring `create_app`, biên `180s`/`181s` với ngưỡng `180`, `evidence_freshness` và notice execution (6 test mới, đều fail trên code cũ).
+  - Replay live ca evidence cũ trên lab (`docs/live-acceptance-20261214.md` Mục 5, ngưỡng lab `120s`): Confirm lúc evidence `116s` → dispatch, verify đủ và cleanup TTL `completed`; evidence `143s` → `paused_for_reapproval` (`evidence_stale`), `0` dispatch. Cập nhật `docs/release-runbook-mvp.md` (Mục 2, Mục 5) và `docs/next-steps-20261214.md`.
+
 - Sửa `#49`: thread nền của dashboard không còn chết vĩnh viễn khi SQLite báo `database is locked`.
   - `DashboardRuntime` (`ai_module/dashboard_worker.py`): `_worker_loop`/`_delivery_loop` bắt lỗi `claim_next_job()`/`claim_next_delivery()` rồi thử lại với backoff lũy thừa (từ `worker_poll_seconds`, tối đa `30s`). Claim là một transaction `BEGIN IMMEDIATE` nên thử lại an toàn.
   - Nếu `_run_job` ném lỗi vượt qua handler của chính nó, job bị đánh dấu `failed` (`Worker internal error: <Type>`) thay vì kẹt `running`.

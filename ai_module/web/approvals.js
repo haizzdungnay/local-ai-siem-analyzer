@@ -91,6 +91,12 @@
       dtPlanRisk: 'Rủi ro / Step-Up',
       dtPlanExpiry: 'Hết hạn (UTC)',
       dtPlanTarget: 'Đích & Inventory',
+      dtEvidenceFreshness: 'Độ tươi evidence',
+      evidenceRemaining: 'Còn {s}s (ngưỡng {max}s tính từ lúc tạo plan)',
+      evidenceExpiringSoon: 'sắp hết hạn, hãy Review + Confirm ngay',
+      evidenceStale: 'Đã quá hạn (ngưỡng {max}s): worker sẽ dừng ở evidence_stale và không thực thi. Chạy lại điều tra rồi nộp plan mới.',
+      evidenceExecutionStale: 'Execution đã dừng ở paused_for_reapproval (evidence_stale), chưa thực thi gì. Chạy lại điều tra, nộp plan_version tiếp theo rồi duyệt ngay.',
+      evidenceClosed: 'Không còn chờ duyệt (ngưỡng {max}s).',
       thReqId: 'Request ID',
       thReqTool: 'Tool',
       thReqScope: 'Phạm vi (Scope)',
@@ -231,6 +237,12 @@
       dtPlanRisk: 'Risk / Step-Up',
       dtPlanExpiry: 'Expires At (UTC)',
       dtPlanTarget: 'Target & Inventory',
+      dtEvidenceFreshness: 'Evidence freshness',
+      evidenceRemaining: '{s}s left (limit {max}s from plan creation)',
+      evidenceExpiringSoon: 'expiring soon, review and confirm now',
+      evidenceStale: 'Stale (limit {max}s): the worker will stop at evidence_stale without dispatching. Re-run the investigation and submit a new plan.',
+      evidenceExecutionStale: 'Execution stopped at paused_for_reapproval (evidence_stale); nothing was dispatched. Re-run the investigation, submit the next plan_version and approve it promptly.',
+      evidenceClosed: 'No longer awaiting approval (limit {max}s).',
       thReqId: 'Request ID',
       thReqTool: 'Tool',
       thReqScope: 'Scope',
@@ -309,6 +321,8 @@
     executions: [],
     events: [],
     auditEvents: [],
+    evidenceFreshness: null, // { maxAge, deadlineMs, open, stale, executionStale } for the selected plan
+    evidenceTimer: null,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -502,6 +516,7 @@
       ['dt-plan-risk', 'dtPlanRisk'],
       ['dt-plan-expiry', 'dtPlanExpiry'],
       ['dt-plan-target', 'dtPlanTarget'],
+      ['dt-evidence-freshness', 'dtEvidenceFreshness'],
       ['th-req-id', 'thReqId'],
       ['th-req-tool', 'thReqTool'],
       ['th-req-scope', 'thReqScope'],
@@ -675,12 +690,85 @@
     container.appendChild(ul);
   }
 
+  function stopEvidenceCountdown() {
+    if (state.evidenceTimer !== null) {
+      window.clearInterval(state.evidenceTimer);
+      state.evidenceTimer = null;
+    }
+  }
+
+  // Mirrors the worker preflight (#47): dispatch is refused once evidence is
+  // older than max_age_seconds. The server sends remaining_seconds at fetch
+  // time; the countdown uses the local monotonic clock from there.
+  function startEvidenceCountdown(plan) {
+    stopEvidenceCountdown();
+    const fresh = plan.evidence_freshness;
+    const cleanup = plan.rollback && plan.rollback.execution_cleanup;
+    if (!fresh) {
+      state.evidenceFreshness = null;
+    } else {
+      state.evidenceFreshness = {
+        maxAge: fresh.max_age_seconds,
+        deadlineMs: performance.now() + Math.max(0, fresh.remaining_seconds) * 1000,
+        open: plan.status === 'awaiting_review' || plan.status === 'awaiting_confirmation',
+        stale: Boolean(fresh.stale),
+        executionStale: Boolean(
+          cleanup && cleanup.status === 'paused_for_reapproval' && cleanup.error_code === 'evidence_stale',
+        ),
+      };
+    }
+    renderEvidenceFreshness();
+    const info = state.evidenceFreshness;
+    if (info && info.open && !info.stale) {
+      state.evidenceTimer = window.setInterval(renderEvidenceFreshness, 1000);
+    }
+  }
+
+  function renderEvidenceFreshness() {
+    const dd = $('detail-evidence-freshness');
+    if (!dd) return;
+    dd.classList.remove('evidence-warning', 'evidence-stale');
+    const info = state.evidenceFreshness;
+    if (!info) {
+      dd.textContent = '-';
+      return;
+    }
+    const fill = (key, remaining) => t(key).replace('{s}', String(remaining)).replace('{max}', String(info.maxAge));
+    if (info.executionStale) {
+      dd.textContent = t('evidenceExecutionStale');
+      dd.classList.add('evidence-stale');
+      stopEvidenceCountdown();
+      return;
+    }
+    if (!info.open) {
+      dd.textContent = fill('evidenceClosed', 0);
+      stopEvidenceCountdown();
+      return;
+    }
+    const remaining = Math.max(0, Math.ceil((info.deadlineMs - performance.now()) / 1000));
+    if (info.stale || remaining <= 0) {
+      dd.textContent = fill('evidenceStale', 0);
+      dd.classList.add('evidence-stale');
+      stopEvidenceCountdown();
+      return;
+    }
+    const warnAt = Math.max(10, Math.round(info.maxAge * 0.25));
+    if (remaining <= warnAt) {
+      dd.textContent = `${fill('evidenceRemaining', remaining)} — ${t('evidenceExpiringSoon')}`;
+      dd.classList.add('evidence-warning');
+    } else {
+      dd.textContent = fill('evidenceRemaining', remaining);
+    }
+  }
+
   function renderPlanDetail() {
     const emptyMsg = $('plan-detail-empty');
     const panel = $('plan-detail-panel');
     const plan = state.selectedPlan;
 
     if (!plan) {
+      stopEvidenceCountdown();
+      state.evidenceFreshness = null;
       emptyMsg.classList.remove('hidden');
       panel.classList.add('hidden');
       return;
@@ -697,6 +785,7 @@
     $('detail-expiry').textContent = plan.expires_at;
     const target = plan.canonical_payload?.target || {};
     $('detail-target').textContent = `${target.agent_id || plan.target_agent_id} · ${target.hostname || '-'} · ${target.ip_address || plan.target_ip} · ${target.inventory_revision || plan.inventory_revision}`;
+    startEvidenceCountdown(plan);
 
     // Presentation (VI/EN)
     const presBox = $('detail-presentation');

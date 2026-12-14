@@ -2,6 +2,22 @@
 
 Ngày cập nhật 2026-12-14
 
+## Giai đoạn 2 — `#47` ngưỡng tuổi evidence cấu hình được + đếm ngược (`2026-12-14`)
+
+- **Trạng thái:** đã sửa, kiểm thử offline và replay live; chưa commit, chờ Nguyên duyệt commit/push/đóng `#47`.
+- **Đã xong:**
+  - `remediation.max_evidence_age_seconds` (`30..600`, mặc định `60`): kiểm tra trong `normalize_remediation_config` (`ai_module/remediation_actions/wazuh_adapter.py`), `create_app` (`ai_module/dashboard.py`) truyền vào `RemediationWorker` và `ApprovalService`; dòng mẫu trong `ai_module/config.example.yaml`.
+  - `ai_module/approval_service.py`: plan view có `evidence_freshness`; notice `evidence_stale` theo ngưỡng cấu hình (thay cảnh báo cứng `>60s`) và `execution_evidence_stale` khi execution dừng vì evidence cũ.
+  - `/approvals` (`approvals.html`/`approvals.js`/`styles.css`): dòng "Độ tươi evidence" đếm ngược, vàng khi sắp hết hạn, đỏ khi quá hạn; vi/en.
+  - Docs: `docs/release-runbook-mvp.md` Mục 2 + biên bản Mục 5, `docs/next-steps-20261214.md`, `docs/live-acceptance-20261214.md` Mục 5.
+- **Verification:**
+  - 6 test mới trong `tests/test_remediation_worker.py` fail trên code cũ, pass trên code mới; các suite remediation/approval liên quan `46 passed`.
+  - Full `python -m pytest tests -q -p no:cacheprovider`: `1132 passed, 2 skipped`; `check_tracked_secrets.py` PASS, `git diff --check` sạch, `compileall` OK, `node --check` `app.js`/`approvals.js` OK.
+  - Replay live (dashboard tạm `:8766`, ngưỡng lab `120s`, Kali bắn SSH thật, duyệt qua UI): ca A Confirm lúc evidence `116s` → `succeeded`, verify đủ 6 cờ `true`, cleanup TTL `completed`; ca B evidence `143s` → `paused_for_reapproval` (`evidence_stale`), `dispatched_at=null`, `0` rule. Dọn sạch: dashboard tạm đã dừng, victim `-P INPUT ACCEPT`.
+  - UI kiểm ở 390px: dòng mới không tràn. Trang `/approvals` vốn đã tràn ngang ở 390px do form re-auth (không thuộc `#47`).
+- **Giới hạn / phát hiện phụ (chưa sửa):** phần trình bày plan luôn ghi `DRY-RUN GIẢ LẬP (R2)` kể cả ở chế độ `wazuh_active_response` (`ai_module/remediation_planner.py`, `execution_mode_notice`). Đếm ngược lấy `remaining_seconds` do server tính lúc tải plan rồi đếm bằng đồng hồ trình duyệt; nếu máy duyệt ngủ (sleep) giữa chừng có thể lệch, tải lại trang là đúng. Worker vẫn là nơi quyết định cuối.
+- **Next:** `#48` → `#50` → `#51` → `#52`.
+
 ## Giai đoạn 2 — `#49` worker/delivery chết khi SQLite locked (`2026-12-14`)
 
 - **Trạng thái:** đã sửa, kiểm thử offline; Nguyên duyệt `2026-12-14` commit + push và đóng `#49` kèm comment.

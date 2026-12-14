@@ -56,7 +56,7 @@ Mọi thay đổi opt-in **chỉ** thực hiện trên file local bị gitignore
    - Mở `/approvals`, đăng nhập, kiểm tra cookie `HttpOnly` + `SameSite=Strict`, xem diff/effects/rollback, thực hiện Review (Bước 1) → Step-Up Reauth (`/api/auth/reauth`) → Confirm (Bước 2).
    - Xác nhận execution hoàn tất ở `execution_mode: "fake_dry_run"` (`simulated: true`) và tự cleanup sau TTL.
    - Execution đã duyệt được `RemediationExecutorLoop` dispatch tự động (chu kỳ `remediation.execution_poll_seconds`, mặc định `2s`; chỉ chạy khi `remediation.enabled: true`); execution quá `deadline_at` được chuyển `expired`. Nếu execution nằm `queued` quá vài giây, kiểm tra log dashboard.
-   - **Evidence phải còn tươi:** worker từ chối dispatch nếu plan đã tạo quá `60s` (`max_evidence_age_seconds`, cố định trong `RemediationWorker`) → `paused_for_reapproval` (`evidence_stale`). Người duyệt nên đăng nhập + Step-Up **trước**, rồi Review/Confirm ngay sau khi plan được tạo; nếu quá hạn, nộp plan mới với evidence mới.
+   - **Evidence phải còn tươi:** worker từ chối dispatch nếu plan đã tạo quá `remediation.max_evidence_age_seconds` (mặc định `60s`, cho phép `30..600`) → `paused_for_reapproval` (`evidence_stale`). Trang `/approvals` có dòng **Độ tươi evidence** đếm ngược số giây còn lại (vàng khi sắp hết hạn, đỏ khi đã quá hạn) và giải thích rõ khi execution bị dừng vì evidence cũ. Người duyệt nên đăng nhập + Step-Up **trước**, rồi Review/Confirm khi còn hạn; nếu quá hạn, chạy lại điều tra và nộp `plan_version` mới.
 
 ---
 
@@ -125,5 +125,5 @@ Toàn bộ checklist Mục 5 đã replay **live** `wazuh_active_response` trên 
 
 - [x] Luồng chính E2E qua UI `/approvals` → `RemediationExecutorLoop` → block verified → rollback TTL verified.
 - [x] Reject · [x] Expiry · [x] Sai người / sai quyền · [x] Hash cũ + supersede · [x] Sửa scope (`inventory_state_drift`) · [x] Duplicate / race · [x] Timeout → `uncertain` → reconcile → cleanup · [x] Retention prune & backup/restore.
-- Phát hiện: ngưỡng evidence `60s` cố định (dễ `evidence_stale` khi người duyệt chậm); nộp plan trùng `(request_id, plan_version)` trả `500` thay vì `409`; thread `dashboard-worker` chết khi gặp `database is locked` (xem `docs/heldout-report-ai-operator-ollama-20261214.md`).
+- Phát hiện: ngưỡng evidence `60s` cố định (dễ `evidence_stale` khi người duyệt chậm; **đã sửa `#47`**, replay lại ca evidence cũ PASS — xem `docs/live-acceptance-20261214.md` Mục 5); nộp plan trùng `(request_id, plan_version)` trả `500` thay vì `409`; thread `dashboard-worker` chết khi gặp `database is locked` (xem `docs/heldout-report-ai-operator-ollama-20261214.md`).
 - Người thao tác là AI agent, không phải người. Chốt `2026-12-14`: nghiệm thu `#28`/`#23` dựa trên replay này, không bấm lại bằng người; giới hạn ghi tại `docs/bcbv-fact-sheet.md` Mục 4.

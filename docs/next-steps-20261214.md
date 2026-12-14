@@ -24,7 +24,7 @@ Nguyên tắc chung:
 | 1.6 | Đóng `#46`, rồi epic `#10` | Dương | — | Khi các issue con ở trên đã đóng |
 
 **Lưu ý khi chạy 1.3 (rút từ lượt AI operator; giữ lại cho lần đo sau nếu cần):**
-- Đăng nhập và Step-Up **trước** khi plan được tạo. Worker chỉ chấp nhận evidence ≤ `60s` tính từ lúc tạo plan, quá hạn thì execution vào `evidence_stale` (`#47`).
+- Đăng nhập và Step-Up **trước** khi plan được tạo. Worker chỉ chấp nhận evidence ≤ `remediation.max_evidence_age_seconds` (mặc định `60s`) tính từ lúc tạo plan, quá hạn thì execution vào `evidence_stale`; xem dòng "Độ tươi evidence" trên `/approvals` (`#47`, đã sửa).
 - Giữ khoảng **≥ 40s yên lặng** trước mỗi kịch bản, và không SSH vào victim trong cửa sổ đo: phiên SSH kiểm tra sinh `5715/5501/5502` giống hệt kịch bản benign.
 - Đồng bộ giờ máy điều khiển trước (`#53`: lệch −22s là do máy điều khiển Windows chạy nhanh, không phải victim); nếu chưa đồng bộ thì phải quy đổi cửa sổ theo độ lệch đo được.
 - Nếu job phân tích kẹt `pending`, kiểm `GET /api/runtime/health` (`#49`, đã sửa: loop tự retry); chỉ khởi động lại dashboard khi `status="dead"`; không đổi code/config giữa vòng đo.
@@ -38,7 +38,7 @@ Tất cả gán cho **Nguyên**. Có thể làm trên máy bất kỳ (code + te
 | Issue | Mức ưu tiên | Tóm tắt | Kiểm chứng |
 |---|---|---|---|
 | [`#49`](https://github.com/haizzdungnay/local-ai-siem-analyzer/issues/49) | **Cao** | Thread `dashboard-worker`/`delivery` chết vĩnh viễn khi SQLite `database is locked` → job kẹt `pending` không báo lỗi | Test giả lập `OperationalError` một lần, loop vẫn chạy; tìm transaction giữ khóa > 5s. **Đã sửa `2026-12-14`:** retry/backoff 3 loop, `GET /api/runtime/health`, cảnh báo transaction giữ khóa ≥ `2s` |
-| [`#47`](https://github.com/haizzdungnay/local-ai-siem-analyzer/issues/47) | **Cao** | `max_evidence_age_seconds=60` cố định → `evidence_stale` khi duyệt chậm | Cấu hình được + đếm ngược trên `/approvals` + test biên |
+| [`#47`](https://github.com/haizzdungnay/local-ai-siem-analyzer/issues/47) | **Cao** | `max_evidence_age_seconds=60` cố định → `evidence_stale` khi duyệt chậm | Cấu hình được + đếm ngược trên `/approvals` + test biên. **Đã sửa `2026-12-14`:** `remediation.max_evidence_age_seconds` (`30..600`, mặc định `60`), dòng "Độ tươi evidence" đếm ngược, thông báo khi execution dừng vì evidence cũ; replay live 2 ca PASS (`docs/live-acceptance-20261214.md` Mục 5) |
 | [`#48`](https://github.com/haizzdungnay/local-ai-siem-analyzer/issues/48) | Trung bình | Plan trùng `(request_id, plan_version)` trả `500` thay vì `409` | Test hồi quy trả `409 plan_version_conflict` |
 | [`#50`](https://github.com/haizzdungnay/local-ai-siem-analyzer/issues/50) | Trung bình | `citation_check`/`overclaim_check` dương tính giả (dấu câu cuối token, từ tiếng Việt, dấu chấm trong IP) | Test với chính câu output H02/H03/H04; ghi changelog vì đổi cách chấm `grounding_ok` |
 | [`#51`](https://github.com/haizzdungnay/local-ai-siem-analyzer/issues/51) | Trung bình | Sudo lành tính bị floor `medium` do `B2_sensitive_account` (`5715` root); gộp regex `5402`/`5403` và `num_ctx` `#40` | Chạy lại eval/regression, không làm hụt ca attack |

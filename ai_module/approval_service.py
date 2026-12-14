@@ -50,6 +50,7 @@ class ApprovalService:
         *,
         execution_mode: str = "fake_dry_run",
         clock: Callable[[], datetime] | None = None,
+        max_evidence_age_seconds: int = 60,
     ):
         self.rem_store = rem_store
         self.auth_service = auth_service
@@ -57,6 +58,8 @@ class ApprovalService:
         self.registry = registry or (planner.registry if planner is not None else ActionRegistry())
         self.execution_mode = str(execution_mode or "fake_dry_run")
         self._clock = clock or (lambda: datetime.now(timezone.utc))
+        # Display-only mirror of RemediationWorker's threshold; the worker enforces it.
+        self.max_evidence_age_seconds = int(max_evidence_age_seconds)
 
     def _now(self, now: datetime | None = None) -> datetime:
         return parse_utc(now if now is not None else self._clock(), "now")
@@ -748,6 +751,7 @@ class ApprovalService:
                 "cleanup_status": ex.get("cleanup_status"),
                 "cleanup_owner": ex.get("cleanup_owner"),
                 "cleanup_result": copy.deepcopy(ex.get("cleanup_result") or {}),
+                "error_code": ex.get("error_code"),
             }
 
         # Missing evidence & advisory freshness notices (read-only)
@@ -771,16 +775,51 @@ class ApprovalService:
                     "vi": item.strip(),
                     "en": item.strip(),
                 })
+        # Evidence freshness mirrors RemediationWorker's preflight rule (#47):
+        # age is measured from plan creation and dispatch is refused once it
+        # exceeds max_evidence_age_seconds.
+        evidence_freshness = None
+        max_age = self.max_evidence_age_seconds
         created_iso = canon.get("created_at_utc")
         if isinstance(created_iso, str) and created_iso:
             created_dt = parse_utc(created_iso, "created_at_utc")
-            age_seconds = int((now_dt - created_dt).total_seconds())
-            if age_seconds > 60:
+            age = (now_dt - created_dt).total_seconds()
+            stale = age > max_age
+            evidence_freshness = {
+                "max_age_seconds": max_age,
+                "created_at_utc": format_utc(created_dt),
+                "fresh_until_utc": format_utc(created_dt + timedelta(seconds=max_age)),
+                "age_seconds": int(age),
+                "remaining_seconds": max(0, int(max_age - age)),
+                "stale": stale,
+            }
+            awaiting_dispatch = plan["status"] in {"awaiting_review", "awaiting_confirmation"} or (
+                isinstance(ex, dict) and ex.get("status") == "queued"
+            )
+            if stale and awaiting_dispatch:
                 missing_evidence.append({
-                    "code": "advisory_evidence_age",
-                    "vi": f"Snapshot bằng chứng đã tạo cách đây {age_seconds}s (>60s); worker sẽ kiểm tra lại trước khi thực thi.",
-                    "en": f"Evidence snapshot is {age_seconds}s old (>60s); worker preflight will re-verify before dispatch.",
+                    "code": "evidence_stale",
+                    "vi": (
+                        f"Bằng chứng đã quá hạn: tạo cách đây {int(age)}s, ngưỡng {max_age}s. Worker sẽ dừng ở "
+                        "paused_for_reapproval (evidence_stale) và không thực thi; hãy chạy lại điều tra rồi nộp plan mới."
+                    ),
+                    "en": (
+                        f"Evidence is stale: created {int(age)}s ago, limit {max_age}s. The worker will stop at "
+                        "paused_for_reapproval (evidence_stale) without dispatching; re-run the investigation and submit a new plan."
+                    ),
                 })
+        if isinstance(ex, dict) and ex.get("status") == "paused_for_reapproval" and ex.get("error_code") == "evidence_stale":
+            missing_evidence.append({
+                "code": "execution_evidence_stale",
+                "vi": (
+                    f"Execution {ex.get('execution_id')} dừng ở paused_for_reapproval (evidence_stale), chưa thực thi gì. "
+                    "Chạy lại điều tra để có evidence mới, nộp plan_version tiếp theo cùng request_id rồi duyệt lại ngay."
+                ),
+                "en": (
+                    f"Execution {ex.get('execution_id')} stopped at paused_for_reapproval (evidence_stale); nothing was dispatched. "
+                    "Re-run the investigation for fresh evidence, submit the next plan_version for the same request_id, and approve it promptly."
+                ),
+            })
 
         reapproval_conditions = {
             "vi": [
@@ -865,6 +904,7 @@ class ApprovalService:
             "execution_cleanup": execution_cleanup,
         }
         enriched["missing_evidence"] = missing_evidence
+        enriched["evidence_freshness"] = evidence_freshness
         enriched["reapproval_conditions"] = reapproval_conditions
         enriched["step_up_policy"] = step_up_policy
         enriched["active_challenge"] = active_challenge

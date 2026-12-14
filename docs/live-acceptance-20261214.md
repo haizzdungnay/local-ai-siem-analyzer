@@ -60,7 +60,7 @@ Thực hiện trên lab thứ 2 (máy Trung Nguyên, SIEM `:9200`/`:55000`, `vic
 | Ca kiểm chứng (Mục 5) | Kết quả | Quan sát (100% Sanitized) |
 |---|---|---|
 | **Luồng chính E2E** (SSH thật → Evidence → UI 2 bước + Step-Up → Block verified → Rollback verified) | PASS | Kali bắn 6 lần SSH sai mật khẩu vào `root` → Indexer ingest → `InvestigationService` snapshot `complete` → `plan-78a0bb7ff3f93eb7-v1` (TTL `60s`) duyệt trên **UI `/approvals`** (built-in browser: Xem chi tiết → Bước 1 Review → Step-Up → Bước 2 Confirm) → `RemediationExecutorLoop` dispatch `exec-0cddffd69b2f4b36`: `status="succeeded"`, `effect_verified=true`, `simulated=false`, `rule_present`/`owner_match`/`blocked_traffic`/`admin_reachable` = `true`, `containment_only=true`, `eradication_not_proven=true`; Kali TCP:22 `TimeoutError`, SSH quản trị thông. Hết TTL: `cleanup_status="completed"` (`owned_rule_removed_and_verified`), `iptables -S INPUT` → `-P INPUT ACCEPT`, Kali `CONNECTED`. |
-| **Evidence cũ (fail-closed)** | PASS (phát hiện) | Lượt E2E đầu (`plan-04155477af060c3e-v1`) Confirm sau `85s` kể từ lúc tạo plan → worker dừng `paused_for_reapproval` (`evidence_stale`), `0` dispatch. Ngưỡng `max_evidence_age_seconds=60` cố định trong `RemediationWorker` (không cấu hình qua `config.yaml`) — người duyệt phải hoàn tất 2 bước trong `60s` sau khi plan được tạo. |
+| **Evidence cũ (fail-closed)** | PASS (phát hiện) | Lượt E2E đầu (`plan-04155477af060c3e-v1`) Confirm sau `85s` kể từ lúc tạo plan → worker dừng `paused_for_reapproval` (`evidence_stale`), `0` dispatch. Ngưỡng `max_evidence_age_seconds=60` cố định trong `RemediationWorker` (không cấu hình qua `config.yaml`) — người duyệt phải hoàn tất 2 bước trong `60s` sau khi plan được tạo. Đã sửa ở `#47`, replay lại tại Mục 5. |
 | **Reject** | PASS | Reject ở Bước 1 và sau Review (Bước 2) → `200`, `plan.status="rejected"`, `0` execution, `0` rule. |
 | **Expiry** | PASS | Plan `plan_ttl_seconds=60`, Review rồi chờ quá `expires_at` → Confirm `409` ("Plan đã hết hạn trước khi confirm"), `plan.status="expired"`, `0` dispatch. |
 | **Sai người / sai quyền** | PASS | `soc-viewer` Review/Confirm → `403`; `soc-reviewer` Confirm → `403`; `soc-approver-2` dùng challenge của `soc-admin` → `403`; `0` execution, `0` rule. |
@@ -73,3 +73,18 @@ Thực hiện trên lab thứ 2 (máy Trung Nguyên, SIEM `:9200`/`:55000`, `vic
 
 - **Cách chạy các ca lỗi:** RBAC/reject/expiry/hash/race/retention qua HTTP API trên runtime `:8766`; drift và timeout chạy in-process (`create_app(start_runtime=False)`, DB scratch riêng) để chèn lỗi đúng thời điểm, vẫn gọi live AR thật.
 - **Phát hiện phụ:** nộp plan trùng cặp `(request_id, plan_version)` trả `HTTP 500` (`sqlite3.IntegrityError: UNIQUE constraint failed`) thay vì `409` có mã lỗi; vẫn fail-closed (không tạo plan).
+
+---
+
+## 5. Replay ca Evidence cũ sau khi sửa `#47` (`2026-12-14`)
+
+Thực hiện trên cùng lab (máy Trung Nguyên), HEAD `83104f0` + bản sửa `#47` chưa commit, do AI operator thao tác qua **UI `/approvals`** (built-in browser). Dashboard tạm `127.0.0.1:8766`, DB và config scratch ngoài repo, `execution_mode: "wazuh_active_response"`, `allowed_live_agent_ids: ["001"]`, `endpoint_probe.mode: "ssh_observe"` + `traffic_probe` từ `<KALI_IP>`, **`remediation.max_evidence_age_seconds: 120`** (giá trị lab, mặc định repo vẫn `60`). Mỗi ca: Kali bắn 6 lần SSH sai mật khẩu vào `root` → Indexer ingest → `InvestigationService` snapshot `complete` → nộp plan (TTL block `60s`).
+
+| Ca | Kết quả | Quan sát (100% Sanitized) |
+|---|---|---|
+| **A — Duyệt chậm nhưng còn hạn** (evidence quá ngưỡng cũ `60s`, dưới ngưỡng mới `120s`) | PASS | `plan-5bbff37cb1e7284d-v1`: dòng **Độ tươi evidence** đếm ngược (`Còn 84s …`), đổi sang cảnh báo vàng khi gần hết hạn (`Còn 28s … sắp hết hạn`). Review lúc evidence `108s`, Confirm lúc `116s` → `exec-e9f80ae9f187459d` `succeeded`, `simulated=false`, verify `rule_present`/`owner_match`/`blocked_traffic`/`admin_reachable`/`containment_only`/`eradication_not_proven` đều `true`; Kali TCP `22` timeout khi đang chặn. Hết TTL → `cleanup_status="completed"`, `--observe` `absent`, Kali `CONNECTED` lại. Trước `#47` ca này sẽ bị `evidence_stale`. |
+| **B — Quá ngưỡng mới** (fail-closed) | PASS | `plan-b738dfcf35ed4eac-v1`: dòng **Độ tươi evidence** chuyển đỏ `Đã quá hạn (ngưỡng 120s)…` trong khi plan còn `awaiting_review`. Review + Confirm → `exec-63decd8c32d34dc2` `paused_for_reapproval` (`evidence_stale`, journal `age_seconds=143`, `max_age_seconds=120`), `attempt_count=1`, `dispatched_at=null`, `cleanup_status="not_needed"`, `0` rule. UI hiển thị thông báo execution dừng vì evidence cũ, hướng dẫn điều tra lại và nộp `plan_version` mới (tiếng Việt và tiếng Anh). |
+| **Runtime health** (`#49`) | PASS | `GET /api/runtime/health` trên runtime tạm → `200`, `status="ok"`, 3 loop `alive`, `0` lỗi trong suốt lượt replay. |
+| **Dọn sạch** | PASS | Dừng dashboard tạm, `iptables -S INPUT` victim `-P INPUT ACCEPT`, `ai_module/config.yaml` cục bộ không đổi. |
+
+- **Phát hiện phụ (chưa sửa, ngoài phạm vi `#47`):** phần trình bày plan luôn ghi `DRY-RUN GIẢ LẬP (R2)` kể cả khi `execution_mode="wazuh_active_response"` (`ai_module/remediation_planner.py`, `execution_mode_notice`); hành vi thực thi đúng chế độ live.

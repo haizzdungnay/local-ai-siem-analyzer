@@ -68,7 +68,7 @@ def _make_evidence(monkeypatch, *, now, agent_id="001", request_id="req-w-1", so
     return build_evidence_snapshot(req)
 
 
-def _setup_worker_env(tmp_path, *, clock=None, remediation_enabled=True):
+def _setup_worker_env(tmp_path, *, clock=None, remediation_enabled=True, max_evidence_age_seconds=None):
     now_fn = clock or (lambda: datetime(2026, 12, 12, 10, 0, 0, tzinfo=timezone.utc))
     store = DashboardStore(tmp_path / "worker.db")
     cfg = {
@@ -99,7 +99,8 @@ def _setup_worker_env(tmp_path, *, clock=None, remediation_enabled=True):
     registry = ActionRegistry()
     planner = RemediationPlanner(inventory, net_policy, registry, clock=now_fn)
     rem_store = RemediationStore(store)
-    approval = ApprovalService(rem_store, auth, planner, registry, clock=now_fn)
+    age_kwargs = {} if max_evidence_age_seconds is None else {"max_evidence_age_seconds": max_evidence_age_seconds}
+    approval = ApprovalService(rem_store, auth, planner, registry, clock=now_fn, **age_kwargs)
     adapter = StatefulFakeAdapter()
     worker = RemediationWorker(
         rem_store,
@@ -109,6 +110,7 @@ def _setup_worker_env(tmp_path, *, clock=None, remediation_enabled=True):
         inventory=inventory,
         remediation_enabled=remediation_enabled,
         clock=now_fn,
+        **age_kwargs,
     )
     return store, auth, inventory, planner, rem_store, approval, adapter, worker
 
@@ -1083,3 +1085,141 @@ def test_remediation_execution_poll_seconds_is_validated():
     for bad in (0, 61, True, "2", 1.5):
         with pytest.raises(ValueError, match="execution_poll_seconds"):
             normalize_remediation_config({"remediation": {"execution_poll_seconds": bad}})
+
+
+# --- #47: configurable evidence freshness threshold -------------------------
+
+
+def _app_cfg_with_remediation(tmp_path, name, remediation):
+    return {
+        "ollama": {"base_url": "http://localhost:11434", "model": "qwen2.5:3b", "timeout": 5},
+        "wazuh_indexer": {
+            "host": "192.0.2.10", "port": 9200, "protocol": "https",
+            "user": "reader", "password": "CHANGE_ME", "verify_ssl": False,
+        },
+        "extractor": {"fields": ["rule.id", "full_log"]},
+        "rag": {"enabled": False},
+        "notifications": {
+            "telegram": {"env_file": "telegram.test-missing.env"},
+            "gmail": {"env_file": "gmail.test-missing.env"},
+        },
+        "dashboard": {
+            "host": "127.0.0.1", "port": 8765,
+            "database_path": str(tmp_path / f"{name}.db"),
+            "allowed_models": ["qwen2.5:3b", "qwen2.5:7b"],
+        },
+        "operator_auth": {"enabled": False},
+        "remediation": remediation,
+    }
+
+
+def _submit_open_plan(monkeypatch, *, now, auth, planner, approval, request_id):
+    snapshot = _make_evidence(monkeypatch, now=now, request_id=request_id)
+    tok, _ = auth.authenticate("soc-approver", "Worker-Approver-Pass!2026", now=now)
+    _, ctx = auth.reauthenticate(tok, "Worker-Approver-Pass!2026", now=now)
+    bundle = planner.build_plan(
+        request_id=request_id,
+        target_agent_id="001",
+        expected_inventory_revision="rev-1",
+        proposed_steps=[{"action_id": "block_source_ip_temporary",
+                         "parameters": {"source_ip": "203.0.113.50", "ttl_seconds": 300}}],
+        evidence_snapshot=snapshot,
+        now=now,
+    )
+    approval.submit_plan(bundle, ctx, now=now)
+    return bundle, ctx
+
+
+def test_remediation_max_evidence_age_seconds_is_validated():
+    from remediation_actions.wazuh_adapter import normalize_remediation_config
+
+    assert normalize_remediation_config({})["max_evidence_age_seconds"] == 60
+    for good in (30, 180, 600):
+        normalized = normalize_remediation_config({"remediation": {"max_evidence_age_seconds": good}})
+        assert normalized["max_evidence_age_seconds"] == good
+    for bad in (0, 29, 601, True, "60", 90.5):
+        with pytest.raises(ValueError, match="max_evidence_age_seconds"):
+            normalize_remediation_config({"remediation": {"max_evidence_age_seconds": bad}})
+
+
+def test_create_app_wires_configured_evidence_age_to_worker_and_approval_service(tmp_path):
+    app = dashboard.create_app(
+        cfg=_app_cfg_with_remediation(tmp_path, "custom", {"enabled": False, "max_evidence_age_seconds": 180}),
+        start_runtime=False,
+    )
+    assert app.config["REMEDIATION_WORKER"].max_evidence_age_seconds == 180
+    assert app.config["APPROVAL_SERVICE"].max_evidence_age_seconds == 180
+
+    default_app = dashboard.create_app(
+        cfg=_app_cfg_with_remediation(tmp_path, "default", {"enabled": False}), start_runtime=False,
+    )
+    assert default_app.config["REMEDIATION_WORKER"].max_evidence_age_seconds == 60
+    assert default_app.config["APPROVAL_SERVICE"].max_evidence_age_seconds == 60
+
+
+@pytest.mark.parametrize("age_seconds, stale", [(180, False), (181, True)])
+def test_configured_evidence_age_threshold_boundaries(tmp_path, monkeypatch, age_seconds, stale):
+    now = [datetime(2026, 12, 12, 10, 0, 0, tzinfo=timezone.utc)]
+    _, auth, _, planner, _, approval, adapter, worker = _setup_worker_env(
+        tmp_path, clock=lambda: now[0], max_evidence_age_seconds=180,
+    )
+    _, _, ex = _approve_plan(monkeypatch, now=now[0], auth=auth, planner=planner, approval=approval, request_id="req-age")
+    now[0] += timedelta(seconds=age_seconds)
+
+    res = worker.claim_and_execute(ex)
+
+    if stale:
+        assert res["status"] == "paused_for_reapproval"
+        assert res["error_code"] == "evidence_stale"
+        assert adapter.dispatch_calls == []
+    else:
+        assert res["status"] == "succeeded"
+        assert len(adapter.dispatch_calls) == 1
+
+
+def test_plan_view_reports_evidence_freshness_with_configured_threshold(tmp_path, monkeypatch):
+    from dashboard_time import format_utc
+
+    now = datetime(2026, 12, 12, 10, 0, 0, tzinfo=timezone.utc)
+    _, auth, _, planner, _, approval, _, _ = _setup_worker_env(
+        tmp_path, clock=lambda: now, max_evidence_age_seconds=180,
+    )
+    bundle, ctx = _submit_open_plan(monkeypatch, now=now, auth=auth, planner=planner, approval=approval,
+                                    request_id="req-view")
+
+    view = approval.build_plan_view(bundle["plan_id"], ctx, remediation_enabled=True,
+                                    now=now + timedelta(seconds=90))
+    assert view["evidence_freshness"] == {
+        "max_age_seconds": 180,
+        "created_at_utc": format_utc(now),
+        "fresh_until_utc": format_utc(now + timedelta(seconds=180)),
+        "age_seconds": 90,
+        "remaining_seconds": 90,
+        "stale": False,
+    }
+    codes = [item["code"] for item in view["missing_evidence"]]
+    assert "evidence_stale" not in codes and "advisory_evidence_age" not in codes
+
+    view = approval.build_plan_view(bundle["plan_id"], ctx, remediation_enabled=True,
+                                    now=now + timedelta(seconds=181))
+    assert view["evidence_freshness"]["stale"] is True
+    assert view["evidence_freshness"]["remaining_seconds"] == 0
+    notice = [item for item in view["missing_evidence"] if item["code"] == "evidence_stale"]
+    assert len(notice) == 1
+    assert "180" in notice[0]["vi"] and "180" in notice[0]["en"]
+
+
+def test_plan_view_explains_execution_paused_for_stale_evidence(tmp_path, monkeypatch):
+    now = [datetime(2026, 12, 12, 10, 0, 0, tzinfo=timezone.utc)]
+    _, auth, _, planner, _, approval, _, worker = _setup_worker_env(tmp_path, clock=lambda: now[0])
+    ctx, bundle, ex = _approve_plan(monkeypatch, now=now[0], auth=auth, planner=planner, approval=approval,
+                                    request_id="req-paused")
+    now[0] += timedelta(seconds=61)
+    assert worker.claim_and_execute(ex)["error_code"] == "evidence_stale"
+
+    view = approval.build_plan_view(bundle["plan_id"], ctx, remediation_enabled=True, now=now[0])
+
+    assert view["rollback"]["execution_cleanup"]["error_code"] == "evidence_stale"
+    notice = [item for item in view["missing_evidence"] if item["code"] == "execution_evidence_stale"]
+    assert len(notice) == 1
+    assert ex in notice[0]["vi"] and "plan_version" in notice[0]["en"]

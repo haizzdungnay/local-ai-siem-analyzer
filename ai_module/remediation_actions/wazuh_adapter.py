@@ -46,6 +46,7 @@ _ALLOWED_REMEDIATION_KEYS = frozenset({
     "min_wazuh_version",
     "cleanup_poll_seconds",
     "execution_poll_seconds",
+    "max_evidence_age_seconds",
     "backup_admin_path_verified",
     "endpoint_probe",
 })
@@ -194,6 +195,16 @@ def normalize_remediation_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
     if isinstance(exec_poll_s, bool) or not isinstance(exec_poll_s, int) or not 1 <= exec_poll_s <= 60:
         raise ValueError("remediation.execution_poll_seconds phải là số nguyên 1..60")
 
+    # #47: worker refuses dispatch when the plan's evidence is older than this
+    # (measured from plan creation); bounded by the 600s maximum plan TTL.
+    evidence_age_s = raw.get("max_evidence_age_seconds", 60)
+    if (
+        isinstance(evidence_age_s, bool)
+        or not isinstance(evidence_age_s, int)
+        or not 30 <= evidence_age_s <= 600
+    ):
+        raise ValueError("remediation.max_evidence_age_seconds phải là số nguyên 30..600")
+
     backup_admin = raw.get("backup_admin_path_verified", False)
     if not isinstance(backup_admin, bool):
         raise ValueError("remediation.backup_admin_path_verified phải là boolean")
@@ -214,6 +225,7 @@ def normalize_remediation_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
         "min_wazuh_version": min_version,
         "cleanup_poll_seconds": poll_s,
         "execution_poll_seconds": exec_poll_s,
+        "max_evidence_age_seconds": evidence_age_s,
         "backup_admin_path_verified": backup_admin,
         "endpoint_probe": endpoint_probe_cfg,
     }
