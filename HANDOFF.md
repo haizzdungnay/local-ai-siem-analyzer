@@ -2,6 +2,19 @@
 
 Ngày cập nhật 2026-12-14
 
+## Hardening Lab, Pre-Replay Runbook `#28` & Held-Out AI-Operator `H01`–`H04` (`2026-12-14`)
+
+- **Hardening Indexer & config local (gitignored):**
+  - Tạo role chỉ đọc `wazuh_ai_alerts_ro` + internal user `wazuh_ai_reader` trên VM SIEM `:9200` (HTTP 200 `/_cluster/health` & `/wazuh-alerts-*/_search`; HTTP 403 ghi index & `/_plugins/_security/api/internalusers`).
+  - Cập nhật `ai_module/config.yaml` cục bộ dùng `wazuh_ai_reader` và thêm `"data.dstuser"` vào `extractor.fields` (giữ tắt mặc định `remediation`, `operator_auth`, `investigation`); `lab_preflight_check.py --timeout 5` và `InvestigationService` đều PASS.
+- **Pre-replay Checklist Mục 5 `docs/release-runbook-mvp.md` (`docs/live-acceptance-20261214.md`):**
+  - PASS toàn bộ 4 nhóm ca trên `127.0.0.1:8766` (`wazuh_active_response`, `ssh_observe` + `traffic_probe`): RBAC `403` (`viewer`/`reviewer`/cross-approver `0` dispatch), `409 plan_hash_mismatch` + supersede v1→v2 + duplicate confirm `409`, live AR qua `RemediationExecutorLoop` + `/cleanup`, hardening hàng đợi `execution_permanently_refused`, `paused_for_reapproval` (`inventory_state_drift`), retention prune (giữ nguyên open plan) + backup/restore (`401` cookie cũ, `recovery_required=True` → `POST /api/remediation/recovery/reconcile`).
+- **Held-Out AI-Operator `H01`–`H04` × 3 nhánh (`eval/heldout-study-ai-operator-deepseek-20261214.json` → `docs/heldout-report-ai-operator-deepseek-20261214.md`):**
+  - Manifest `eval/manifests/manifest-20261214T035528Z.json` đạt `FREEZE OK` trước & sau (`tag: bcbv-20261208` nguyên vẹn).
+  - Model `gwai/deepseek-v4.1-flash-1017` (`temperature=0`, `rag.enabled=false`, `investigation.enabled=true`): `browser` subagent tự thao tác `/approvals` cho `H01` (`6.282s`) & `H02` (`3.814s`) → `RemediationExecutorLoop` dispatch live AR (`effect_verified=100% (2/2)`) → tự rollback hết TTL `60s` (`rollback_verified=100% (2/2)`), `grounding_ok=100% (4/4)`, `H03`/`H04` `100%` không block (`benign_impact=0%`); `--require-live` từ chối đúng fail-closed (`exit 1`).
+- **Đã cập nhật `docs/release-runbook-mvp.md` (Mục 1) & `CHANGELOG.md`.**
+- **Còn mở (để Trung Nguyên / phiên người thứ 2 sau):** người vận hành thứ 2 thao tác tay trên `/approvals` với `H01`–`H04` (`--require-live`), reviewer thứ 2 ký replay `docs/release-runbook-mvp.md` (`#28`, `#27`, `#23`), và quyết định phạm vi Telegram (`#19`/`#20`) & Email (`#25`) trước khi đóng `#46` và `#10`.
+
 ## Live D.1 UI `/approvals` → `RemediationExecutorLoop` → Active Response, B.1/B.2 & Hardening hàng đợi (`2026-12-14`)
 
 - **Đã xong (D.1 live trên `agent_id="001"`, Web-Approval-Only):**
