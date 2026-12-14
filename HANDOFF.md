@@ -2,9 +2,20 @@
 
 Ngày cập nhật 2026-12-14
 
+## Giai đoạn 3 — Kế hoạch kiểm thử tay và issue cho Nguyên (`2026-12-14`)
+
+- **Trạng thái:** đã tạo kế hoạch, issue template và 10 issue trên GitHub; Nguyên duyệt `2026-12-14`: commit (chưa push; link kế hoạch trong issue và mẫu issue chỉ hoạt động sau khi push lên `main`). Chưa chạy ca test nào.
+- **Đã xong:**
+  - `docs/manual-test-plan-20261214.md`: 123 ca (72 P0) theo 11 nhóm, lịch gợi ý `2026-12-15` → `2026-12-21`, bảng tiến độ Mục 1, Đợt 0 chuẩn bị môi trường (`PRE-01`…`PRE-08`), mẫu báo cáo lỗi Mục 4, tiêu chí hoàn thành Mục 5, nhật ký Mục 6.
+  - `.github/ISSUE_TEMPLATE/manual-test-bug.md`: mẫu "Lỗi kiểm thử tay" (chỉ hiện trên GitHub sau khi push lên `main`).
+  - Issue (gán `Trnguyn`): `#54` theo dõi tổng; `#55` Telegram (`TG`); `#56` Gmail (`GM`); `#57` agent điều tra + duyệt → thực thi → rollback (`INV`, `RUN`); `#58` agent ca lỗi/khẩn cấp/grant/MCP (`FLT`, `OPS`); `#59` phân tích cửa sổ + dashboard (`WIN`, `DSH`); `#60` Security Tests (`SEC`); `#61` runtime/auth/RBAC/bảo mật/bảo trì (`RT`); `#62` `freeze_manifest.py` thiếu `window_facts.py`, `auth_attempts.py`, `window_investigation.py`, `investigation_service.py`, `web/app.js` (chặn `RT-15`); `#63` checklist `docs/bcbv-fact-sheet.md` Mục 5, hình chưa commit, nguồn demo, `num_ctx`/`trusted_admin_sources` cục bộ, số liệu lệch `docs/SoLieuC4.md`/`KE_HOACH.md`.
+- **Verification:** đối chiếu tên nút, endpoint, khóa config và file tham chiếu trong kế hoạch với code (`create_app(...).url_map`, `ai_module/operator_auth.py`, `docs/telegram.md`, `docs/gmail.md`, `docs/release-runbook-mvp.md`); body issue và file mới chỉ dùng placeholder (`<VICTIM_IP>`, `<KALI_IP>`, `<ADMIN_IP>`…); `check_tracked_secrets.py` PASS, `git diff --check` sạch, `compileall` OK, `node --check` `app.js`/`approvals.js` OK, full `python -m pytest tests -q -p no:cacheprovider`: `1177 passed, 2 skipped`.
+- **Giới hạn:** kế hoạch chưa được người thật chạy thử; số ca/ngày là ước lượng. MCP chưa có CLI nên `OPS-10`/`OPS-11` chạy in-process theo `tests/test_siem_mcp.py`. `TG-12`/`GM-11` có thể gửi trùng tin.
+- **Next:** Nguyên chạy Đợt 0 rồi lần lượt `#55` → `#61` theo Mục 1 của kế hoạch; mỗi ca FAIL mở issue theo mẫu; cập nhật bảng và nhật ký sau mỗi ngày test. Sửa `#62` trước `RT-15`; `#63` làm song song.
+
 ## Giai đoạn 2 — `#52` `timings_ms.investigation` của job cửa sổ (`2026-12-14`)
 
-- **Trạng thái:** đã sửa, kiểm thử offline và live; Nguyên duyệt `2026-12-14`: commit + push, đóng `#52` kèm comment.
+- **Trạng thái:** đã sửa, kiểm thử offline và live; Nguyên duyệt `2026-12-14`: commit `fa69fd1` + push, đóng `#52` kèm comment.
 - **Đã xong:**
   - `ai_module/analysis_service.py`: bấm giờ `run_window_investigation` → `timings_ms.investigation` (ms; `null` khi tắt/không target/bằng chứng do bên gọi cung cấp); trừ khỏi `timings_ms.prompt`.
   - `ai_module/window_investigation.py`: `duration_ms` từng target (sanitizer chỉ nhận số hữu hạn ≥ 0), có trong `provenance_view`, bị bỏ khỏi `public_result_view`.

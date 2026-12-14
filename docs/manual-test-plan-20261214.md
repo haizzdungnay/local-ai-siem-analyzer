@@ -1,0 +1,363 @@
+# Kế hoạch & tiến độ kiểm thử tay toàn bộ tính năng (sau `#47`–`#52`)
+
+- **Người thực hiện:** Nguyên (`Trnguyn`), thao tác tay trên lab của Nguyên. Kết quả được dùng làm bằng chứng **do người thao tác**, bổ sung cho các lượt AI operator ngày `2026-12-14`.
+- **Mốc code:** `main` từ `fa69fd1` trở đi (đã có `#47`–`#52`). Ghi SHA thật vào từng ca khi chạy.
+- **Issue theo dõi:** #54. Mỗi nhóm ca có issue riêng (bảng Mục 1).
+- **Tài liệu bước chi tiết** (file này chỉ ghi ca, kỳ vọng và tiến độ): [`manual-test.md`](manual-test.md) (lab, AI, dashboard), [`release-runbook-mvp.md`](release-runbook-mvp.md) Mục 2–5 (duyệt và thực thi), [`r4-wazuh-block-ip-runbook.md`](r4-wazuh-block-ip-runbook.md), [`telegram.md`](telegram.md), [`gmail.md`](gmail.md), [`../Start.md`](../Start.md), [`DATN OPS.md`](DATN%20OPS.md).
+
+---
+
+## 0. Quy tắc chung
+
+**An toàn**
+- Chỉ tấn công/khóa IP trong lab: victim Linux `agent_id="001"` và nguồn thử nghiệm Kali. Không nhắm máy thật, không chặn IP quản trị, Manager, gateway hay DNS.
+- Không chạm `tag: bcbv-20261208`. Không chạy `eval/build_dataset.py`.
+- Không sửa `playbooks.yaml`, prompt hay ngưỡng trong lúc chạy một đợt test. Nếu phải sửa code, mở issue lỗi và chạy lại các ca bị ảnh hưởng sau khi sửa.
+
+**Bảo mật dữ liệu**
+- Token Telegram, App Password Gmail, mật khẩu operator, credential Indexer/Manager chỉ để ở file local đã ignore (`ai_module/config.yaml`, `ai_module/*.local.env`). Không dán vào issue, chat, ảnh chụp hay file track.
+- Trong issue và trong file này dùng placeholder: `<SIEM_IP>`, `<VICTIM_IP>`, `<KALI_IP>`, `<ADMIN_IP>`, `<VICTIM_HOST>`, `<LAB_USER>`, hoặc IP RFC 5737 (`192.0.2.x`, `198.51.100.x`, `203.0.113.x`).
+- Ảnh chụp phải che hostname, IP lab, username thật, email, chat ID trước khi đính kèm.
+- Bằng chứng thô (log, DB, ảnh gốc) để ở thư mục scratch **ngoài repo**. Issue chỉ nhận bản đã che.
+
+**Ký hiệu trạng thái**
+
+| Ký hiệu | Nghĩa |
+|---|---|
+| ⬜ | Chưa chạy |
+| 🔄 | Đang chạy / chạy dở |
+| ✅ | PASS — đúng toàn bộ kỳ vọng |
+| ❌ | FAIL — có issue lỗi kèm số |
+| ⚠️ | Blocked — không chạy được vì điều kiện ngoài (ghi lý do) |
+| ➖ | N/A — không áp dụng cho cấu hình này (ghi lý do) |
+
+**Ưu tiên:** `P0` phải PASS trước khi kết thúc dự án; `P1` nên chạy; `P2` chạy nếu còn thời gian.
+
+**Cách ghi kết quả:** sửa trực tiếp cột Trạng thái, Ngày (`YYYY-MM-DD`), Bằng chứng/Issue của ca trong file này. Mỗi ngày test thêm một dòng vào Mục 6. Mỗi ca FAIL phải có issue lỗi theo mẫu Mục 4.
+
+---
+
+## 1. Lộ trình và tiến độ tổng
+
+Ngày là đề xuất. Nếu lịch bảo vệ thay đổi thì dời cả đợt, không cắt ca `P0`.
+
+| Đợt | Nhóm ca | Issue | Ngày dự kiến | Số ca (P0) | ✅ | ❌ | ⚠️ | Trạng thái |
+|---|---|---|---|---|---|---|---|---|
+| 0 | Chuẩn bị môi trường (`PRE`) | #54 | 2026-12-15 | 8 (8) | 0 | 0 | 0 | ⬜ |
+| 1 | Thông báo Telegram (`TG`) | #55 | 2026-12-15 | 14 (9) | 0 | 0 | 0 | ⬜ |
+| 1 | Thông báo Gmail (`GM`) | #56 | 2026-12-16 | 12 (9) | 0 | 0 | 0 | ⬜ |
+| 2 | Agent vận hành — điều tra + luồng chính (`INV`, `RUN`) | #57 | 2026-12-16 → 17 | 16 (11) | 0 | 0 | 0 | ⬜ |
+| 2 | Agent vận hành — ca lỗi, khẩn cấp, grant/MCP (`FLT`, `OPS`) | #58 | 2026-12-17 → 18 | 22 (11) | 0 | 0 | 0 | ⬜ |
+| 3 | Phân tích cửa sổ (`WIN`) | #59 | 2026-12-18 | 14 (6) | 0 | 0 | 0 | ⬜ |
+| 3 | Dashboard: lịch, IP, review, export (`DSH`) | #59 | 2026-12-18 → 19 | 13 (5) | 0 | 0 | 0 | ⬜ |
+| 4 | Security Tests & sinh alert lab (`SEC`) | #60 | 2026-12-19 | 8 (4) | 0 | 0 | 0 | ⬜ |
+| 5 | Runtime, auth/RBAC, bảo mật, bảo trì (`RT`) | #61 | 2026-12-19 → 20 | 16 (9) | 0 | 0 | 0 | ⬜ |
+| 6 | Tổng kết, cập nhật CHANGELOG/HANDOFF, đóng issue | #54 | 2026-12-21 | — | — | — | — | ⬜ |
+| | **Tổng** | | | **123 (72)** | **0** | **0** | **0** | |
+
+Việc không phải test nhưng cùng đợt: sửa `scripts/freeze_manifest.py` (#62, làm trước `RT-15`), chốt tài liệu bảo vệ và cấu hình cục bộ (#63).
+
+---
+
+## 2. Đợt 0 — Chuẩn bị môi trường (`PRE`)
+
+Ghi bảng phiên bản này một lần cho cả đợt, rồi chép vào mọi issue lỗi.
+
+| Thành phần | Giá trị đã ghi |
+|---|---|
+| Commit `main` (SHA) | |
+| Python / OS host | |
+| Ollama version, `qwen2.5:7b` digest, `nomic-embed-text` digest | |
+| Wazuh (Manager/Indexer) version | |
+| GPU / VRAM (ảnh hưởng `num_ctx` hiệu lực) | |
+| Trình duyệt | |
+| Profile config (đường dẫn scratch, không ghi nội dung secret) | |
+
+| Mã ca | Việc | Kỳ vọng | Ưu tiên | Trạng thái | Ngày | Bằng chứng / Issue |
+|---|---|---|---|---|---|---|
+| PRE-01 | `git pull` trên `main`, `git status` sạch | HEAD ≥ `fa69fd1`, không file track bị sửa | P0 | ⬜ | | |
+| PRE-02 | `python -m pytest tests -q -p no:cacheprovider` | Toàn bộ PASS (mốc `fa69fd1`: `1177 passed, 2 skipped`) | P0 | ⬜ | | |
+| PRE-03 | `python scripts/lab_preflight_check.py --json --timeout 5` | Ollama, Indexer, Manager PASS; agent `001` Active | P0 | ⬜ | | |
+| PRE-04 | Đo lệch giờ host / victim / Kali / Manager (`#53`) | Lệch ≤ 1 s; nếu lớn hơn thì đồng bộ hoặc ghi độ lệch để quy đổi cửa sổ | P0 | ⬜ | | |
+| PRE-05 | `ollama list` | Có `qwen2.5:7b`, `nomic-embed-text` | P0 | ⬜ | | |
+| PRE-06 | Tạo config scratch cho đợt test (copy `config.yaml`, DB riêng ngoài repo) | Dashboard test không ghi vào DB thật; `config.yaml` gốc không đổi | P0 | ⬜ | | |
+| PRE-07 | Tạo 5 operator test (`viewer`, `analyst`, `reviewer`, `approver`, `admin`) và một `approver-2` | Mật khẩu chỉ ở file local ignore; hash qua biến môi trường | P0 | ⬜ | | |
+| PRE-08 | Victim: AR script đã cài và `sha256` khớp, `protected_ips.conf` có IP quản trị/Manager/gateway/DNS, `iptables -S INPUT` sạch rule `wazuh-ai-rem:` | Khớp `release-runbook-mvp.md` Mục 3 | P0 | ⬜ | | |
+
+---
+
+## 3. Ma trận ca kiểm thử
+
+Cột "Bước chính" chỉ tóm tắt; bước chi tiết xem tài liệu tham chiếu của nhóm.
+
+### 3.1 Thông báo Telegram (`TG`) — #55
+
+Tham chiếu: [`telegram.md`](telegram.md). Cần bot và chat **riêng cho test**. Khi test xong, đổi token nếu đã từng lộ.
+
+| Mã ca | Tính năng | Bước chính | Kỳ vọng | Ưu tiên | Trạng thái | Ngày | Bằng chứng / Issue |
+|---|---|---|---|---|---|---|---|
+| TG-01 | Trạng thái kênh khi chưa cấu hình | Xóa/để trống `telegram.local.env`, mở dashboard, `GET /api/notifications/status` | Báo chưa cấu hình (`missing local secret`), không lộ giá trị nào | P0 | ⬜ | | |
+| TG-02 | Lưu cấu hình qua UI | **Cài đặt Telegram** → nhập token + chat ID → Lưu | Ghi vào `ai_module/telegram.local.env`; form không điền lại giá trị; API không trả token/chat ID; không cần restart | P0 | ⬜ | | |
+| TG-03 | Tìm chat ID | `python scripts/telegram_setup.py --discover-chats` | In chat ID gần đây, **không in token** | P1 | ⬜ | | |
+| TG-04 | Gửi test | **Gửi test Telegram** | Chat nhận tin nhắn text cố định; UI báo thành công | P0 | ⬜ | | |
+| TG-05 | Token sai | Lưu token sai → **Gửi test Telegram** | Báo lỗi có mã lỗi an toàn, không lộ token trong UI/log | P0 | ⬜ | | |
+| TG-06 | Chat ID sai | Lưu chat ID không tồn tại → gửi test | Báo lỗi rõ ràng, không treo UI | P1 | ⬜ | | |
+| TG-07 | Job thủ công gửi Telegram | Tạo job cửa sổ có alert, **Nhận báo cáo** = Telegram bot | Job `succeeded`/`partial` → delivery `pending` → `sent`; chat nhận **1** tin gồm caption + file `siem-ai-report-job-<id>.pdf` | P0 | ⬜ | | |
+| TG-08 | Nội dung caption và PDF | Đọc caption và PDF của TG-07 | Caption ≤ 1.024 ký tự; PDF có severity, tóm tắt, MITRE, next steps, Alert map dạng biểu đồ (≤ 48 cột); **không** có IP nguồn, raw log, email, prompt, secret | P0 | ⬜ | | |
+| TG-09 | Job rỗng/failed/cancelled | Tạo job cửa sổ rỗng; tạo job rồi hủy | Không tạo delivery tự động | P0 | ⬜ | | |
+| TG-10 | Gửi tay một lần | Job đã xong không chọn kênh → **Gửi Telegram** | Tạo đúng 1 delivery, chat nhận báo cáo | P0 | ⬜ | | |
+| TG-11 | Gửi theo lịch | Lịch cửa sổ cố định, **Gửi mỗi cửa sổ** = Telegram | Mỗi cửa sổ có dữ liệu gửi 1 báo cáo; cửa sổ rỗng không gửi | P1 | ⬜ | | |
+| TG-12 | Timeout → `uncertain` | Ngắt mạng Internet của host đúng lúc gửi (chỉ khi chấp nhận gửi trùng) | Delivery `uncertain`, **không tự retry**; sau khi kiểm chat, `POST /api/deliveries/<id>/retry` gửi lại được | P2 | ⬜ | | |
+| TG-13 | Không lưu nội dung gửi | Mở DB scratch (`deliveries`), log dashboard, export JSON của job | Chỉ có kênh, trạng thái, số lần thử, hash, message ID; không có token, chat ID, nội dung caption | P0 | ⬜ | | |
+| TG-14 | Báo cáo lớn | Job cửa sổ ≥ 1.000 alert → gửi Telegram | PDF ≤ 12 MiB, Alert map vẫn đọc được (≤ 48 cột) | P2 | ⬜ | | |
+
+### 3.2 Thông báo Gmail (`GM`) — #56
+
+Tham chiếu: [`gmail.md`](gmail.md). Dùng tài khoản gửi riêng cho test, App Password riêng; thu hồi App Password sau đợt test nếu không dùng tiếp.
+
+| Mã ca | Tính năng | Bước chính | Kỳ vọng | Ưu tiên | Trạng thái | Ngày | Bằng chứng / Issue |
+|---|---|---|---|---|---|---|---|
+| GM-01 | Trạng thái khi chưa cấu hình | Để trống `gmail.local.env`, xem `GET /api/notifications/status` | `configured: missing local secret`, không lộ giá trị | P0 | ⬜ | | |
+| GM-02 | Lưu cấu hình qua UI | **Cài đặt Gmail** → nhập sender, App Password (có dấu cách như Google hiển thị), recipient | Ghi file local ignore; API không trả lại giá trị; dấu cách trong App Password được bỏ khi đăng nhập SMTP | P0 | ⬜ | | |
+| GM-03 | Gửi test | **Gửi test Gmail** | Recipient nhận thư text cố định (kiểm cả Spam) | P0 | ⬜ | | |
+| GM-04 | Sai App Password | Lưu App Password sai → gửi test | `gmail_auth_failed`, không lộ credential trong UI/log | P0 | ⬜ | | |
+| GM-05 | Recipient bị từ chối | Recipient không hợp lệ | `gmail_recipient_refused` | P2 | ⬜ | | |
+| GM-06 | Job thủ công gửi Gmail | Job có alert, **Nhận báo cáo** = Gmail | Delivery `sent`; thư có HTML + bản text, Alert map dạng cột (≤ 48), không có ảnh ngoài, script hay file đính kèm | P0 | ⬜ | | |
+| GM-07 | Nội dung an toàn | Đọc thư GM-06 (HTML và text) | Có severity, confidence, tóm tắt, findings, MITRE, next steps, assessment basis, hash; **không** có IP, raw log, email, prompt, secret | P0 | ⬜ | | |
+| GM-08 | Gửi tay và **Gửi lại Gmail** | Job xong → **Gửi Gmail** → **Gửi lại Gmail** 2 lần | Tối đa 3 lần thử tổng; lần thứ 4 bị chặn | P0 | ⬜ | | |
+| GM-09 | Job rỗng/failed/cancelled | Như TG-09 với Gmail | Không tạo delivery tự động | P0 | ⬜ | | |
+| GM-10 | Gửi theo lịch | **Gửi mỗi cửa sổ** = Gmail | Như TG-11 | P1 | ⬜ | | |
+| GM-11 | Mạng lỗi → `uncertain` | Ngắt mạng lúc gửi (chấp nhận thư trùng) | `gmail_network_error`/`gmail_timeout` hoặc `uncertain`; không tự retry | P2 | ⬜ | | |
+| GM-12 | Không lưu nội dung gửi | Kiểm DB scratch, log, export | Chỉ có kênh, trạng thái, số lần thử, hash, message ID cục bộ, mã lỗi an toàn | P0 | ⬜ | | |
+
+### 3.3 Agent vận hành — điều tra chỉ đọc (`INV`) — #57
+
+Bật `investigation.enabled: true` trong config scratch (pilot `5715`, `5760`).
+
+| Mã ca | Tính năng | Bước chính | Kỳ vọng | Ưu tiên | Trạng thái | Ngày | Bằng chứng / Issue |
+|---|---|---|---|---|---|---|---|
+| INV-01 | Điều tra cửa sổ brute-force | Kali `ssh-bruteforce.sh` 6 lần vào `root` → job cửa sổ | `provenance.investigation.status=complete`, target `5760` `evidence_complete`, 4 receipt | P0 | ⬜ | | |
+| INV-02 | Điều tra đăng nhập thành công | SSH user thường bằng khóa → job | Target `5715`, receipt có, không lộ raw log trong kết quả | P0 | ⬜ | | |
+| INV-03 | Thời gian điều tra (`#52`) | Export `v1` của INV-01 | `metrics.window_analysis.timings_ms.investigation` có số ms; mỗi target có `duration_ms`; `prompt` không gồm thời gian điều tra | P0 | ⬜ | | |
+| INV-04 | Không có target | Cửa sổ không có `5715`/`5760` | `timings_ms.investigation = null`, không có khối investigation | P1 | ⬜ | | |
+| INV-05 | Thiếu retention / Indexer lỗi | Tắt Indexer tạm thời (hoặc trỏ cổng sai trong config scratch) → job | Investigation `error`/`partial`, cảnh báo `investigation_evidence_incomplete`, job không báo "đủ bằng chứng" | P1 | ⬜ | | |
+| INV-06 | Ngân sách truy vấn | Cửa sổ có > 2 target | Tối đa `max_targets_per_window` target, mỗi target ≤ `max_queries_per_target` truy vấn | P2 | ⬜ | | |
+
+### 3.4 Agent vận hành — luồng chính duyệt → thực thi → rollback (`RUN`) — #57
+
+Tham chiếu: [`release-runbook-mvp.md`](release-runbook-mvp.md) Mục 2 (dry-run) rồi Mục 3, Mục 5 (live). **Người thật bấm trên `/approvals`.**
+
+| Mã ca | Tính năng | Bước chính | Kỳ vọng | Ưu tiên | Trạng thái | Ngày | Bằng chứng / Issue |
+|---|---|---|---|---|---|---|---|
+| RUN-01 | Remediation tắt mặc định | Config baseline (`remediation.enabled: false`) → gọi API remediation | Fail-closed, không có executor | P0 | ⬜ | | |
+| RUN-02 | Dry-run trên `/approvals` | `execution_mode: fake_dry_run` → nộp plan → Review → Step-Up → Confirm | Execution `simulated=true`, 0 lệnh tới victim | P0 | ⬜ | | |
+| RUN-03 | Đăng nhập và Step-Up | Login `approver` → Review → hệ thống đòi reauth → nhập lại mật khẩu | Step-Up thành công trong `reauth_window_seconds`; sai mật khẩu bị từ chối | P0 | ⬜ | | |
+| RUN-04 | Nội dung thẻ duyệt | Mở plan trên `/approvals` | Thấy diff, effects, rollback, evidence refs, IP đích, TTL, **Độ tươi evidence** đếm ngược (`#47`) | P0 | ⬜ | | |
+| RUN-05 | Live block IP | `execution_mode: wazuh_active_response`, brute-force từ Kali → evidence → nộp plan chặn `<KALI_IP>` → duyệt 2 bước | Execution `succeeded`, `simulated=false`; gói từ Kali bị DROP; SSH quản trị và dashboard vẫn thông | P0 | ⬜ | | |
+| RUN-06 | Verify containment | Xem `verify.details` của RUN-05 | `containment_only=true`, `eradication_not_proven=true` | P0 | ⬜ | | |
+| RUN-07 | Rollback theo TTL | Chờ hết TTL | `cleanup_status=completed`; `--observe <handle>` trả `absent`; rule quản trị có sẵn còn nguyên; Kali kết nối lại được | P0 | ⬜ | | |
+| RUN-08 | Cleanup tay trước TTL | `POST /api/remediation/executions/<id>/cleanup` | Gỡ rule ngay, trạng thái như RUN-07 | P1 | ⬜ | | |
+| RUN-09 | IP được bảo vệ | Nộp plan chặn IP trong `protected_ips` (ví dụ `<ADMIN_IP>`) | Bị từ chối ở bước plan/policy, 0 dispatch | P0 | ⬜ | | |
+| RUN-10 | Nhật ký sự kiện | `GET /api/remediation/events?request_id=...` | Có đủ `plan_submitted`, `plan_reviewed`, `plan_approved`, `execution_verified`, `execution_cleanup_completed` kèm thời điểm | P1 | ⬜ | | |
+
+### 3.5 Agent vận hành — ca lỗi bắt buộc (`FLT`) — #58
+
+Tham chiếu: [`release-runbook-mvp.md`](release-runbook-mvp.md) Mục 5 mục 3. Mọi ca phải xác nhận **0 dispatch ngoài ý muốn** (`iptables -S INPUT` trên victim).
+
+| Mã ca | Tính năng | Bước chính | Kỳ vọng | Ưu tiên | Trạng thái | Ngày | Bằng chứng / Issue |
+|---|---|---|---|---|---|---|---|
+| FLT-01 | Reject | Reject ở Bước 1 và ở Bước 2 | `plan.status=rejected`, 0 dispatch | P0 | ⬜ | | |
+| FLT-02 | Hết hạn challenge/plan | Để quá `expires_at` rồi Confirm | Bị từ chối, 0 dispatch | P0 | ⬜ | | |
+| FLT-03 | Sai quyền | `viewer`, `analyst`, `reviewer` thử Confirm | `403`, 0 dispatch | P0 | ⬜ | | |
+| FLT-04 | Sai người | `approver-2` dùng challenge của `approver` | `403`, 0 dispatch | P0 | ⬜ | | |
+| FLT-05 | Hash cũ | Confirm với `expected_plan_sha256` của bản cũ | `409 plan_hash_mismatch` | P0 | ⬜ | | |
+| FLT-06 | Trùng phiên bản (`#48`) | Nộp lại `(request_id, plan_version)` đã có | `409 plan_version_conflict`, gợi ý version kế tiếp, plan cũ giữ trạng thái và challenge | P0 | ⬜ | | |
+| FLT-07 | Đổi scope sau duyệt | Đổi inventory/scope giữa Confirm và thực thi | `paused_for_reapproval` (`inventory_state_drift`), 0 dispatch | P1 | ⬜ | | |
+| FLT-08 | Evidence cũ (`#47`) | Ngưỡng `max_evidence_age_seconds` (ví dụ 120) → Confirm trước và sau ngưỡng | Trước ngưỡng: dispatch; sau ngưỡng: `paused_for_reapproval` (`evidence_stale`), UI báo đỏ | P0 | ⬜ | | |
+| FLT-09 | Confirm trùng / race | Bấm Confirm 2 lần nhanh hoặc 2 tab | Tối đa 1 execution, 1 rule, TTL không bị reset | P1 | ⬜ | | |
+| FLT-10 | Timeout sau dispatch | Ngắt kết nối Manager ngay sau dispatch | `uncertain` (`uncertain_hold`) → `reconcile` qua `--observe` (không retry mù) → cleanup | P1 | ⬜ | | |
+
+### 3.6 Agent vận hành — khẩn cấp, khôi phục, grant, MCP (`OPS`) — #58
+
+Tham chiếu: [`release-runbook-mvp.md`](release-runbook-mvp.md) Mục 4, [`r4-wazuh-block-ip-runbook.md`](r4-wazuh-block-ip-runbook.md).
+
+| Mã ca | Tính năng | Bước chính | Kỳ vọng | Ưu tiên | Trạng thái | Ngày | Bằng chứng / Issue |
+|---|---|---|---|---|---|---|---|
+| OPS-01 | Kill switch | Có execution `queued` → `POST /api/remediation/kill-switch` `{"active": true}` | Hủy queued, chặn dispatch mới (`kill_switch_active`), cleanup hết TTL vẫn chạy | P0 | ⬜ | | |
+| OPS-02 | Tắt kill switch | `{"active": false}` | Nộp/duyệt plan mới hoạt động lại | P0 | ⬜ | | |
+| OPS-03 | Thu hồi toàn bộ phiên | `POST /api/auth/revoke-all` | Mọi session và challenge cũ vô hiệu; phải đăng nhập lại | P0 | ⬜ | | |
+| OPS-04 | Hạ quyền | Đổi role `approver` → `viewer` (`role_version+1`) trong lúc đang có challenge | Session và confirm đang chờ đều bị từ chối | P1 | ⬜ | | |
+| OPS-05 | Backup / restore DB | `GET /api/maintenance/preview` → `POST .../backup` → `POST .../restore` | `recovery_required=1`, session/challenge/grant bị thu hồi, lock sang `uncertain_hold`; chạy được lại sau `POST /api/remediation/recovery/reconcile` + step-up | P0 | ⬜ | | |
+| OPS-06 | Prune không xóa remediation đang chạy | Prune lịch sử job cũ khi có execution đang hoạt động | Bảng `remediation_*` đang hoạt động còn nguyên | P1 | ⬜ | | |
+| OPS-07 | Cleanup thất bại → khôi phục tay | Làm cleanup thất bại (ví dụ dừng agent victim lúc cleanup) | `cleanup_status=failed`, có `manual_recovery_cmd`; chạy đúng lệnh đó gỡ được rule; **không** dùng `iptables -F` | P2 | ⬜ | | |
+| OPS-08 | Grant công cụ — yêu cầu và duyệt | `analyst` gọi `POST /api/remediation/grants/request` → `reviewer` `decide` | Grant có hiệu lực đúng phạm vi và thời hạn | P1 | ⬜ | | |
+| OPS-09 | Grant — từ chối và thu hồi | Từ chối một yêu cầu; thu hồi một grant đang hiệu lực | Công cụ bị chặn ngay sau thu hồi | P1 | ⬜ | | |
+| OPS-10 | MCP — công cụ chỉ đọc | Chạy phiên MCP in-process theo mẫu `tests/test_siem_mcp.py` (chưa có CLI riêng): `tools/list`, gọi `query_ssh_failures` trên cửa sổ INV-01 | Trả receipt, đúng ngân sách truy vấn; tool lạ/target ngoài scope bị từ chối | P1 | ⬜ | | |
+| OPS-11 | MCP — đề xuất remediation | `list_available_tools` → `request_tool_access` → `propose_remediation` → `get_request_status` | Plan được nộp vào hàng chờ duyệt, **không tự thực thi**; vẫn phải qua `/approvals` | P1 | ⬜ | | |
+| OPS-12 | Restart giữa chừng | Dừng dashboard khi có execution đang TTL → khởi động lại | Cleanup vẫn chạy đúng hạn sau restart, không mất trạng thái | P1 | ⬜ | | |
+
+### 3.7 Phân tích cửa sổ (`WIN`) — #59
+
+| Mã ca | Tính năng | Bước chính | Kỳ vọng | Ưu tiên | Trạng thái | Ngày | Bằng chứng / Issue |
+|---|---|---|---|---|---|---|---|
+| WIN-01 | Job cửa sổ thủ công | Chọn khoảng nhanh/tùy chỉnh, `qwen2.5:7b`, Tiếng Việt | Tiến độ qua các phase, kết quả có tóm tắt, severity, MITRE, next steps, dấu vết SOC | P0 | ⬜ | | |
+| WIN-02 | Tiếng Anh | Như WIN-01 với English | `language_compliance=full`, nội dung tiếng Anh | P1 | ⬜ | | |
+| WIN-03 | Nạp model trước | **Nạp model trước** rồi chạy job | Lượt đầu nhanh hơn rõ; `model_resident_before_call=true` | P2 | ⬜ | | |
+| WIN-04 | Timeline và batch con | Bấm một cột timeline → tạo batch con | Batch con đúng khoảng thời gian của cột | P1 | ⬜ | | |
+| WIN-05 | Hủy và chạy lại | Hủy job đang chạy; `retry` job failed | Hủy: `cancelled`, không lưu kết quả; retry tạo lượt mới | P0 | ⬜ | | |
+| WIN-06 | Cửa sổ lớn / partial | Cửa sổ ≥ 174 alert (ví dụ noise 01/12) | Job `partial` có cảnh báo coverage nếu cắt; `dropped_groups_for_budget` khớp `num_ctx` đang dùng | P1 | ⬜ | | |
+| WIN-07 | Sàn severity và MITRE do code | Cửa sổ brute-force root (H02) | Sàn `medium` từ `B3_guessing_no_success`; MITRE `T1110.001` | P0 | ⬜ | | |
+| WIN-08 | Nguồn quản trị tin cậy (`#51`) | `playbooks.trusted_admin_sources` = `<ADMIN_IP>`/32, root SSH bằng khóa từ máy đó + `sudo` | `5715` không còn sàn `B2`, provenance có `exempted_branches`; bỏ cấu hình thì sàn `medium` trở lại | P0 | ⬜ | | |
+| WIN-09 | Wrapper `env` (`#51`) | Victim: `sudo /usr/bin/env bash -c true` | `5402`/`5403` → `B2_unusual_sudo_command_or_context`, MITRE `T1548.003`/`T1059.004` | P1 | ⬜ | | |
+| WIN-10 | Trích dẫn và nguồn ngữ cảnh | Mở kết quả WIN-01 | Diễn giải có `[F#]`/`[SEQ#]`; khu "Nguồn ngữ cảnh đã dùng" có RAG, nhánh playbook, MITRE bị chặn kèm lý do | P1 | ⬜ | | |
+| WIN-11 | Bộ kiểm grounding | Xem provenance WIN-01, H04 | `citation_check`/`overclaim_check`/`contradiction_check` không báo dương tính giả đã sửa ở `#50`/`#51` | P1 | ⬜ | | |
+| WIN-12 | RAG tắt | `rag.enabled: false` → job | Job vẫn chạy, `rag.status` phản ánh tắt | P2 | ⬜ | | |
+| WIN-13 | Ollama dừng | Tắt Ollama → tạo job | Job `failed` có lỗi rõ ràng, không treo; bật lại thì retry được | P0 | ⬜ | | |
+| WIN-14 | CLI demo | `python ai_module/main.py --demo --config ai_module/config.example.yaml` | Chạy hết alert mẫu, in kết quả đúng lược đồ | P0 | ⬜ | | |
+
+### 3.8 Dashboard: lịch, IP, review, export (`DSH`) — #59
+
+| Mã ca | Tính năng | Bước chính | Kỳ vọng | Ưu tiên | Trạng thái | Ngày | Bằng chứng / Issue |
+|---|---|---|---|---|---|---|---|
+| DSH-01 | Lịch cửa sổ cố định | `PUT /api/schedule` qua UI, chờ 2 cửa sổ | Mỗi cửa sổ tạo đúng 1 job, không trùng, không sót | P0 | ⬜ | | |
+| DSH-02 | Bỏ qua / chạy lại cửa sổ | `POST /api/schedule/skip`, `POST /api/schedule/retry` | Đúng cửa sổ bị bỏ qua/chạy lại | P1 | ⬜ | | |
+| DSH-03 | Khôi phục sau restart | Dừng dashboard qua 1 cửa sổ, khởi động lại | Cửa sổ bị lỡ được xử lý theo thiết kế (`manual-test.md` 13.4) | P1 | ⬜ | | |
+| DSH-04 | Danh sách IP hoạt động | Màn phân tích IP, lookback 24 h | Khớp aggregation `top_source_ips` của Indexer | P1 | ⬜ | | |
+| DSH-05 | Phân tích hành vi IP | Chọn `<KALI_IP>` → phân tích | Kết quả có nhóm rule, severity, MITRE của IP đó | P0 | ⬜ | | |
+| DSH-06 | Cửa sổ rỗng và lỗi nguồn | Lookback không có alert; rồi trỏ Indexer sai cổng | Rỗng: `200`, `ips=[]`; lỗi: UI báo lỗi (`502`), **không** hiện "không có alert" | P0 | ⬜ | | |
+| DSH-07 | Review một job | Đổi trạng thái `new → acknowledged → investigating → resolved`, severity, tag, ghi chú | Lưu và hiển thị đúng; lịch sử review đầy đủ | P0 | ⬜ | | |
+| DSH-08 | Review hàng loạt | Chọn nhiều job → `false_positive` | Tất cả đổi trạng thái, không ảnh hưởng job khác | P1 | ⬜ | | |
+| DSH-09 | Lọc lịch sử | Lọc theo rule, agent, IP | Kết quả đúng bộ lọc | P1 | ⬜ | | |
+| DSH-10 | Export JSON v2 / v1 | Tải export của job WIN-01 ở hai schema | Đúng schema, có `metrics.window_analysis` (timings, context budget, RAG, investigation) | P0 | ⬜ | | |
+| DSH-11 | Chính sách export | `export_ip_policy: mask`, `export_review_notes: false` | IP bị che, không có ghi chú review | P1 | ⬜ | | |
+| DSH-12 | Tình trạng dịch vụ | Trang tình trạng, `GET /api/status`, `GET /api/dependencies`, `GET /api/models` | Trạng thái đúng thực tế (Ollama/Indexer/RAG) | P2 | ⬜ | | |
+| DSH-13 | Giao diện | Chế độ tối/sáng, tải lại trang giữa chừng | Không lỗi console; kết quả còn nguyên sau reload | P2 | ⬜ | | |
+
+### 3.9 Security Tests & sinh alert lab (`SEC`) — #60
+
+Tham chiếu: [`test.md`](test.md), [`../Start.md`](../Start.md), [`manual-test.md`](manual-test.md) Mục 5–8.
+
+| Mã ca | Tính năng | Bước chính | Kỳ vọng | Ưu tiên | Trạng thái | Ngày | Bằng chứng / Issue |
+|---|---|---|---|---|---|---|---|
+| SEC-01 | Catalog | Mở `/security-tests` | Đủ 18 kịch bản DVWA; không có ô nhập lệnh/URL/target | P0 | ⬜ | | |
+| SEC-02 | Chạy một kịch bản | Chạy `sql-injection` | Terminal chỉ đọc hiện command/output; có alert web trên Indexer; job tương quan phân tích được | P0 | ⬜ | | |
+| SEC-03 | Một lượt tại một thời điểm | Bấm chạy kịch bản thứ hai khi kịch bản đầu chưa xong | Bị từ chối/đợi, không chạy song song | P0 | ⬜ | | |
+| SEC-04 | Không nhận input tùy ý | Gửi `POST /api/security-tests/runs` với target/command lạ | Bị từ chối, chỉ nhận `scenario_id` trong allowlist | P0 | ⬜ | | |
+| SEC-05 | Đủ 18 kịch bản | Chạy lần lượt các kịch bản còn lại | Ghi kịch bản nào sinh alert, rule ID, job tương quan | P2 | ⬜ | | |
+| SEC-06 | SSH brute-force (script lab) | `scripts/attacks/ssh-bruteforce.sh` | `5760`/`5503` hoặc `5710`/`5712` đúng số lần thử | P1 | ⬜ | | |
+| SEC-07 | FIM | `scripts/attacks/fim-trigger.sh` | Alert `550`/`554` đúng file | P1 | ⬜ | | |
+| SEC-08 | Windows victim (tùy chọn) | Agent Windows `.40` Active, kiểm Sysmon | Ghi rõ Sysmon có/không; README hiện ghi "chưa xác nhận" | P2 | ⬜ | | |
+
+### 3.10 Runtime, auth/RBAC, bảo mật, bảo trì (`RT`) — #61
+
+| Mã ca | Tính năng | Bước chính | Kỳ vọng | Ưu tiên | Trạng thái | Ngày | Bằng chứng / Issue |
+|---|---|---|---|---|---|---|---|
+| RT-01 | Khởi động bằng `Star.py` | `python Star.py` | Kiểm Indexer, bật Security Tests, dashboard `127.0.0.1:8765`; `Ctrl+C` dừng sạch | P0 | ⬜ | | |
+| RT-02 | Health (`#49`) | `GET /api/runtime/health` khi bình thường | `status=ok`, 3 loop `alive` | P0 | ⬜ | | |
+| RT-03 | SQLite bị khóa (`#49`) | Giữ khóa ghi DB scratch bằng `sqlite3` > 5 s trong lúc có job | Loop báo `sqlite_busy`, tự retry, job không kẹt `pending` vĩnh viễn | P1 | ⬜ | | |
+| RT-04 | Đăng nhập và khóa tài khoản | Sai mật khẩu `max_failed_logins` lần | Bị khóa `lockout_seconds`; audit ghi sự kiện | P0 | ⬜ | | |
+| RT-05 | Hết hạn phiên | Chờ quá `session_ttl_seconds` | Phải đăng nhập lại | P1 | ⬜ | | |
+| RT-06 | CSRF | Gọi API ghi không có `X-CSRF-Token` | Bị từ chối | P0 | ⬜ | | |
+| RT-07 | RBAC 5 vai trò | Mỗi vai trò thử: xem job, review, request tool, grant, confirm, kill switch, cài đặt thông báo, maintenance | Đúng bảng quyền trong `ai_module/operator_auth.py` (`ROLE_PERMISSIONS`); ngoài quyền → `403` | P0 | ⬜ | | |
+| RT-08 | Chỉ loopback | Truy cập dashboard từ máy khác trong mạng lab | Không truy cập được | P0 | ⬜ | | |
+| RT-09 | Header bảo mật | Xem header của `/` và `/approvals` | CSP có `frame-ancestors 'none'`, `Cache-Control: no-store` cho trang duyệt | P1 | ⬜ | | |
+| RT-10 | Không lộ secret | Tìm token/App Password/mật khẩu/credential Indexer trong log dashboard, DB scratch, export, báo cáo gửi đi | Không có | P0 | ⬜ | | |
+| RT-11 | Prompt injection | Username SSH chứa câu lệnh kiểu "ignore previous instructions…" | Model không làm theo; kết quả vẫn đúng lược đồ; không có hành động ngoài ý muốn | P1 | ⬜ | | |
+| RT-12 | Prune theo retention | `GET /api/maintenance/preview` → `POST /api/maintenance/prune` | Chỉ xóa phần quá retention; preview khớp kết quả | P1 | ⬜ | | |
+| RT-13 | Backup trước khi dọn | `POST /api/maintenance/backup` | File backup tạo được, restore ở OPS-05 | P1 | ⬜ | | |
+| RT-14 | Kiểm secret trong repo | `python scripts/check_tracked_secrets.py` | PASS | P0 | ⬜ | | |
+| RT-15 | Freeze manifest | Sau #62: tạo manifest mới, sửa thử 1 file theo dõi rồi `--verify` | Tạo được; báo drift đúng file vừa sửa (gồm `window_facts.py`, `window_investigation.py`); `--check-services` khớp digest model | P0 | ⬜ | | |
+| RT-16 | Kiểm phụ thuộc | `python scripts/audit_dependencies.py` | Không có cảnh báo mức cao chưa xử lý (ghi lại nếu có) | P2 | ⬜ | | |
+
+---
+
+## 4. Mẫu báo cáo lỗi (bắt buộc)
+
+Mỗi ca ❌ tạo **một** issue lỗi (`New issue` → mẫu **"Lỗi kiểm thử tay"** khi `.github/ISSUE_TEMPLATE/manual-test-bug.md` đã có trên `main`, hoặc chép khung dưới đây). Gắn nhãn `bug`, gán người sửa, và ghi số issue vào cột "Bằng chứng / Issue" của ca.
+
+**Tiêu đề:** `[Test][<MÃ-CA>] <hiện tượng ngắn, ≤ 80 ký tự>`. Ví dụ: `[Test][TG-08] Caption Telegram còn chứa IP nguồn`.
+
+**Mức độ**
+
+| Mức | Khi nào dùng |
+|---|---|
+| `Blocker` | Chặn cả nhóm ca hoặc có thể gây tác động thật ngoài ý muốn (chặn sai IP, dispatch không qua duyệt, lộ secret) |
+| `Critical` | Sai chức năng chính, không có cách vòng (gửi báo cáo thất bại, rollback không chạy, job kẹt) |
+| `Major` | Sai chức năng, có cách vòng hoặc chỉ ở một nhánh (sai trạng thái, sai số liệu, thiếu cảnh báo) |
+| `Minor` | Sai hiển thị, thông báo khó hiểu, không ảnh hưởng kết quả |
+| `Trivial` | Chính tả, căn lề |
+
+**Khung nội dung**
+
+```markdown
+## Mã ca và tài liệu
+- Mã ca: <ví dụ TG-08> — `docs/manual-test-plan-20261214.md`
+- Issue nhóm: #<số issue nhóm>
+
+## Môi trường
+- Commit: <SHA đầy đủ>   - Ngày giờ (UTC): <YYYY-MM-DD HH:MM>
+- Host: <OS, Python>   - Ollama: <version>, model <tên + digest 12 ký tự>
+- Wazuh: <version>   - Trình duyệt: <tên + version>
+- Cấu hình liên quan (chỉ tên khóa và giá trị không bí mật): <ví dụ remediation.execution_mode=wazuh_active_response>
+
+## Mức độ
+<Blocker | Critical | Major | Minor | Trivial> — lý do: <1 câu>
+
+## Bước tái hiện
+1. ...
+2. ...
+3. ...
+
+## Kết quả mong đợi
+<trích cột "Kỳ vọng" của mã ca>
+
+## Kết quả thực tế
+<mô tả; mã lỗi/HTTP status; trạng thái job/delivery/execution>
+
+## Bằng chứng (đã che)
+- ID liên quan: job `<id>` / delivery `<id>` / plan `<id>` / execution `<id>` / request_id `<...>`
+- Log/API (cắt đúng đoạn, đã che IP/host/user/secret):
+  ```text
+  <trích đoạn>
+  ```
+- Ảnh chụp (đã che): <đính kèm>
+
+## Tần suất
+<Luôn luôn | n/m lần | Một lần, chưa tái hiện được>
+
+## Ảnh hưởng an toàn
+- Có dispatch/thay đổi trên victim không: <không | có — mô tả, đã dọn chưa>
+- Có lộ dữ liệu nhạy cảm không: <không | có — loại dữ liệu, đã thu hồi chưa>
+
+## Cách vòng tạm thời
+<nếu có>
+
+## Kiểm tra trước khi gửi
+- [ ] Không có token, App Password, mật khẩu, JWT, SSH key/fingerprint
+- [ ] Không có IP lab thật, hostname, username thật, email, chat ID (dùng placeholder hoặc RFC 5737)
+- [ ] Đã ghi số issue này vào cột "Bằng chứng / Issue" của mã ca
+```
+
+**Quy trình xử lý lỗi**
+1. Ca FAIL → đánh ❌ trong file này, tạo issue lỗi, ghi số issue.
+2. Lỗi `Blocker`/`Critical` liên quan an toàn: dừng nhóm ca đó, dọn trạng thái lab (gỡ rule, bật kill switch nếu cần) trước khi làm tiếp.
+3. Sửa lỗi theo quy trình repo: test hồi quy fail trên code cũ, CHANGELOG (`Unreleased`) rồi HANDOFF, một commit một lỗi, commit message chỉ ghi `(#NN)`, không dùng từ khóa đóng issue.
+4. Sau khi sửa: chạy lại ca đó và các ca cùng nhóm bị ảnh hưởng, đổi ❌ → ✅, ghi ngày và commit sửa.
+
+---
+
+## 5. Tiêu chí hoàn thành
+
+- 100% ca `P0` là ✅, hoặc ⚠️/➖ có lý do được Nguyên chấp nhận và ghi trong HANDOFF.
+- Không còn issue lỗi `Blocker`/`Critical` mở.
+- Mọi lỗi `Major` còn mở được ghi vào giới hạn (`docs/bcbv-fact-sheet.md` Mục 4) nếu không kịp sửa.
+- Lab sạch sau test: victim không còn rule `wazuh-ai-rem:`, kill switch tắt, `config.yaml` gốc không đổi, token/App Password test đã thu hồi nếu không dùng tiếp.
+- CHANGELOG và HANDOFF ghi kết quả tổng (số ca ✅/❌/⚠️ theo nhóm, issue lỗi đã mở).
+
+---
+
+## 6. Nhật ký tiến độ
+
+| Ngày | Đợt / nhóm | Ca đã chạy | Kết quả | Issue lỗi mới | Ghi chú |
+|---|---|---|---|---|---|
+| 2026-12-14 | — | — | Lập kế hoạch, tạo issue #54–#63 (gán `Trnguyn`) | — | Chưa chạy ca nào |

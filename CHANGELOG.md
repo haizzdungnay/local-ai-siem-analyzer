@@ -5,6 +5,10 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Thêm kế hoạch kiểm thử tay toàn bộ tính năng sau `#47`–`#52`: `docs/manual-test-plan-20261214.md` (123 ca, 72 ca P0, nhóm `PRE`/`TG`/`GM`/`INV`/`RUN`/`FLT`/`OPS`/`WIN`/`DSH`/`SEC`/`RT`). Mỗi ca có bước làm, kỳ vọng, ưu tiên, cột trạng thái/bằng chứng/issue; kèm bảng tiến độ theo đợt, tiêu chí hoàn thành và nhật ký từng ngày. Ưu tiên thông báo Telegram/Gmail và agent vận hành (điều tra → duyệt 2 bước → Active Response → rollback, ca lỗi, khẩn cấp, grant, MCP).
+  - Mẫu báo cáo lỗi bắt buộc (Mục 4): tiêu đề `[Test][<MÃ-CA>]`, thang mức độ `Blocker`…`Trivial`, trường bắt buộc, checklist che dữ liệu, quy trình xử lý lỗi. Thêm issue template GitHub `.github/ISSUE_TEMPLATE/manual-test-bug.md` cùng nội dung (nhãn `bug`).
+  - Issue theo dõi `#54`, issue con `#55` (Telegram), `#56` (Gmail), `#57` (agent: điều tra + luồng chính), `#58` (agent: ca lỗi, khẩn cấp, grant, MCP), `#59` (phân tích cửa sổ + dashboard), `#60` (Security Tests), `#61` (runtime, auth/RBAC, bảo mật, bảo trì), `#62` (`freeze_manifest.py` thiếu file theo dõi, nhãn `bug`), `#63` (chốt tài liệu bảo vệ và cấu hình cục bộ, nhãn `documentation`); tất cả gán `Trnguyn`.
+
 - Sửa `#52`: job cửa sổ ghi riêng thời gian window investigation.
   - `AnalysisService.analyze_aggregate` đo `run_window_investigation` và ghi `provenance.timings_ms.investigation` (ms). Giá trị là `null` khi investigation tắt, không có target, hoặc bằng chứng do bên gọi cung cấp (`investigation_evidence`, độ trễ đo ở bên gọi). **`timings_ms.prompt` không còn cộng lẫn thời gian điều tra** (giống `rag`), nên `prompt` của job có investigation nhỏ hơn số đo cũ.
   - `run_window_investigation` ghi `duration_ms` từng target; `provenance.investigation.targets[]` và báo cáo export (`v1` `metrics.window_analysis.investigation`, `v2` `audit.investigation`) mang trường này. Kết quả phân tích (`investigation_evidence`) không chứa số đo thời gian. `DashboardRuntime` luôn có khóa `investigation` trong `timings_ms` (kể cả job lỗi/rỗng).
