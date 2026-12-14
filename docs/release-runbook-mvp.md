@@ -114,7 +114,7 @@ Chỉ chuyển từ `fake_dry_run` sang `wazuh_active_response` sau khi **xác n
    - [ ] **Reject:** bấm Reject ở Bước 1/Bước 2 → `plan.status = "rejected"`, 0 dispatch.
    - [ ] **Expiry:** để quá `expires_at` của challenge hoặc plan → bị từ chối, 0 dispatch.
    - [ ] **Sai người / sai quyền:** `viewer`/`reviewer` hoặc `approver-2` dùng challenge của `approver-1` → `403`, 0 dispatch.
-   - [ ] **Đổi kế hoạch / hash cũ:** gửi `expected_plan_sha256` của bản cũ → `409 plan_hash_mismatch`; sửa scope sau duyệt → `paused_for_reapproval`.
+   - [ ] **Đổi kế hoạch / hash cũ:** gửi `expected_plan_sha256` của bản cũ → `409 plan_hash_mismatch`; nộp lại cặp `(request_id, plan_version)` đã có → `409 plan_version_conflict` (plan cũ giữ nguyên trạng thái và challenge); sửa scope sau duyệt → `paused_for_reapproval`.
    - [ ] **Duplicate / race:** gửi confirm/worker trùng → `UNIQUE` + lock + CAS chỉ tạo tối đa 1 execution và 1 rule, không reset TTL khi callback lặp.
    - [ ] **Crash / timeout:** ngắt hoặc timeout sau dispatch → `uncertain` (`uncertain_hold`) → `reconcile` qua `--observe` (0 blind retry) → cleanup thành công.
    - [ ] **Retention prune & backup restore:** chạy prune job cũ không xóa mất `remediation_plans` / `remediation_executions` / `remediation_resource_locks` / `remediation_dispatch_journal` đang hoạt động; restore backup kích hoạt `recovery_required=1` và thu hồi token cũ.
@@ -125,5 +125,5 @@ Toàn bộ checklist Mục 5 đã replay **live** `wazuh_active_response` trên 
 
 - [x] Luồng chính E2E qua UI `/approvals` → `RemediationExecutorLoop` → block verified → rollback TTL verified.
 - [x] Reject · [x] Expiry · [x] Sai người / sai quyền · [x] Hash cũ + supersede · [x] Sửa scope (`inventory_state_drift`) · [x] Duplicate / race · [x] Timeout → `uncertain` → reconcile → cleanup · [x] Retention prune & backup/restore.
-- Phát hiện: ngưỡng evidence `60s` cố định (dễ `evidence_stale` khi người duyệt chậm; **đã sửa `#47`**, replay lại ca evidence cũ PASS — xem `docs/live-acceptance-20261214.md` Mục 5); nộp plan trùng `(request_id, plan_version)` trả `500` thay vì `409`; thread `dashboard-worker` chết khi gặp `database is locked` (xem `docs/heldout-report-ai-operator-ollama-20261214.md`).
+- Phát hiện: ngưỡng evidence `60s` cố định (dễ `evidence_stale` khi người duyệt chậm; **đã sửa `#47`**, replay lại ca evidence cũ PASS — xem `docs/live-acceptance-20261214.md` Mục 5); nộp plan trùng `(request_id, plan_version)` trả `500` thay vì `409` (**đã sửa `#48`**: `409 plan_version_conflict`); thread `dashboard-worker` chết khi gặp `database is locked` (**đã sửa `#49`**; xem `docs/heldout-report-ai-operator-ollama-20261214.md`).
 - Người thao tác là AI agent, không phải người. Chốt `2026-12-14`: nghiệm thu `#28`/`#23` dựa trên replay này, không bấm lại bằng người; giới hạn ghi tại `docs/bcbv-fact-sheet.md` Mục 4.

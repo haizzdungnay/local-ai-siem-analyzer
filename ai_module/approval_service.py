@@ -134,6 +134,7 @@ class ApprovalService:
         now_dt = self._now(now)
         plan_id = str(plan_bundle["plan_id"])
         request_id = str(canon["request_id"])
+        plan_version = int(canon["plan_version"])
         expires_at = str(canon["expires_at_utc"])
         if parse_utc(expires_at, "expires_at_utc") <= now_dt:
             raise ApprovalError("plan_expired", "Plan đã hết hạn ngay khi nộp", 409)
@@ -166,6 +167,27 @@ class ApprovalService:
             elif req["status"] in {"closed", "cancelled", "expired"}:
                 raise ApprovalError("request_closed", f"Request {request_id} không còn mở ({req['status']})", 409)
 
+            # #48: a reused (request_id, plan_version) must be rejected before
+            # anything is superseded, as a typed 409 instead of the UNIQUE
+            # IntegrityError (HTTP 500) the INSERT below would raise.
+            existing = conn.execute(
+                "SELECT plan_id, status FROM remediation_plans "
+                "WHERE plan_id=? OR (request_id=? AND plan_version=?) LIMIT 1",
+                (plan_id, request_id, plan_version),
+            ).fetchone()
+            if existing is not None:
+                latest = conn.execute(
+                    "SELECT MAX(plan_version) AS max_version FROM remediation_plans WHERE request_id=?",
+                    (request_id,),
+                ).fetchone()
+                next_version = int(latest["max_version"] or 0) + 1
+                raise ApprovalError(
+                    "plan_version_conflict",
+                    f"Request {request_id} đã có plan_version {plan_version} "
+                    f"({existing['plan_id']}, {existing['status']}); hãy nộp plan_version {next_version}",
+                    409,
+                )
+
             # Supersede earlier unapproved plans for the same request and revoke their active challenges.
             prior_open = conn.execute(
                 "SELECT plan_id FROM remediation_plans WHERE request_id=? AND status IN ('awaiting_review','awaiting_confirmation')",
@@ -193,7 +215,7 @@ class ApprovalService:
                 (
                     plan_id,
                     request_id,
-                    int(canon["plan_version"]),
+                    plan_version,
                     expected_sha,
                     canon["target"]["agent_id"],
                     canon["target"]["ip_address"],

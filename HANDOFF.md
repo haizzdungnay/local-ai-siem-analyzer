@@ -2,9 +2,22 @@
 
 Ngày cập nhật 2026-12-14
 
+## Giai đoạn 2 — `#48` plan trùng `(request_id, plan_version)` trả `409` (`2026-12-14`)
+
+- **Trạng thái:** đã sửa, kiểm thử offline và trên runtime thật; Nguyên duyệt `2026-12-14`: commit + push, đóng `#48` kèm comment.
+- **Đã xong:**
+  - `ai_module/approval_service.py` `submit_plan`: kiểm tra trùng `plan_id` hoặc `(request_id, plan_version)` trong transaction, trước bước supersede → `ApprovalError("plan_version_conflict", …, 409)` kèm gợi ý `plan_version` kế tiếp. Plan cũ giữ nguyên trạng thái và challenge.
+  - Docs: `docs/release-runbook-mvp.md` (checklist Mục 5 và biên bản, đánh dấu `#48`/`#49` đã sửa), `docs/next-steps-20261214.md`, `docs/live-acceptance-20261214.md` Mục 6.
+- **Verification:**
+  - 2 test mới (`tests/test_approval_service.py`, `tests/test_web_approval_ui.py`) fail trên code cũ với `sqlite3.IntegrityError`, pass trên code mới; các suite approval/remediation liên quan `44 passed`.
+  - Full `python -m pytest tests -q -p no:cacheprovider`: `1134 passed, 2 skipped`; `check_tracked_secrets.py` PASS, `git diff --check` sạch, `compileall` OK, `node --check` `app.js`/`approvals.js` OK.
+  - Runtime thật (dashboard tạm `:8766`, evidence thật từ Indexer): nộp trùng `v1` → `409 plan_version_conflict`, `v1` vẫn `awaiting_confirmation` và còn challenge; `v2` → `201` và `v1` `superseded`; nộp trùng `v2` → `409` gợi ý `v3`; `0` execution, log server không lỗi, victim `-P INPUT ACCEPT`.
+- **Giới hạn:** vẫn cho phép nộp `plan_version` thấp hơn bản mới nhất nếu chưa dùng (ví dụ có `v1`, `v3` thì `v2` hợp lệ và supersede `v3`); không đổi trong `#48` vì issue chỉ yêu cầu bắt trùng.
+- **Next:** `#50` → `#51` → `#52`.
+
 ## Giai đoạn 2 — `#47` ngưỡng tuổi evidence cấu hình được + đếm ngược (`2026-12-14`)
 
-- **Trạng thái:** đã sửa, kiểm thử offline và replay live; chưa commit, chờ Nguyên duyệt commit/push/đóng `#47`.
+- **Trạng thái:** đã sửa, kiểm thử offline và replay live; Nguyên duyệt `2026-12-14`: commit `636e198` + push, đóng `#47` kèm comment.
 - **Đã xong:**
   - `remediation.max_evidence_age_seconds` (`30..600`, mặc định `60`): kiểm tra trong `normalize_remediation_config` (`ai_module/remediation_actions/wazuh_adapter.py`), `create_app` (`ai_module/dashboard.py`) truyền vào `RemediationWorker` và `ApprovalService`; dòng mẫu trong `ai_module/config.example.yaml`.
   - `ai_module/approval_service.py`: plan view có `evidence_freshness`; notice `evidence_stale` theo ngưỡng cấu hình (thay cảnh báo cứng `>60s`) và `execution_evidence_stale` khi execution dừng vì evidence cũ.

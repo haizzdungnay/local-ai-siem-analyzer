@@ -601,3 +601,58 @@ def test_http_remediation_endpoints_fail_closed_when_disabled_and_work_when_enab
     assert conf.status_code == 200
     assert conf.get_json()["execution_mode"] == "fake_dry_run"
     assert len(c.get("/api/remediation/executions").get_json()["executions"]) == 1
+
+
+def test_duplicate_plan_version_is_409_conflict_without_side_effects(tmp_path, monkeypatch):
+    """#48: reusing (request_id, plan_version) is a typed 409, not a raw sqlite IntegrityError (HTTP 500)."""
+    now = [datetime(2026, 12, 11, 10, 0, 0, tzinfo=timezone.utc)]
+    _, auth, planner, rem_store, approval, _ = _setup_env(tmp_path, clock=lambda: now[0])
+    _, _, snapshot = _make_evidence(monkeypatch, now=now[0], request_id="req-dup-1")
+    _, ctx = auth.reauthenticate(
+        auth.authenticate("soc-approver", "Approver-Strong-Pass!1")[0],
+        "Approver-Strong-Pass!1",
+    )
+
+    def build(version, source_ip):
+        return planner.build_plan(
+            request_id="req-dup-1", target_agent_id="001", expected_inventory_revision="rev-1",
+            proposed_steps=[{"action_id": "block_source_ip_temporary", "parameters": {"source_ip": source_ip}}],
+            evidence_snapshot=snapshot, plan_version=version,
+        )
+
+    b1 = build(1, "203.0.113.50")
+    approval.submit_plan(b1, ctx)
+    r1 = approval.review_plan(b1["plan_id"], ctx)
+    events_before = len(rem_store.list_events(request_id="req-dup-1"))
+
+    now[0] += timedelta(seconds=5)
+    dup_other_content = build(1, "203.0.113.51")
+    assert dup_other_content["plan_id"] != b1["plan_id"]
+    # Same version with different content, and an exact resubmission of v1.
+    for bundle in (dup_other_content, b1):
+        with pytest.raises(ApprovalError) as exc:
+            approval.submit_plan(bundle, ctx)
+        assert exc.value.code == "plan_version_conflict"
+        assert exc.value.http_status == 409
+        assert b1["plan_id"] in str(exc.value)
+        assert "plan_version 2" in str(exc.value)
+
+    # Zero side effects: v1 is not superseded and its challenge is still active and confirmable.
+    plans = rem_store.list_plans(request_id="req-dup-1")
+    assert [(p["plan_id"], p["status"]) for p in plans] == [(b1["plan_id"], "awaiting_confirmation")]
+    assert rem_store.get_active_challenge_meta(b1["plan_id"]) is not None
+    assert len(rem_store.list_events(request_id="req-dup-1")) == events_before
+    approval.confirm_plan(
+        plan_id=b1["plan_id"],
+        expected_plan_sha256=b1["plan_sha256"],
+        challenge_token=r1["challenge_token"],
+        session_ctx=ctx,
+    )
+    assert rem_store.get_plan(b1["plan_id"])["status"] == "approved"
+
+    # The next version is accepted; reusing it afterwards is rejected the same way.
+    approval.submit_plan(build(2, "203.0.113.52"), ctx)
+    with pytest.raises(ApprovalError) as exc2:
+        approval.submit_plan(build(2, "203.0.113.53"), ctx)
+    assert exc2.value.code == "plan_version_conflict"
+    assert "plan_version 3" in str(exc2.value)

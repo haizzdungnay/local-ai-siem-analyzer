@@ -72,7 +72,7 @@ Thực hiện trên lab thứ 2 (máy Trung Nguyên, SIEM `:9200`/`:55000`, `vic
 | **Dọn sạch** | PASS | Dừng dashboard tạm, `iptables -S INPUT` victim `-P INPUT ACCEPT`, `ai_module/config.yaml` cục bộ không đổi. |
 
 - **Cách chạy các ca lỗi:** RBAC/reject/expiry/hash/race/retention qua HTTP API trên runtime `:8766`; drift và timeout chạy in-process (`create_app(start_runtime=False)`, DB scratch riêng) để chèn lỗi đúng thời điểm, vẫn gọi live AR thật.
-- **Phát hiện phụ:** nộp plan trùng cặp `(request_id, plan_version)` trả `HTTP 500` (`sqlite3.IntegrityError: UNIQUE constraint failed`) thay vì `409` có mã lỗi; vẫn fail-closed (không tạo plan).
+- **Phát hiện phụ:** nộp plan trùng cặp `(request_id, plan_version)` trả `HTTP 500` (`sqlite3.IntegrityError: UNIQUE constraint failed`) thay vì `409` có mã lỗi; vẫn fail-closed (không tạo plan). Đã sửa ở `#48`, kiểm chứng tại Mục 6.
 
 ---
 
@@ -88,3 +88,17 @@ Thực hiện trên cùng lab (máy Trung Nguyên), HEAD `83104f0` + bản sửa
 | **Dọn sạch** | PASS | Dừng dashboard tạm, `iptables -S INPUT` victim `-P INPUT ACCEPT`, `ai_module/config.yaml` cục bộ không đổi. |
 
 - **Phát hiện phụ (chưa sửa, ngoài phạm vi `#47`):** phần trình bày plan luôn ghi `DRY-RUN GIẢ LẬP (R2)` kể cả khi `execution_mode="wazuh_active_response"` (`ai_module/remediation_planner.py`, `execution_mode_notice`); hành vi thực thi đúng chế độ live.
+
+---
+
+## 6. Kiểm chứng `#48` — Nộp plan trùng `(request_id, plan_version)` trên runtime thật (`2026-12-14`)
+
+Dashboard tạm `127.0.0.1:8766` (waitress, DB và config scratch ngoài repo, `wazuh_active_response`), HEAD `636e198` + bản sửa `#48` chưa commit, thao tác bằng HTTP API (AI operator). Evidence lấy lại từ cửa sổ alert SSH thật của Mục 5 qua Indexer `:9200` (snapshot `complete`), không bắn tấn công mới.
+
+| Bước | Kết quả | Quan sát (100% Sanitized) |
+|---|---|---|
+| Nộp `v1` rồi Review | PASS | `201`, `plan-489da4d9326d3adf-v1` → `awaiting_confirmation`, có challenge. |
+| Nộp lại `v1` (nội dung khác) | PASS | `409`, `code="plan_version_conflict"`, thông báo nêu plan đang giữ `v1` và gợi ý `plan_version 2`. `v1` vẫn `awaiting_confirmation`, challenge vẫn còn (trước đây: `HTTP 500` và không có mã lỗi). |
+| Nộp `v2` | PASS | `201`, `plan-601f20958b76ec25-v2`; `v1` chuyển `superseded` như thiết kế. |
+| Nộp lại `v2` | PASS | `409 plan_version_conflict`, gợi ý `plan_version 3`. |
+| Dọn sạch | PASS | Reject `v2` → `200`; `0` execution; log server không có lỗi; victim `iptables -S INPUT` `-P INPUT ACCEPT`; dashboard tạm đã dừng. |

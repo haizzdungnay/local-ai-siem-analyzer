@@ -581,3 +581,39 @@ def test_web_approval_static_ui_contract_accessibility_vi_en_and_no_innerhtml():
     if node_bin:
         res = subprocess.run([node_bin, "--check", str(APPROVALS_JS)], capture_output=True, text=True)
         assert res.returncode == 0, res.stderr
+
+
+def test_duplicate_plan_version_returns_409_conflict_not_500(tmp_path, monkeypatch):
+    """#48: POST /api/remediation/plans reusing (request_id, plan_version) → 409 plan_version_conflict."""
+    now = [datetime(2026, 12, 12, 10, 0, 0, tzinfo=timezone.utc)]
+    app = _create_approval_app(tmp_path, clock=lambda: now[0])
+    snapshot = _make_evidence(monkeypatch, now=now[0], request_id="req-dup-api")
+    client, csrf = _login_client(app, "soc-approver-1", "Approver1-Pass!2026", reauth=True)
+
+    def submit(source_ip):
+        return client.post(
+            "/api/remediation/plans",
+            json={
+                "request_id": "req-dup-api",
+                "target_agent_id": "001",
+                "expected_inventory_revision": "rev-1",
+                "steps": [{"action_id": "block_source_ip_temporary", "parameters": {"source_ip": source_ip}}],
+                "evidence_snapshot": snapshot,
+                "plan_version": 1,
+            },
+            headers={"X-CSRF-Token": csrf},
+        )
+
+    first = submit("203.0.113.50")
+    assert first.status_code == 201
+    first_plan = first.get_json()["plan"]
+
+    now[0] += timedelta(seconds=3)
+    dup = submit("203.0.113.51")
+    assert dup.status_code == 409
+    body = dup.get_json()
+    assert body["code"] == "plan_version_conflict"
+    assert first_plan["plan_id"] in body["error"]
+
+    plans = client.get("/api/remediation/plans?request_id=req-dup-api").get_json()["plans"]
+    assert [(p["plan_id"], p["status"]) for p in plans] == [(first_plan["plan_id"], "awaiting_review")]

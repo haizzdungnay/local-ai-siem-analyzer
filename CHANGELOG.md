@@ -5,6 +5,11 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Sửa `#48`: nộp plan với cặp `(request_id, plan_version)` đã tồn tại trả `HTTP 409` (`code="plan_version_conflict"`) thay vì `HTTP 500` do `sqlite3.IntegrityError`.
+  - `ApprovalService.submit_plan` (`ai_module/approval_service.py`) kiểm tra trùng `plan_id` hoặc `(request_id, plan_version)` ngay trong transaction, **trước** bước supersede, nên lần nộp trùng không đổi trạng thái plan cũ và không thu hồi challenge của nó. Thông báo lỗi nêu plan đang giữ phiên bản đó và gợi ý `plan_version` kế tiếp (`MAX + 1`).
+  - Test hồi quy: `tests/test_approval_service.py` (nộp trùng nội dung khác, nộp lại y hệt, plan cũ vẫn confirm được, trùng `v2` sau supersede) và `tests/test_web_approval_ui.py` (API trả `409`); cả hai fail trên code cũ với `IntegrityError`.
+  - Kiểm chứng trên runtime thật (`docs/live-acceptance-20261214.md` Mục 6). Cập nhật checklist Mục 5 và biên bản trong `docs/release-runbook-mvp.md`, `docs/next-steps-20261214.md`.
+
 - Sửa `#47`: ngưỡng tuổi evidence của remediation cấu hình được và hiển thị cho người duyệt.
   - Thêm khóa `remediation.max_evidence_age_seconds` (số nguyên `30..600`, mặc định `60` như cũ; kiểm tra trong `normalize_remediation_config`, sai kiểu/ngoài khoảng → `ValueError`). `create_app` truyền giá trị này vào `RemediationWorker` (nơi duy nhất quyết định `evidence_stale`) và `ApprovalService` (chỉ để hiển thị). Thêm dòng mẫu vào `ai_module/config.example.yaml`.
   - `ApprovalService` trả thêm `evidence_freshness` trong plan view (`max_age_seconds`, `created_at_utc`, `fresh_until_utc`, `age_seconds`, `remaining_seconds`, `stale`), thay cảnh báo cứng `>60s` bằng notice `evidence_stale` theo ngưỡng cấu hình khi plan còn chờ duyệt, và notice `execution_evidence_stale` khi execution đã dừng `paused_for_reapproval` vì evidence cũ (`execution_cleanup` có thêm `error_code`).
