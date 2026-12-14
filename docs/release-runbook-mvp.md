@@ -97,6 +97,7 @@ Chỉ chuyển từ `fake_dry_run` sang `wazuh_active_response` sau khi **xác n
 | **Tắt hẳn remediation** | Đặt `remediation.enabled: false` trong `config.yaml` và khởi động lại | Fail-closed mọi API/worker remediation mới |
 | **Xử lý `uncertain`** | `GET /api/remediation/executions/<id>/journal` → `POST /api/remediation/executions/<id>/reconcile` (`force=false`) | Quan sát trạng thái thật qua `--observe` (không blind retry); cập nhật `succeeded` hoặc `failed` (`reconciled_absent`) |
 | **Cleanup thất bại (`cleanup_status=failed`)** | Chạy đúng `manual_recovery_cmd` trên victim (xem mục 4 `docs/r4-wazuh-block-ip-runbook.md`) | Dùng `python3 -c` + `shlex.split` khớp chính xác `--comment <resource_handle>`, **cấm `iptables -F`** và không dùng `xargs` |
+| **Job phân tích/report kẹt `pending`** | `GET /api/runtime/health` (quyền `read`); xem log cảnh báo `SQLite write transaction held the lock …` | `status` `ok`/`degraded`/`dead`/`stopped`, mỗi loop (`worker`, `scheduler`, `delivery`) có `alive`, `last_poll_at`, `last_claim_at`, `last_error_code` (`sqlite_busy` khi DB bị khóa), `consecutive_errors`. Loop tự retry có backoff (tối đa `30s`); chỉ khởi động lại dashboard khi `status="dead"`. Cảnh báo log nêu tên hàm giữ khóa ghi ≥ `2s` |
 | **Backup / Restore DB** | `GET /api/maintenance/preview` → `POST /api/maintenance/backup` → `POST /api/maintenance/restore` | Restore tự đặt `recovery_required=1`, thu hồi session/challenge/grant, chuyển lock sang `uncertain_hold`; yêu cầu `POST /api/remediation/recovery/reconcile` sau step-up trước khi chạy lại |
 
 ---

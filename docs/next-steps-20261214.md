@@ -27,7 +27,7 @@ Nguyên tắc chung:
 - Đăng nhập và Step-Up **trước** khi plan được tạo. Worker chỉ chấp nhận evidence ≤ `60s` tính từ lúc tạo plan, quá hạn thì execution vào `evidence_stale` (`#47`).
 - Giữ khoảng **≥ 40s yên lặng** trước mỗi kịch bản, và không SSH vào victim trong cửa sổ đo: phiên SSH kiểm tra sinh `5715/5501/5502` giống hệt kịch bản benign.
 - Đồng bộ giờ máy điều khiển trước (`#53`: lệch −22s là do máy điều khiển Windows chạy nhanh, không phải victim); nếu chưa đồng bộ thì phải quy đổi cửa sổ theo độ lệch đo được.
-- Nếu job phân tích kẹt `pending`, kiểm log `database is locked` (`#49`) và khởi động lại dashboard; không đổi code/config giữa vòng đo.
+- Nếu job phân tích kẹt `pending`, kiểm `GET /api/runtime/health` (`#49`, đã sửa: loop tự retry); chỉ khởi động lại dashboard khi `status="dead"`; không đổi code/config giữa vòng đo.
 
 ---
 
@@ -37,7 +37,7 @@ Tất cả gán cho **Nguyên**. Có thể làm trên máy bất kỳ (code + te
 
 | Issue | Mức ưu tiên | Tóm tắt | Kiểm chứng |
 |---|---|---|---|
-| [`#49`](https://github.com/haizzdungnay/local-ai-siem-analyzer/issues/49) | **Cao** | Thread `dashboard-worker`/`delivery` chết vĩnh viễn khi SQLite `database is locked` → job kẹt `pending` không báo lỗi | Test giả lập `OperationalError` một lần, loop vẫn chạy; tìm transaction giữ khóa > 5s |
+| [`#49`](https://github.com/haizzdungnay/local-ai-siem-analyzer/issues/49) | **Cao** | Thread `dashboard-worker`/`delivery` chết vĩnh viễn khi SQLite `database is locked` → job kẹt `pending` không báo lỗi | Test giả lập `OperationalError` một lần, loop vẫn chạy; tìm transaction giữ khóa > 5s. **Đã sửa `2026-12-14`:** retry/backoff 3 loop, `GET /api/runtime/health`, cảnh báo transaction giữ khóa ≥ `2s` |
 | [`#47`](https://github.com/haizzdungnay/local-ai-siem-analyzer/issues/47) | **Cao** | `max_evidence_age_seconds=60` cố định → `evidence_stale` khi duyệt chậm | Cấu hình được + đếm ngược trên `/approvals` + test biên |
 | [`#48`](https://github.com/haizzdungnay/local-ai-siem-analyzer/issues/48) | Trung bình | Plan trùng `(request_id, plan_version)` trả `500` thay vì `409` | Test hồi quy trả `409 plan_version_conflict` |
 | [`#50`](https://github.com/haizzdungnay/local-ai-siem-analyzer/issues/50) | Trung bình | `citation_check`/`overclaim_check` dương tính giả (dấu câu cuối token, từ tiếng Việt, dấu chấm trong IP) | Test với chính câu output H02/H03/H04; ghi changelog vì đổi cách chấm `grounding_ok` |

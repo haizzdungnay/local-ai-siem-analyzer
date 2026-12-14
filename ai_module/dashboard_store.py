@@ -1,9 +1,12 @@
 """SQLite persistence for local dashboard jobs and one fixed-window schedule."""
 import hashlib
 import json
+import logging
 import os
 import re
 import sqlite3
+import sys
+import time
 from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -12,6 +15,10 @@ from dashboard_time import format_utc, parse_utc, utc_now
 from llm import normalize_llm_parameters
 
 
+LOGGER = logging.getLogger(__name__)
+# Other writers wait at most busy_timeout (5s) for BEGIN IMMEDIATE; warn well
+# before that so the transaction that starves them can be identified (#49).
+SLOW_TRANSACTION_WARN_SECONDS = 2.0
 SCHEMA_VERSION = 12
 JOB_PHASES = {
     "queued", "fetching_alerts", "preparing_analysis", "calling_ollama",
@@ -552,6 +559,17 @@ def _search_terms(aggregate):
 _GROUP_RAW_KEYS = frozenset({"sample_log", "playbook_samples", "syscheck_diff", "command"})
 
 
+def _transaction_caller(depth=3):
+    """Name the code that opened a write transaction (function names only)."""
+    names = []
+    frame = sys._getframe(2)  # skip this helper and DashboardStore.transaction
+    while frame is not None and len(names) < depth:
+        if not frame.f_code.co_filename.endswith("contextlib.py"):
+            names.append(frame.f_code.co_name)
+        frame = frame.f_back
+    return " <- ".join(names) or "unknown"
+
+
 class DashboardStore:
     def __init__(self, path: str | Path):
         self.path = Path(path)
@@ -567,9 +585,13 @@ class DashboardStore:
 
     @contextmanager
     def transaction(self):
+        caller = _transaction_caller()
         connection = self._connect()
+        wait_started = time.perf_counter()
+        acquired = None
         try:
             connection.execute("BEGIN IMMEDIATE")
+            acquired = time.perf_counter()
             yield connection
             connection.commit()
         except Exception:
@@ -577,6 +599,13 @@ class DashboardStore:
             raise
         finally:
             connection.close()
+            if acquired is not None:
+                held = time.perf_counter() - acquired
+                if held >= SLOW_TRANSACTION_WARN_SECONDS:
+                    LOGGER.warning(
+                        "SQLite write transaction held the lock %.2fs (waited %.2fs) in %s",
+                        held, acquired - wait_started, caller,
+                    )
 
     def _migrate(self):
         with closing(self._connect()) as connection:

@@ -1,6 +1,7 @@
 """Single-worker execution and fixed-window scheduling for local dashboard."""
 import logging
 import re
+import sqlite3
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -12,7 +13,7 @@ from analysis_service import (
     security_test_evidence_contract,
     security_test_summary_prefix,
 )
-from dashboard_time import format_utc, parse_utc
+from dashboard_time import format_utc, parse_utc, utc_now
 from gmail_notifier import GMAIL_CHANNEL, GmailConfigurationError, GmailDeliveryError, GmailNotifier
 from llm import evaluation_only_window_model
 from reader import fetch_active_source_ips, fetch_alerts_window
@@ -26,6 +27,8 @@ fetch_alerts_range = fetch_alerts_window
 PRESET_SECONDS = {300, 900, 1800, 3600, 7200, 21600, 43200, 86400, 259200, 604800, 2592000}
 RAG_LOOKUP_BUDGET_MS = 3000
 WARM_7B_JOB_BUDGET_MS = 60_000
+RUNTIME_LOOPS = ("worker", "scheduler", "delivery")
+MAX_LOOP_BACKOFF_SECONDS = 30.0
 LOGGER = logging.getLogger(__name__)
 
 _GENERIC_BASIS_PHRASES = {
@@ -185,6 +188,14 @@ class DashboardRuntime:
         self.delivery_thread = None
         self.telegram_notifier = TelegramNotifier(cfg)
         self.gmail_notifier = GmailNotifier(cfg)
+        self._health_lock = threading.Lock()
+        self._loop_health = {
+            name: {
+                "last_poll_at": None, "last_claim_at": None, "last_error_at": None,
+                "last_error_code": "", "consecutive_errors": 0, "total_errors": 0,
+            }
+            for name in RUNTIME_LOOPS
+        }
         self.store.recover_running_jobs()
         self.store.recover_sending_deliveries()
 
@@ -216,18 +227,90 @@ class DashboardRuntime:
     def notify_delivery(self):
         self.delivery_wakeup_event.set()
 
+    def health(self):
+        """Liveness of the background loops, safe to expose to read-only operators."""
+        threads = {
+            "worker": self.worker_thread,
+            "scheduler": self.scheduler_thread,
+            "delivery": self.delivery_thread,
+        }
+        with self._health_lock:
+            loops = {name: dict(state) for name, state in self._loop_health.items()}
+        for name, thread in threads.items():
+            loops[name]["alive"] = bool(thread and thread.is_alive())
+        started = any(threads.values()) and not self.stop_event.is_set()
+        if not started:
+            status = "stopped"
+        elif not all(loop["alive"] for loop in loops.values()):
+            status = "dead"
+        elif any(loop["consecutive_errors"] for loop in loops.values()):
+            status = "degraded"
+        else:
+            status = "ok"
+        return {"status": status, "loops": loops}
+
+    def _loop_ok(self, name, *, claimed=False):
+        now = utc_now()
+        with self._health_lock:
+            state = self._loop_health[name]
+            state["last_poll_at"] = now
+            state["consecutive_errors"] = 0
+            if claimed:
+                state["last_claim_at"] = now
+
+    def _loop_error(self, name, exc):
+        """Record a loop failure and return how long to back off before retrying."""
+        busy = isinstance(exc, sqlite3.OperationalError) and any(
+            marker in str(exc).lower() for marker in ("locked", "busy")
+        )
+        code = "sqlite_busy" if busy else f"unexpected_error:{type(exc).__name__}"
+        with self._health_lock:
+            state = self._loop_health[name]
+            state["last_error_at"] = utc_now()
+            state["last_error_code"] = code
+            state["consecutive_errors"] += 1
+            state["total_errors"] += 1
+            attempt = state["consecutive_errors"]
+        # Only the exception type is logged: messages may carry job data.
+        LOGGER.warning("Dashboard %s loop error (%s), attempt %d; retrying", name, code, attempt)
+        base = max(float(self.poll_seconds), 0.01)
+        return min(base * (2 ** min(attempt - 1, 10)), MAX_LOOP_BACKOFF_SECONDS)
+
     def _worker_loop(self):
         while not self.stop_event.is_set():
-            job = self.store.claim_next_job()
+            try:
+                job = self.store.claim_next_job()
+            except Exception as exc:
+                # Claiming is a single BEGIN IMMEDIATE transaction, so a lock
+                # error changed nothing and the claim is safe to retry (#49).
+                self.stop_event.wait(self._loop_error("worker", exc))
+                continue
+            self._loop_ok("worker", claimed=bool(job))
             if not job:
                 self.wakeup_event.wait(self.poll_seconds)
                 self.wakeup_event.clear()
                 continue
-            self._run_job(job)
+            try:
+                self._run_job(job)
+            except Exception as exc:
+                self._loop_error("worker", exc)
+                self._fail_orphaned_job(job, exc)
+
+    def _fail_orphaned_job(self, job, exc):
+        """_run_job raised past its own handler; do not leave the job 'running'."""
+        try:
+            self.store.complete_job(job["id"], "failed", error=f"Worker internal error: {type(exc).__name__}")
+        except Exception:
+            LOGGER.error("Job %s stays running until restart recovery", job["id"])
 
     def _delivery_loop(self):
         while not self.stop_event.is_set():
-            delivery = self.store.claim_next_delivery()
+            try:
+                delivery = self.store.claim_next_delivery()
+            except Exception as exc:
+                self.stop_event.wait(self._loop_error("delivery", exc))
+                continue
+            self._loop_ok("delivery", claimed=bool(delivery))
             if not delivery:
                 self.delivery_wakeup_event.wait(self.poll_seconds)
                 self.delivery_wakeup_event.clear()
@@ -602,29 +685,44 @@ class DashboardRuntime:
         self.store.advance_schedule(job["window_end"])
 
     def _scheduler_loop(self):
-        while not self.stop_event.wait(self.poll_seconds):
-            schedule = self.store.get_schedule(include_llm_parameters=True)
-            now = datetime.now(timezone.utc)
-            windows, overflow = due_windows(schedule, now)
-            if overflow:
-                interval = timedelta(seconds=schedule["interval_seconds"])
-                first_kept = parse_utc(windows[0][0]) if windows else parse_utc(schedule["next_window_start"]) + interval * overflow
-                self.store.advance_schedule(format_utc(first_kept), gap_windows=overflow)
-                schedule = self.store.get_schedule(include_llm_parameters=True)
-            if not windows:
-                continue
-            start, end = windows[0]
+        delay = self.poll_seconds
+        while not self.stop_event.wait(delay):
             try:
-                self.store.create_job(
-                    "scheduled_window", start, end, schedule["model"], ANALYSIS_VERSION,
-                    language=schedule.get("language", "vi"),
-                    delivery_channel=schedule.get("delivery_channel", "none"),
-                    llm_parameters=schedule.get("llm_parameters"),
-                    attack_chain=bool(schedule.get("attack_chain")),
-                    schedule_generation=schedule["generation"],
-                )
+                self._scheduler_tick()
             except Exception as exc:
-                # Duplicate means job already exists; any other persistent error blocks schedule visibly.
-                if "UNIQUE constraint failed" not in str(exc):
-                    self.store.block_schedule(f"{type(exc).__name__}: {exc}")
-            self.notify()
+                delay = self._loop_error("scheduler", exc)
+                continue
+            self._loop_ok("scheduler")
+            delay = self.poll_seconds
+
+    def _scheduler_tick(self):
+        schedule = self.store.get_schedule(include_llm_parameters=True)
+        now = datetime.now(timezone.utc)
+        windows, overflow = due_windows(schedule, now)
+        if overflow:
+            interval = timedelta(seconds=schedule["interval_seconds"])
+            first_kept = parse_utc(windows[0][0]) if windows else parse_utc(schedule["next_window_start"]) + interval * overflow
+            self.store.advance_schedule(format_utc(first_kept), gap_windows=overflow)
+            schedule = self.store.get_schedule(include_llm_parameters=True)
+        if not windows:
+            return
+        start, end = windows[0]
+        try:
+            self.store.create_job(
+                "scheduled_window", start, end, schedule["model"], ANALYSIS_VERSION,
+                language=schedule.get("language", "vi"),
+                delivery_channel=schedule.get("delivery_channel", "none"),
+                llm_parameters=schedule.get("llm_parameters"),
+                attack_chain=bool(schedule.get("attack_chain")),
+                schedule_generation=schedule["generation"],
+            )
+        except sqlite3.OperationalError as exc:
+            # A lock is transient: the window stays due and the next tick retries it.
+            if "locked" in str(exc).lower() or "busy" in str(exc).lower():
+                raise
+            self.store.block_schedule(f"{type(exc).__name__}: {exc}")
+        except Exception as exc:
+            # Duplicate means job already exists; any other persistent error blocks schedule visibly.
+            if "UNIQUE constraint failed" not in str(exc):
+                self.store.block_schedule(f"{type(exc).__name__}: {exc}")
+        self.notify()

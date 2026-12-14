@@ -2,6 +2,23 @@
 
 Ngày cập nhật 2026-12-14
 
+## Giai đoạn 2 — `#49` worker/delivery chết khi SQLite locked (`2026-12-14`)
+
+- **Trạng thái:** đã sửa, kiểm thử offline; Nguyên duyệt `2026-12-14` commit + push và đóng `#49` kèm comment.
+- **Đã xong:**
+  - `ai_module/dashboard_worker.py`: 3 loop `worker`/`scheduler`/`delivery` bắt lỗi, retry có backoff (tối đa `30s`) và ghi health.
+  - Job mà `_run_job` ném lỗi ra ngoài được đánh dấu `failed`, không còn kẹt `running`.
+  - Scheduler: lỗi khóa khi `create_job` được thử lại ở tick sau, không còn `block_schedule`.
+  - `GET /api/runtime/health` (`ai_module/blueprints/maintenance.py`).
+  - `ai_module/dashboard_store.py`: cảnh báo log khi transaction ghi giữ khóa ≥ `2s`, kèm tên hàm gọi.
+- **Tìm transaction giữ khóa > 5s:** rà tĩnh mọi `transaction()`/`tx_with_busy_retry()` trong `ai_module`, không thấy transaction nào bọc lời gọi mạng. Driver held-out chỉ đọc DB (WAL nên không chặn ghi). Chưa xác định được thủ phạm của lần crash `2026-12-14`; cảnh báo runtime mới sẽ ghi tên hàm nếu tái diễn.
+- **Verification:**
+  - `tests/test_dashboard_runtime_resilience.py`: 8 passed trên code mới, 8 failed khi stash phần sửa.
+  - Full `python -m pytest tests -q -p no:cacheprovider`: `1126 passed, 2 skipped`.
+  - `check_tracked_secrets.py` PASS, `git diff --check` sạch, `compileall` OK, `node --check` `app.js`/`approvals.js` OK.
+- **Giới hạn:** `RemediationMaintenanceLoop._loop` vẫn nuốt exception im lặng (`except Exception: pass`), chưa có health; không đổi trong `#49`.
+- **Next:** `#47` → `#48` → `#50` → `#51` → `#52`.
+
 ## Chốt gate `#27`/`#28`/`#23` & đo đồng hồ lab `#53` (`2026-12-14`, phiên tiếp quản)
 
 - **Quyết định (Nguyên):** `#27` chọn **hướng B** — không chạy phiên người thật, ghi nhận giới hạn "chỉ có số liệu AI operator"; `#27` coi như **đã khóa**. `#28` và `#23` đóng dựa trên replay AI operator, không bấm lại bằng người.

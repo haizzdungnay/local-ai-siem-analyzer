@@ -23,6 +23,12 @@ def maintenance():
     })
 
 
+@maintenance_bp.get("/api/runtime/health")
+def runtime_health():
+    """Background worker/scheduler/delivery liveness (#49); read permission only."""
+    return jsonify(current_app.config["DASHBOARD_RUNTIME"].health())
+
+
 @maintenance_bp.get("/api/maintenance/preview")
 def maintenance_preview():
     store = current_app.config["DASHBOARD_STORE"]
