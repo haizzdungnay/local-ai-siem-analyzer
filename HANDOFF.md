@@ -13,7 +13,7 @@ Ngày cập nhật 2026-12-14
 - **Dọn sạch:** dashboard tạm đã dừng; victim `-P INPUT ACCEPT`; `ai_module/config.yaml` không đổi. Config/DB/log scratch nằm ngoài repo.
 - **Giới hạn:** người thao tác là AI agent, không phải người → **không** đóng gate `--require-live` của `#27`. Đồng hồ victim lệch `-22,25s` (lab cần NTP). Grounding nhánh B `0%` một phần do dương tính giả của bộ kiểm citation/overclaim.
 - **Phát hiện cần sửa sau khi khóa `#27`:** (1) `max_evidence_age_seconds=60` cố định → `evidence_stale` khi duyệt chậm; (2) plan trùng `(request_id, plan_version)` trả `500`; (3) `dashboard-worker`/`dashboard-delivery` chết khi `database is locked` (không retry); (4) tokenizer citation/overclaim dương tính giả; (5) `5715` root → floor `medium` cho sudo lành tính; (6) `num_ctx` `#40`, regex `5402`.
-- **Next:** quyết định đóng `#28`/`#23` (replay live đã PASS) và cách xử lý `#27` (gate người thật còn mở); mở issue cho các phát hiện; `#46`/`#10` chỉ đóng khi các con đã đóng.
+- **Next:** theo `docs/next-steps-20261214.md`: quyết định đóng `#28`/`#23` và hướng `#27` (gate người thật còn mở, nếu chạy thì làm trên máy Nguyên); phát hiện đã mở thành issue `#47`–`#53` (gán Nguyên, sửa sau khi khóa `#27`; riêng `#53` NTP làm ngay); `#46`/`#10` chỉ đóng khi các con đã đóng. Đã comment tổng kết lên `#28`, `#27`, `#23`.
 
 ## Hardening Lab, Pre-Replay Runbook `#28` & Held-Out AI-Operator `H01`–`H04` (`2026-12-14`)
 

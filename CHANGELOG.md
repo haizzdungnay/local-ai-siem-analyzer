@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Thêm `docs/next-steps-20261214.md` (kế hoạch việc còn lại sau replay `#28` & held-out Ollama: quyết định gate `#27`/`#28`/`#23`, sửa lỗi sau khi khóa `#27`, hậu đồ án) và mở issue `#47`–`#53` (gán Nguyên) cho các phát hiện: ngưỡng evidence `60s`, plan trùng trả `500`, worker chết khi SQLite locked, dương tính giả citation/overclaim, floor `B2_sensitive_account`, thiếu `timings_ms.investigation`, NTP victim.
+
 - Replay độc lập Runbook `#28` Mục 5 & Held-Out AI-Operator `H01`–`H04` trên Ollama `qwen2.5:7b` + RAG tại lab thứ 2 (máy Trung Nguyên, `2026-12-14`, `#28`/`#27`/`#46`):
   - **Cài AR trên lab thứ 2:** script `wazuh-active-response-block-ip-temp` (`sha256` khớp `9efe0c8c…`, `0750 root:wazuh`), `protected_ips.conf`, timer cleanup 30s và khóa `ssh_observe` giới hạn nguồn; Wazuh `4.9.0` không cần `<command>` trên Manager (tiền tố `!`).
   - **Replay Mục 5 live `wazuh_active_response` (`docs/live-acceptance-20261214.md` Mục 4):** luồng chính qua UI `/approvals` → `RemediationExecutorLoop` (`effect_verified=true`, rollback TTL `completed`) cùng Reject, Expiry, RBAC `403`, hash cũ/supersede `409`, drift `paused_for_reapproval`, race (`1×200`/`5×409`, 1 execution, 1 rule), timeout → `uncertain` → reconcile → cleanup, retention prune + backup/restore → `recovery_required` → reconcile — tất cả PASS.
