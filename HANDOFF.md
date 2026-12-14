@@ -2,9 +2,24 @@
 
 Ngày cập nhật 2026-12-14
 
+## Giai đoạn 2 — `#50` dương tính giả `citation_check`/`overclaim_check` (`2026-12-14`)
+
+- **Trạng thái:** đã sửa và kiểm thử offline; Nguyên duyệt `2026-12-14`: commit + push, đóng `#50` kèm comment.
+- **Đã xong:**
+  - `ai_module/window_facts.py`: `_user_mentions` bỏ `.`/`-` cuối token user, bỏ token không phải ASCII (từ tiếng Việt), thêm từ tiếng Việt không dấu vào `_USER_STOP`; `_IP_RE` nhận IP đứng trước dấu chấm cuối câu (trước đây bị bỏ qua).
+  - `ai_module/overclaim.py`: `_SPLIT` không cắt tại `.`/`,` giữa hai chữ số.
+  - Docs: ghi chú chấm lại trong `docs/heldout-report-ai-operator-ollama-20261214.md` Mục 5, `docs/next-steps-20261214.md`. Không sửa số liệu đóng băng.
+- **Verification:**
+  - 6 test mới (`tests/test_window_facts.py`, `tests/test_overclaim_check.py`) dùng nguyên văn câu `H02`/`H03`/`H04` (đã thay user/host/IP), fail trên code cũ đúng các cờ đã lưu (`nhạy`, `<user>.`, `root.`, IP bị cắt), pass trên code mới; các suite bộ kiểm `72 passed`.
+  - Full `python -m pytest tests -q -p no:cacheprovider`: `1140 passed, 2 skipped`; `check_tracked_secrets.py` PASS, `git diff --check` sạch, `compileall` OK, `node --check` `app.js`/`approvals.js` OK.
+  - Chấm lại trên output đã lưu (script scratch ngoài repo, chỉ đọc DB held-out): bundle dựng lại từ `job_groups` **không** khớp 100% production (sinh thêm `term_errors`/`missed_priority` không có trong provenance), nên chấm theo phần chênh user/IP trên đúng text đã lưu. Kết quả: `citation_check` `H02`/`H03`/`H04` hết cờ; IP mới được kiểm ở `H04` đã có trong dữ kiện; `grounding_ok` B nếu chấm lại `1/4` (`H03`).
+  - `freeze_manifest.py --verify eval/manifests/manifest-20261214T062806Z.json` → `FREEZE BROKEN` (HEAD, `config.example.yaml` từ `#47`, `overclaim.py` từ `#50`): đúng dự kiến sau khi khóa `#27`.
+- **Giới hạn / phát hiện:** `overclaim_check` của `H04` vẫn `flagged`. Nguyên nhân là câu "đăng nhập SSH thành công cho user root" khớp chủ đề `root` + "thành công", không phải lỗi cắt câu. Sau khi sửa tách câu, summary `H04` cũng bị gắn cờ (2 mệnh đề thay vì 1). Muốn bỏ cờ này cần thêm ngoại lệ "đăng nhập SSH root có bằng chứng `5715`" (tương tự ngoại lệ sudo `5402/5403/5407`). Đây là đổi ngữ nghĩa chấm nên chưa làm, chờ Nguyên quyết định (có thể gộp vào `#51`, vốn cũng xử lý `5715` root).
+- **Next:** `#51` → `#52`. Vòng đo held-out sau cần freeze manifest mới.
+
 ## Giai đoạn 2 — `#48` plan trùng `(request_id, plan_version)` trả `409` (`2026-12-14`)
 
-- **Trạng thái:** đã sửa, kiểm thử offline và trên runtime thật; Nguyên duyệt `2026-12-14`: commit + push, đóng `#48` kèm comment.
+- **Trạng thái:** đã sửa, kiểm thử offline và trên runtime thật; Nguyên duyệt `2026-12-14`: commit `e0228b8` + push, đóng `#48` kèm comment.
 - **Đã xong:**
   - `ai_module/approval_service.py` `submit_plan`: kiểm tra trùng `plan_id` hoặc `(request_id, plan_version)` trong transaction, trước bước supersede → `ApprovalError("plan_version_conflict", …, 409)` kèm gợi ý `plan_version` kế tiếp. Plan cũ giữ nguyên trạng thái và challenge.
   - Docs: `docs/release-runbook-mvp.md` (checklist Mục 5 và biên bản, đánh dấu `#48`/`#49` đã sửa), `docs/next-steps-20261214.md`, `docs/live-acceptance-20261214.md` Mục 6.

@@ -178,3 +178,17 @@ def test_window_floor_skipped_for_security_test():
     result, info = analysis_service._apply_window_severity_floor(
         {"severity": "low"}, findings, {"security_test_correlation": {"run_id": "r"}, "groups": [{"max_level": 14}]})
     assert result["severity"] == "low" and info["severity_source"] == "model"
+
+
+# --- #50: tách câu không cắt bên trong IPv4/số thập phân --------------------------------------------
+def test_clause_split_keeps_ipv4_and_decimals_intact():
+    from overclaim import _clause_texts
+    assert _clause_texts("Đăng nhập từ IP 198.51.100.1. Mất 1.5 giây, rồi 22,53s; xong") == [
+        "Đăng nhập từ IP 198.51.100.1", "Mất 1.5 giây", "rồi 22,53s", "xong"]
+
+
+def test_overclaim_clause_from_h04_is_not_cut_inside_ip():
+    # observed_facts[3] của H04 (qwen2.5:7b, 2026-12-14); IP lab thật thay bằng RFC 5737.
+    found = find_overclaims("Đăng nhập SSH thành công cho user root từ IP 198.51.100.1.")
+    assert all(not c.endswith(("198", "198.51", "198.51.100")) for c in found["overclaims"])
+    assert all("198.51.100.1" in c for c in found["overclaims"])

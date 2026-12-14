@@ -33,7 +33,8 @@ SUCCESS_RULE_IDS = frozenset({
 SUCCESS_AFTER_FAILURES_RULE_IDS = frozenset({"40112"})
 
 _FLAGS = re.IGNORECASE
-_SPLIT = re.compile(r"[.;,\n!?]|\b(?:nhưng|tuy nhiên|but|however)\b", _FLAGS)
+# "." và "," nằm giữa hai chữ số (IPv4 "198.51.100.1", số thập phân "1.5"/"22,53") không phải ranh giới câu (#50).
+_SPLIT = re.compile(r"(?<!\d)[.,]|[.,](?!\d)|[;\n!?]|\b(?:nhưng|tuy nhiên|but|however)\b", _FLAGS)
 _TOPIC = re.compile(r"leo thang|nâng quyền|quyền root|lên root|privilege escalation|\broot\b", _FLAGS)
 _ASSERT = re.compile(
     r"đã xác nhận|xác nhận|thành công|đã giành|đã chiếm|confirmed|successful(?:ly)?|succeeded", _FLAGS)

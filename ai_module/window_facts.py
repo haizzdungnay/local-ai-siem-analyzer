@@ -68,7 +68,8 @@ _SUCCESS_RE = re.compile(r"accepted (?:password|publickey|keyboard-interactive)|
 _AUTH_USER_RE = re.compile(r"(?:\bfor (?:invalid user )?|\binvalid user |\buser=)([\w.@$-]+)", re.I)
 _FROM_IP_RE = re.compile(r"\b(?:from|rhost=)\s*([0-9a-fA-F:.]{3,45})")
 _PATH_RE = re.compile(r"(?<![\w/.:-])/(?:[\w.@+%=,~-]+/?)+")
-_IP_RE = re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?![\w.])")
+# Dấu chấm cuối câu ngay sau IP ("từ IP 203.0.113.9.") không chặn match (#50); ".<số>" thì vẫn chặn.
+_IP_RE = re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?!\w|\.\d)")
 _CITE_BRACKET_RE = re.compile(r"[\[(]([^\[\]()]{1,60})[\])]")      # [F2], (F2), [F2, SEQ1], (F2, F5)
 _CITE_ID_RE = re.compile(r"(SEQ|F)\s*(\d+)", re.I)
 _CITE_ONLY_RE = re.compile(r"^\s*(?:(?:SEQ|F)\s*\d+\s*[,;/ ]*)+$", re.I)
@@ -917,7 +918,24 @@ _USER_WORD_RE = re.compile(r"(?:\buser\b|người dùng|tài khoản|\baccount\b
 _USER_STOP = frozenset({"is", "was", "has", "had", "the", "and", "or", "not", "no", "may", "can", "that", "to",
                         "in", "on", "with", "for", "from", "by", "at", "of", "as", "an", "a", "it", "its", "this",
                         "account", "user", "users", "login", "logins", "name", "id", "who", "which", "will",
-                        "should", "does", "did", "been", "being", "are", "were", "have", "also", "then", "but"})
+                        "should", "does", "did", "been", "being", "are", "were", "have", "also", "then", "but",
+                        # Từ tiếng Việt viết không dấu hay đứng sau "tài khoản/người dùng" (#50).
+                        "cho", "khi", "sau", "trong", "hay", "quan", "tin", "chi", "thi", "va", "la", "co",
+                        "da", "bi", "duoc", "nay", "nao", "do", "khac", "moi", "nhay", "dac"})
+# Tên user Linux là ASCII (useradd NAME_REGEX); token có dấu tiếng Việt ("nhạy") không phải user (#50).
+_USERNAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]{0,31}")
+
+
+def _user_mentions(body: str) -> list[str]:
+    """User được nhắc sau "user/người dùng/tài khoản/account", đã bỏ dấu câu cuối token (#50)."""
+    found = []
+    for match in _USER_WORD_RE.finditer(body):
+        user = match.group(1).rstrip(".-")
+        if user and user.lower() not in _USER_STOP and _USERNAME_RE.fullmatch(user) and user not in found:
+            found.append(user)
+    return found
+
+
 _CMD_START = frozenset({"sudo", "tee", "cp", "mv", "rm", "chmod", "chown", "bash", "sh", "cat", "ls", "id",
                         "whoami", "su", "nano", "vi", "vim", "curl", "wget", "nc", "python", "python3", "perl",
                         "useradd", "userdel", "passwd", "systemctl", "crontab", "apt", "dpkg", "install", "dd",
@@ -1019,9 +1037,8 @@ def citation_check(result: dict, facts_bundle: dict | None, language: str = "vi"
             judge("path", path, _path_known(path, scope_ents["paths"]), _path_known(path, all_ents["paths"]))
         for ip in dict.fromkeys(_IP_RE.findall(body)):
             judge("ip", ip, ip in scope_ents["ips"], ip in all_ents["ips"])
-        for user in dict.fromkeys(m.group(1) for m in _USER_WORD_RE.finditer(body)):
-            if user.lower() not in _USER_STOP:
-                judge("user", user, user in scope_ents["users"], user in all_ents["users"])
+        for user in _user_mentions(body):
+            judge("user", user, user in scope_ents["users"], user in all_ents["users"])
         for quoted in dict.fromkeys(m.group(1).strip() for m in _QUOTED_RE.finditer(body)):
             first = quoted.split()[0].lower() if quoted.split() else ""
             if quoted.startswith("/") and " " not in quoted:

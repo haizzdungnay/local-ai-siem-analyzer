@@ -386,3 +386,106 @@ def test_service_passes_citation_ids(monkeypatch, tmp_path):
     assert calls[0]["citation_ids"] == ALL_IDS
     assert out["provenance"]["window_facts"]["priority_ids"]
     assert "missed_priority" in out["provenance"]["citation_check"]
+
+
+# --- #50: dương tính giả của citation_check trên output held-out H02/H03/H04 (2026-12-14) ---------
+# Câu lấy nguyên văn từ output qwen2.5:7b; user/host/IP lab thật thay bằng alice/victim-ubuntu/RFC 5737.
+def _full(summary, findings, observed=(), inferences=()):
+    return {"summary": summary, "key_findings": list(findings),
+            "assessment_basis": {"observed_facts": list(observed), "inferences": list(inferences)}}
+
+
+def _fact_id(bundle, kind):
+    return next(f["id"] for f in bundle["facts"] if f["kind"] == kind)
+
+
+def _h02_bundle():
+    fails = [hit("5760", "sshd[1]: Failed password for root from 203.0.113.50 port 1 ssh2", ts=f"10:00:0{i}",
+                 srcip="203.0.113.50", dstuser="root") for i in range(6)]
+    pam = [hit("5503", "sshd[1]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh "
+                       "ruser= rhost=203.0.113.50  user=root", ts=f"10:00:0{i}", srcip="203.0.113.50",
+               dstuser="root") for i in range(6)]
+    return bundle_for(fails + pam)[0]
+
+
+def _h03_bundle():
+    return bundle_for([
+        hit("5715", "sshd[1]: Accepted publickey for alice from 198.51.100.1 port 5000 ssh2",
+            srcip="198.51.100.1", dstuser="alice"),
+        hit("5501", "sshd[1]: pam_unix(sshd:session): session opened for user alice(uid=1000) by (uid=0)",
+            ts="10:00:01"),
+        hit("5502", "sshd[1]: pam_unix(sshd:session): session closed for user alice", ts="10:00:05"),
+    ])[0]
+
+
+def _h04_bundle():
+    return bundle_for([
+        hit("5715", "sshd[1]: Accepted publickey for root from 198.51.100.1 port 5001 ssh2",
+            srcip="198.51.100.1", dstuser="root"),
+        hit("5501", "sshd[1]: pam_unix(sshd:session): session opened for user root(uid=0) by (uid=0)",
+            ts="10:00:01"),
+        hit("5403", "sudo: root : TTY=pts/0 ; PWD=/root ; USER=root ; COMMAND=/usr/bin/cat /etc/os-release",
+            ts="10:00:03", program="sudo", dstuser="root"),
+        hit("5501", "sudo: pam_unix(sudo:session): session opened for user root(uid=0) by root(uid=0)",
+            ts="10:00:03", program="sudo"),
+        hit("5502", "sudo: pam_unix(sudo:session): session closed for user root", ts="10:00:03", program="sudo"),
+        hit("5502", "sshd[1]: pam_unix(sshd:session): session closed for user root", ts="10:00:07"),
+    ])[0]
+
+
+def test_citation_vietnamese_word_after_account_is_not_a_user_h02():
+    b = _h02_bundle()
+    f1 = _fact_id(b, "auth_fail")
+    inference = ("Đây có thể là dấu hiệu của việc tấn công bằng mật khẩu (password guessing) hoặc kiểm thử "
+                 "tài khoản nhạy cảm.")
+    r = wf.citation_check(_full(
+        "Có 5 lần thử xác thực thất bại liên tiếp từ IP 203.0.113.50 cho user root, trong khoảng thời gian từ "
+        "10:00:00 đến 10:00:05. Điều này có thể là dấu hiệu của việc tấn công bằng mật khẩu (password guessing) "
+        "hoặc kiểm thử tài khoản nhạy cảm.",
+        [f"5 lần thử xác thực thất bại liên tiếp từ IP 203.0.113.50 cho user root [{f1}]"],
+        inferences=[f"{inference} [{f1}]"]), b)
+    assert r["unknown_entity"] == [] and r["entity_mismatch"] == []
+
+
+def test_citation_sentence_final_dot_is_not_part_of_user_h03():
+    b = _h03_bundle()
+    login, session = _fact_id(b, "login_success"), _fact_id(b, "pam_session_login")
+    sentence = "Người dùng alice đã đăng nhập thành công từ IP 198.51.100.1 vào máy victim-ubuntu."
+    session_text = "Phiên đăng nhập đã mở và đóng trong khoảng thời gian ngắn."
+    r = wf.citation_check(_full(
+        f"{sentence} {session_text}",
+        [f"{sentence} [{login}]", f"{session_text} [{session}]"],
+        observed=[sentence, session_text],
+        inferences=[f"Hoạt động đăng nhập này có thể là hoạt động bình thường của người dùng alice. "
+                    f"[{login}, {session}]"]), b)
+    assert r["unknown_entity"] == [] and r["entity_mismatch"] == []
+    assert r["status"] == "clean"
+
+
+def test_citation_sentence_final_dot_is_not_part_of_user_h04():
+    b = _h04_bundle()
+    login, sudo = _fact_id(b, "login_success"), _fact_id(b, "sudo_command")
+    r = wf.citation_check(_full(
+        "Ngày 14 tháng 12 năm 2026, từ 10:00:00, máy victim-ubuntu đã đăng nhập SSH thành công từ IP "
+        "198.51.100.1 cho user root. Sau đó, root đã chạy lệnh sudo để xem nội dung file /etc/os-release. "
+        "Các sự kiện này cho thấy có thể có hoạt động kiểm thử hoặc kiểm tra quyền root, nhưng không có bằng "
+        "chứng rõ ràng về việc xâm nhập.",
+        [f"Người dùng root đã đăng nhập SSH từ IP 198.51.100.1 vào 10:00:00. [{login}]",
+         f"Root đã chạy lệnh sudo để xem nội dung file /etc/os-release. [{sudo}]"]), b)
+    assert r["unknown_entity"] == [] and r["entity_mismatch"] == []
+
+
+def test_citation_still_flags_unknown_user_and_sentence_final_ip():
+    b = _h03_bundle()
+    login = _fact_id(b, "login_success")
+    r = wf.citation_check(_full("ok", [
+        f"Người dùng mallory. [{login}]",
+        f"Tài khoản root, đăng nhập từ 198.51.100.1 [{login}]",
+        f"Đăng nhập thành công từ IP 203.0.113.77. [{login}]",
+        f"Đăng nhập thành công từ IP 198.51.100.1. [{login}]",
+        f"Tài khoản cho người dùng alice. [{login}]",
+    ]), b)
+    unknown = {(e["type"], e["entity"]) for e in r["unknown_entity"]}
+    assert ("user", "mallory") in unknown and ("user", "root") in unknown
+    assert ("ip", "203.0.113.77") in unknown
+    assert not any(e in unknown for e in {("ip", "198.51.100.1"), ("user", "cho"), ("user", "alice")})

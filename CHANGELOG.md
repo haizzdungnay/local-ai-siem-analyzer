@@ -5,6 +5,14 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Sửa `#50`: giảm dương tính giả của bộ kiểm grounding. **Đổi cách chấm `grounding_ok`** (thành phần `citation_check`/`overclaim_check`); chỉ làm sau khi khóa `#27`.
+  - `citation_check` (`ai_module/window_facts.py`): user nhắc sau "user/người dùng/tài khoản/account" được bỏ dấu `.`/`-` ở cuối token trước khi so với dữ kiện (`root.` → `root`); token có ký tự không phải ASCII (từ tiếng Việt như "nhạy") không còn bị coi là tên user (user Linux là ASCII); thêm một số từ tiếng Việt viết không dấu vào danh sách bỏ qua. Hàm mới `_user_mentions`.
+  - `_IP_RE` nhận IPv4 đứng ngay trước dấu chấm cuối câu (`… từ IP 203.0.113.9.`); trước đây IP này bị bỏ qua hoàn toàn (âm tính giả), nay được kiểm như IP khác. Vẫn không khớp chuỗi dài hơn 4 octet.
+  - `overclaim_check` (`ai_module/overclaim.py`): tách mệnh đề không cắt tại `.`/`,` nằm giữa hai chữ số (IPv4, số thập phân `1.5`/`22,53`). Hệ quả: mệnh đề chứa IP được xét trọn vẹn, nên có thể bị gắn cờ trong khi trước đây không (ví dụ summary `H04`).
+  - Test hồi quy dùng nguyên văn câu output `H02`/`H03`/`H04` (user/host/IP thay bằng giá trị giả RFC 5737) trong `tests/test_window_facts.py` và `tests/test_overclaim_check.py`; 6 test mới đều fail trên code cũ.
+  - Chấm lại phần thay đổi trên output đã lưu của held-out Ollama `2026-12-14`: `citation_check` `H02`/`H03`/`H04` hết cờ; `grounding_ok` nhánh B sẽ là `1/4` (`H03`) thay vì `0/4`; `H04` vẫn bị `overclaim_check` gắn cờ câu "đăng nhập SSH thành công cho user root". Số liệu đóng băng (`eval/heldout-study-ai-operator-ollama-20261214.json`) không đổi; ghi chú tại `docs/heldout-report-ai-operator-ollama-20261214.md` Mục 5 và `docs/next-steps-20261214.md`.
+  - `ai_module/overclaim.py` nằm trong manifest đóng băng: `manifest-20261214T062806Z.json` không còn `FREEZE OK` (cùng drift `config.example.yaml` từ `#47`); vòng đo sau cần freeze manifest mới.
+
 - Sửa `#48`: nộp plan với cặp `(request_id, plan_version)` đã tồn tại trả `HTTP 409` (`code="plan_version_conflict"`) thay vì `HTTP 500` do `sqlite3.IntegrityError`.
   - `ApprovalService.submit_plan` (`ai_module/approval_service.py`) kiểm tra trùng `plan_id` hoặc `(request_id, plan_version)` ngay trong transaction, **trước** bước supersede, nên lần nộp trùng không đổi trạng thái plan cũ và không thu hồi challenge của nó. Thông báo lỗi nêu plan đang giữ phiên bản đó và gợi ý `plan_version` kế tiếp (`MAX + 1`).
   - Test hồi quy: `tests/test_approval_service.py` (nộp trùng nội dung khác, nộp lại y hệt, plan cũ vẫn confirm được, trùng `v2` sau supersede) và `tests/test_web_approval_ui.py` (API trả `409`); cả hai fail trên code cũ với `IntegrityError`.
