@@ -2,6 +2,19 @@
 
 Ngày cập nhật 2026-12-14
 
+## Replay độc lập Runbook `#28` & Held-Out AI-Operator Ollama `H01`–`H04` (lab thứ 2, `2026-12-14`)
+
+- **Trạng thái:** xong phần máy, chờ quyết định đóng issue. Phạm vi phát hành đã chốt **Web-Approval-Only**; Telegram `#19`/`#20` và Email `#25` chuyển hậu đồ án.
+- **Đã xong:**
+  - Cài AR trên victim lab thứ 2 theo Mục 3 runbook (script `sha256` khớp, `protected_ips.conf`, timer 30s, khóa `ssh_observe` cho `root` giới hạn nguồn máy quản trị). Manager không cần `<command>`.
+  - Replay Mục 5 live `wazuh_active_response`: E2E qua UI `/approvals` + 7 ca bắt buộc đều PASS → `docs/live-acceptance-20261214.md` Mục 4, biên bản trong `docs/release-runbook-mvp.md`.
+  - Held-out phương án B (`live_lab_ai_operator`, `qwen2.5:7b` + RAG): `eval/heldout-study-ai-operator-ollama-20261214.json` → `docs/heldout-report-ai-operator-ollama-20261214.md`; manifest `eval/manifests/manifest-20261214T062806Z.json` `FREEZE OK` trước & sau.
+- **Verification:** `study_metrics.py --require-live-ai-operator` PASS; `--require-live` exit 1 (đúng thiết kế). Trước commit: `check_tracked_secrets.py` PASS, `git diff --check` sạch, `compileall` OK, `node --check` `app.js`/`approvals.js` OK, full pytest `1118 passed, 2 skipped`.
+- **Dọn sạch:** dashboard tạm đã dừng; victim `-P INPUT ACCEPT`; `ai_module/config.yaml` không đổi. Config/DB/log scratch nằm ngoài repo.
+- **Giới hạn:** người thao tác là AI agent, không phải người → **không** đóng gate `--require-live` của `#27`. Đồng hồ victim lệch `-22,25s` (lab cần NTP). Grounding nhánh B `0%` một phần do dương tính giả của bộ kiểm citation/overclaim.
+- **Phát hiện cần sửa sau khi khóa `#27`:** (1) `max_evidence_age_seconds=60` cố định → `evidence_stale` khi duyệt chậm; (2) plan trùng `(request_id, plan_version)` trả `500`; (3) `dashboard-worker`/`dashboard-delivery` chết khi `database is locked` (không retry); (4) tokenizer citation/overclaim dương tính giả; (5) `5715` root → floor `medium` cho sudo lành tính; (6) `num_ctx` `#40`, regex `5402`.
+- **Next:** quyết định đóng `#28`/`#23` (replay live đã PASS) và cách xử lý `#27` (gate người thật còn mở); mở issue cho các phát hiện; `#46`/`#10` chỉ đóng khi các con đã đóng.
+
 ## Hardening Lab, Pre-Replay Runbook `#28` & Held-Out AI-Operator `H01`–`H04` (`2026-12-14`)
 
 - **Hardening Indexer & config local (gitignored):**

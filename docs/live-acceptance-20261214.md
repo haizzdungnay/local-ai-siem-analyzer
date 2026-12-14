@@ -47,3 +47,29 @@ Khởi chạy dashboard cô lập tạm trên `http://127.0.0.1:8766` (SQLite sc
   - JSON: [heldout-study-ai-operator-deepseek-20261214.json](../eval/heldout-study-ai-operator-deepseek-20261214.json)
   - Báo cáo Markdown: [heldout-report-ai-operator-deepseek-20261214.md](heldout-report-ai-operator-deepseek-20261214.md)
   - Đã kiểm chứng fail-closed: `study_metrics.py --require-live-ai-operator` PASS, trong khi `--require-live` từ chối (`exit 1`) để bảo toàn ranh giới với số liệu người vận hành thật (`#27`).
+
+---
+
+## 4. Replay độc lập Runbook `#28` Mục 5 (Reviewer thứ 2, máy lab Trung Nguyên)
+
+Thực hiện trên lab thứ 2 (máy Trung Nguyên, SIEM `:9200`/`:55000`, `victim-ubuntu` `agent_id="001"`, Kali `<KALI_IP>`), HEAD `112394e`, phạm vi **Web-Approval-Only**, do AI operator thao tác (không phải người).
+
+1. **Chuẩn bị:** cây Git tracked sạch; baseline Git fail-closed (`remediation.enabled: false`, `execution_mode: "fake_dry_run"`, `operator_auth.enabled: false`, `investigation.enabled: false`). Manager lab này ban đầu **chưa** có script AR; đã cài theo Mục 3: script `/var/ossec/active-response/bin/wazuh-active-response-block-ip-temp` (`0750 root:wazuh`, `sha256sum` trên victim khớp `9efe0c8cdbf66f71dfe35ec6e2d9d06ec6081533a7f44d475eb0d836bbb13559`), `protected_ips.conf` (Manager/Indexer, máy quản trị, gateway, DNS), timer `wazuh-ai-rem-cleanup.timer` 30s, khóa SSH máy điều khiển cho `ssh_observe` (giới hạn nguồn máy quản trị). Wazuh `4.9.0` dùng tiền tố `!` nên **không** cần khai báo `<command>` trên Manager.
+2. **Dashboard tạm** `127.0.0.1:8766` (SQLite scratch, config scratch ngoài repo): `operator_auth`/`remediation` bật tạm, `execution_mode: "wazuh_active_response"`, `allowed_live_agent_ids: ["001"]`, `endpoint_probe.mode: "ssh_observe"` + `traffic_probe` từ `<KALI_IP>`, tắt thông báo ngoài. Operator test sinh ngẫu nhiên (`soc-admin`/approver, `soc-viewer`, `soc-reviewer`, `soc-approver-2`).
+
+| Ca kiểm chứng (Mục 5) | Kết quả | Quan sát (100% Sanitized) |
+|---|---|---|
+| **Luồng chính E2E** (SSH thật → Evidence → UI 2 bước + Step-Up → Block verified → Rollback verified) | PASS | Kali bắn 6 lần SSH sai mật khẩu vào `root` → Indexer ingest → `InvestigationService` snapshot `complete` → `plan-78a0bb7ff3f93eb7-v1` (TTL `60s`) duyệt trên **UI `/approvals`** (built-in browser: Xem chi tiết → Bước 1 Review → Step-Up → Bước 2 Confirm) → `RemediationExecutorLoop` dispatch `exec-0cddffd69b2f4b36`: `status="succeeded"`, `effect_verified=true`, `simulated=false`, `rule_present`/`owner_match`/`blocked_traffic`/`admin_reachable` = `true`, `containment_only=true`, `eradication_not_proven=true`; Kali TCP:22 `TimeoutError`, SSH quản trị thông. Hết TTL: `cleanup_status="completed"` (`owned_rule_removed_and_verified`), `iptables -S INPUT` → `-P INPUT ACCEPT`, Kali `CONNECTED`. |
+| **Evidence cũ (fail-closed)** | PASS (phát hiện) | Lượt E2E đầu (`plan-04155477af060c3e-v1`) Confirm sau `85s` kể từ lúc tạo plan → worker dừng `paused_for_reapproval` (`evidence_stale`), `0` dispatch. Ngưỡng `max_evidence_age_seconds=60` cố định trong `RemediationWorker` (không cấu hình qua `config.yaml`) — người duyệt phải hoàn tất 2 bước trong `60s` sau khi plan được tạo. |
+| **Reject** | PASS | Reject ở Bước 1 và sau Review (Bước 2) → `200`, `plan.status="rejected"`, `0` execution, `0` rule. |
+| **Expiry** | PASS | Plan `plan_ttl_seconds=60`, Review rồi chờ quá `expires_at` → Confirm `409` ("Plan đã hết hạn trước khi confirm"), `plan.status="expired"`, `0` dispatch. |
+| **Sai người / sai quyền** | PASS | `soc-viewer` Review/Confirm → `403`; `soc-reviewer` Confirm → `403`; `soc-approver-2` dùng challenge của `soc-admin` → `403`; `0` execution, `0` rule. |
+| **Đổi kế hoạch / hash cũ** | PASS | Confirm với `expected_plan_sha256` sai → `409`; nộp v2 cùng `request_id` → v1 `superseded`, Confirm v1 → `409`; `0` dispatch. |
+| **Sửa scope sau duyệt** | PASS | `inventory_revision` đổi `rev-1` → `rev-2` giữa duyệt và thực thi → `paused_for_reapproval` (`inventory_state_drift`), `dispatched_at=null`, `0` rule. |
+| **Duplicate / race** | PASS | 6 Confirm song song cùng challenge → `1×200` + `5×409`; Confirm lặp → `409`; đúng `1` execution `succeeded` và `1` rule `iptables` cho handle (live). |
+| **Crash / timeout** | PASS | Chèn `ReadTimeout` **sau** khi `PUT /active-response` thật đã gửi → `status="uncertain"` (`dispatch_uncertain:ReadTimeout`, `attempt_count=1`, không retry mù) → `POST /reconcile` (`force=false`) quan sát `--observe` → `succeeded` (`reconciled_applied`, Kali DROP thật, admin thông) → `POST /cleanup` → `completed`, `-P INPUT ACCEPT`, Kali `CONNECTED`. |
+| **Retention prune & backup/restore** | PASS | Prune xóa đúng `1` job terminal cũ; open plan giữ `awaiting_review`; số dòng `remediation_plans`/`executions`/`resource_locks`/`dispatch_journal` không đổi. Backup → Restore: cookie cũ `401`, `recovery_required=true`; đăng nhập lại + Step-Up → `POST /api/remediation/recovery/reconcile` `200` → `recovery_required=false`. |
+| **Dọn sạch** | PASS | Dừng dashboard tạm, `iptables -S INPUT` victim `-P INPUT ACCEPT`, `ai_module/config.yaml` cục bộ không đổi. |
+
+- **Cách chạy các ca lỗi:** RBAC/reject/expiry/hash/race/retention qua HTTP API trên runtime `:8766`; drift và timeout chạy in-process (`create_app(start_runtime=False)`, DB scratch riêng) để chèn lỗi đúng thời điểm, vẫn gọi live AR thật.
+- **Phát hiện phụ:** nộp plan trùng cặp `(request_id, plan_version)` trả `HTTP 500` (`sqlite3.IntegrityError: UNIQUE constraint failed`) thay vì `409` có mã lỗi; vẫn fail-closed (không tạo plan).

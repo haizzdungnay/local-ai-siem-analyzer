@@ -1,7 +1,7 @@
 # Runbook Phát hành & Nghiệm thu Độc lập MVP (`#28` / R6.3)
 
 > **Phạm vi phát hành cục bộ hiện tại:** **Web-Approval-Only** (`/approvals` trên loopback `127.0.0.1:8765`).
-> - Kênh **Telegram (`#19`, `#20`)** và **Email / đồng bộ đa kênh (`#25`)** là các gate riêng **CHƯA NGHIỆM THU** (không dùng mock để đóng gate).
+> - **Đã chốt (`2026-12-14`):** phát hành đồ án giữ **Web-Approval-Only**. Kênh **Telegram (`#19`, `#20`)** và **Email / đồng bộ đa kênh (`#25`)** chuyển sang **hướng phát triển hậu đồ án**, ngoài phạm vi MVP và **chưa nghiệm thu** (không dùng mock để đóng gate). Lý do: mỗi kênh cần pairing/token hoặc SMTP thật, poller/callback bền vững và đồng bộ quyết định đa kênh, trong khi luồng duyệt Web 2 bước + Step-Up đã đủ chứng minh mô hình duyệt có kiểm soát.
 > - Không mở thêm bất kỳ action ghi nào ngoài `block_source_ip_temporary` (TTL mặc định `300s`, khoảng `60..600s`) trên **1 victim Linux lab** duy nhất trong `remediation.allowed_live_agent_ids`.
 > - **Mặc định fail-closed trên Git:** `remediation.enabled: false`, `remediation.execution_mode: "fake_dry_run"`, `operator_auth.enabled: false`, `investigation.enabled: false`, `endpoint_probe.enabled: false`, bind `127.0.0.1:8765`.
 > - **Containment ≠ Xử lý sạch xâm nhập (`eradication_not_proven=true`):** chặn tạm một IP nguồn chỉ chứng minh gói tin từ IP đó bị DROP trong TTL, không chứng minh victim sạch persistence/tài khoản mới/SUID/cron.
@@ -12,9 +12,9 @@
 
 | Thuộc tính | Giá trị đóng băng (`main`) | Ghi chú |
 |---|---|---|
-| `git SHA` | `e4991ae` *(cộng tài liệu nghiệm thu/pre-replay & held-out AI-operator 2026-12-14)* | Manifest tiền held-out mới nhất: [manifest-20261214T035528Z.json](../eval/manifests/manifest-20261214T035528Z.json) (`manifest_sha256=5d7c4932ebd46b516739ddda4e27492ba646b8c70689aceebf5b40d85f1ee0b6`, `FREEZE OK` trước & sau); manifest lượt trước: [manifest-20261212T072112Z.json](../eval/manifests/manifest-20261212T072112Z.json) |
+| `git SHA` | `112394e` *(cộng tài liệu replay độc lập `#28` & held-out AI-operator Ollama 2026-12-14)* | Manifest tiền held-out mới nhất (lab thứ 2, Ollama `qwen2.5:7b` + RAG): [manifest-20261214T062806Z.json](../eval/manifests/manifest-20261214T062806Z.json) (`manifest_sha256=2b4dfd910d99722b80a6a81b12463e8c843243dde4db6cb2c0660ad4490ef09b`, `FREEZE OK` trước & sau); lượt deepseek: [manifest-20261214T035528Z.json](../eval/manifests/manifest-20261214T035528Z.json); lượt trước: [manifest-20261212T072112Z.json](../eval/manifests/manifest-20261212T072112Z.json) |
 | `script_name` | `wazuh-active-response-block-ip-temp` | Đóng gói tại `scripts/wazuh_active_response/wazuh-active-response-block-ip-temp.sh` (LF) |
-| `script_sha256` | `9efe0c8cdbf66f71dfe35ec6e2d9d06ec6081533a7f44d475eb0d836bbb13559` | `ActionRegistry` tự kiểm trực tiếp từ file đóng gói (đã đối chiếu khớp trên victim Linux) |
+| `script_sha256` | `9efe0c8cdbf66f71dfe35ec6e2d9d06ec6081533a7f44d475eb0d836bbb13559` | `ActionRegistry` tự kiểm trực tiếp từ file đóng gói (đã đối chiếu khớp trên victim Linux của cả 2 lab) |
 | `REMEDIATION_POLICY_VERSION` | `remediation-policy-v1` | `ai_module/remediation_actions/registry.py` |
 | `PLAN_SCHEMA_VERSION` | `remediation-plan-v1` | `ai_module/remediation_actions/registry.py` |
 | `SCHEMA_VERSION` (SQLite) | `12` | Migration v11→v12 nguyên tử (`ai_module/dashboard_store.py`) |
@@ -26,11 +26,11 @@
 |---|---|---|---|
 | R0/R1 Phân tích + Điều tra chỉ đọc Indexer `:9200` (`#14`, `#15`) | Đã cài đặt (`investigation.enabled: false` mặc định) | PASS (`test_investigation_service.py`, `test_window_investigation.py`) | **PASS (Gateway + Indexer `:9200` với user chỉ đọc `wazuh_ai_reader` + `SiemMcpServer`)** — xem `docs/live-acceptance-20261212.md` & `docs/live-acceptance-20261214.md` *(đối chứng Ollama `qwen2.5:7b` + RAG xem `docs/ollama-rag-crosscheck-20261212.md`)* |
 | R2.1 Auth, RBAC, CSRF, Step-Up (`/api/auth/*`) | Đã cài đặt (`operator_auth.enabled: false` mặc định) | PASS (`test_operator_auth.py`, `test_r6_safety_matrix.py`) | **PASS (loopback + trình duyệt thật & pre-replay `403` RBAC/cross-approver, thu hồi session sau restore)** *(TLS reverse proxy ngoài loopback giữ là gate riêng)* |
-| R5.1 Web Approval UI (`/approvals`, 2-step + diff) | Đã cài đặt (loopback `127.0.0.1:8765`, đã vá CSS mobile `390px` ở `743f35a`) | PASS (`test_web_approval_ui.py`) | **PASS (trình duyệt thật, `fake_dry_run` + D.1 live `RemediationExecutorLoop` + lượt `H01`/`H02` qua AI browser subagent)** |
+| R5.1 Web Approval UI (`/approvals`, 2-step + diff) | Đã cài đặt (loopback `127.0.0.1:8765`, đã vá CSS mobile `390px` ở `743f35a`) | PASS (`test_web_approval_ui.py`) | **PASS (trình duyệt thật, `fake_dry_run` + D.1 live `RemediationExecutorLoop` + lượt `H01`/`H02` qua AI browser subagent; replay độc lập lab thứ 2 `2026-12-14`)** |
 | R4.1 Worker durable journal, fencing CAS, reconcile, kill switch, hardening hàng đợi | Đã cài đặt (`remediation.enabled: false` mặc định) | PASS (`test_remediation_worker.py`, `test_r6_safety_matrix.py`) | **PASS** (preflight, journal, Kill Switch, `timeout → uncertain → reconcile → cleanup`, `RemediationExecutorLoop`, `execution_permanently_refused`, `paused_for_reapproval`, retention prune & backup/restore `recovery_required=1`) |
 | R4.2 `WazuhBlockIpAdapter` + `SshEndpointProbe` + script `.sh` | Đã cài đặt (`execution_mode: "fake_dry_run"` mặc định) | PASS (`test_wazuh_block_ip_adapter.py`) | **PASS** (`allow/block`, `blocked_traffic=true`, `admin_reachable=true`, idempotent không reset TTL, tự cleanup hết TTL + systemd timer 30s giữ nguyên rule canary) |
-| R6.2 Thực nghiệm Held-Out (`#27`) | Bộ tổng hợp `eval/study_metrics.py` (`--require-live` & `--require-live-ai-operator`) | PASS (`test_study_metrics.py`) | **PARTIAL-LIVE (`live_lab_human` `2026-12-12` script-driven + `live_lab_ai_operator` `H01`–`H04` qua `RemediationExecutorLoop` & live AR `2026-12-14`)** — `docs/heldout-report-ai-operator-deepseek-20261214.md` / `docs/heldout-report-20261212.md`; *chờ phiên người vận hành/reviewer thứ 2 thao tác tay trên `/approvals` để đóng `#27`, `#28`, `#23`* |
-| R3/R5 Telegram (`#19`, `#20`) & Email (`#25`) | Không chạy trong phát hành cục bộ | Mock unit tests notifier | **CHƯA NGHIỆM THU** (ngoài phạm vi Web-Approval-Only) |
+| R6.2 Thực nghiệm Held-Out (`#27`) | Bộ tổng hợp `eval/study_metrics.py` (`--require-live` & `--require-live-ai-operator`) | PASS (`test_study_metrics.py`) | **PARTIAL-LIVE (`live_lab_human` `2026-12-12` script-driven + `live_lab_ai_operator` `H01`–`H04` deepseek & **Ollama `qwen2.5:7b` + RAG** trên lab thứ 2, qua `RemediationExecutorLoop` & live AR `2026-12-14`)** — `docs/heldout-report-ai-operator-ollama-20261214.md` / `docs/heldout-report-ai-operator-deepseek-20261214.md` / `docs/heldout-report-20261212.md`; *gate người vận hành thật (`--require-live`) vẫn mở* |
+| R3/R5 Telegram (`#19`, `#20`) & Email (`#25`) | Không chạy trong phát hành cục bộ | Mock unit tests notifier | **NGOÀI PHẠM VI MVP — hậu đồ án** (chưa nghiệm thu; phát hành giữ Web-Approval-Only) |
 
 ---
 
@@ -56,6 +56,7 @@ Mọi thay đổi opt-in **chỉ** thực hiện trên file local bị gitignore
    - Mở `/approvals`, đăng nhập, kiểm tra cookie `HttpOnly` + `SameSite=Strict`, xem diff/effects/rollback, thực hiện Review (Bước 1) → Step-Up Reauth (`/api/auth/reauth`) → Confirm (Bước 2).
    - Xác nhận execution hoàn tất ở `execution_mode: "fake_dry_run"` (`simulated: true`) và tự cleanup sau TTL.
    - Execution đã duyệt được `RemediationExecutorLoop` dispatch tự động (chu kỳ `remediation.execution_poll_seconds`, mặc định `2s`; chỉ chạy khi `remediation.enabled: true`); execution quá `deadline_at` được chuyển `expired`. Nếu execution nằm `queued` quá vài giây, kiểm tra log dashboard.
+   - **Evidence phải còn tươi:** worker từ chối dispatch nếu plan đã tạo quá `60s` (`max_evidence_age_seconds`, cố định trong `RemediationWorker`) → `paused_for_reapproval` (`evidence_stale`). Người duyệt nên đăng nhập + Step-Up **trước**, rồi Review/Confirm ngay sau khi plan được tạo; nếu quá hạn, nộp plan mới với evidence mới.
 
 ---
 
@@ -63,7 +64,7 @@ Mọi thay đổi opt-in **chỉ** thực hiện trên file local bị gitignore
 
 Chỉ chuyển từ `fake_dry_run` sang `wazuh_active_response` sau khi **xác nhận rõ** với operator về `agent_id`, danh sách `protected_ips`, IP nguồn tấn công thử nghiệm và `ttl_seconds` (mặc định `300s`):
 
-1. **Triển khai & đối chiếu SHA-256 trên victim Linux:**
+1. **Triển khai & đối chiếu SHA-256 trên victim Linux** (Wazuh `4.9.x` gửi `"!wazuh-active-response-block-ip-temp"` nên **không** cần khai báo `<command>` trên Manager; `endpoint_probe.ssh_user` phải chạy được `--observe` không qua `sudo`, tức là `root` dùng khóa giới hạn nguồn máy quản trị):
    ```bash
    sha256sum scripts/wazuh_active_response/wazuh-active-response-block-ip-temp.sh
    # Phải khớp đúng: 9efe0c8cdbf66f71dfe35ec6e2d9d06ec6081533a7f44d475eb0d836bbb13559
@@ -116,3 +117,12 @@ Chỉ chuyển từ `fake_dry_run` sang `wazuh_active_response` sau khi **xác n
    - [ ] **Duplicate / race:** gửi confirm/worker trùng → `UNIQUE` + lock + CAS chỉ tạo tối đa 1 execution và 1 rule, không reset TTL khi callback lặp.
    - [ ] **Crash / timeout:** ngắt hoặc timeout sau dispatch → `uncertain` (`uncertain_hold`) → `reconcile` qua `--observe` (0 blind retry) → cleanup thành công.
    - [ ] **Retention prune & backup restore:** chạy prune job cũ không xóa mất `remediation_plans` / `remediation_executions` / `remediation_resource_locks` / `remediation_dispatch_journal` đang hoạt động; restore backup kích hoạt `recovery_required=1` và thu hồi token cũ.
+
+### Biên bản replay độc lập (`2026-12-14`, lab thứ 2 — máy Trung Nguyên, AI operator)
+
+Toàn bộ checklist Mục 5 đã replay **live** `wazuh_active_response` trên `agent_id="001"` (cài AR theo Mục 3 trên lab này) — chi tiết tại [live-acceptance-20261214.md](live-acceptance-20261214.md#4-replay-độc-lập-runbook-28-mục-5-reviewer-thứ-2-máy-lab-trung-nguyên):
+
+- [x] Luồng chính E2E qua UI `/approvals` → `RemediationExecutorLoop` → block verified → rollback TTL verified.
+- [x] Reject · [x] Expiry · [x] Sai người / sai quyền · [x] Hash cũ + supersede · [x] Sửa scope (`inventory_state_drift`) · [x] Duplicate / race · [x] Timeout → `uncertain` → reconcile → cleanup · [x] Retention prune & backup/restore.
+- Phát hiện: ngưỡng evidence `60s` cố định (dễ `evidence_stale` khi người duyệt chậm); nộp plan trùng `(request_id, plan_version)` trả `500` thay vì `409`; thread `dashboard-worker` chết khi gặp `database is locked` (xem `docs/heldout-report-ai-operator-ollama-20261214.md`).
+- Người thao tác là AI agent, không phải người; chữ ký reviewer người thứ 2 (nếu hội đồng yêu cầu) vẫn là bước riêng.
