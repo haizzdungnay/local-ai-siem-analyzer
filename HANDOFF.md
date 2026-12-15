@@ -2,6 +2,15 @@
 
 Ngày cập nhật 2026-12-15
 
+## Giai đoạn 3 — Sửa lỗi kiểm thử tay `#65` (`2026-12-15`)
+
+- **Trạng thái:** đang sửa trên branch `fix/65-manual-test-findings` (tách từ `fix/62-freeze-manifest-files`, PR `#66`); mỗi lỗi một commit, test tái hiện fail trên code cũ.
+- **Đã xong:**
+  - L1 CSRF: `api()` trong `app.js`/`test.js` gắn `X-CSRF-Token`, làm mới token một lần khi `csrf_invalid`; `tests/test_dashboard_csrf_js.py` 8 test (4 fail trên code cũ).
+<!--65-done-->
+- **Retest tay cần làm trên commit mới:** `GM-02` với `operator_auth` bật (L1), `GM-04` (L2, L3), `GM-07` (L5), giao diện `GM-08`/`TG-08` (L4).
+- **Chưa xử lý (chờ quyết định):** hostname victim trong Summary thư/caption; tên máy gửi trong header `Received` (EHLO mặc định của `smtplib`).
+
 ## Giai đoạn 3 — Kiểm thử tay `#54`, đợt `2026-12-15`
 
 - **Trạng thái:** đang chạy; dừng sau `GM-09` (phần cửa sổ rỗng) để sửa `#64`/`#65` theo quyết định của Nguyên (`18:00`). Kết quả chi tiết trong `docs/manual-test-plan-20261214.md` (Mục 3, Mục 6).

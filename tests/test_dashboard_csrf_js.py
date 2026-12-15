@@ -1,0 +1,146 @@
+"""Behavioural tests for the browser ``api()`` helpers (``#65`` L1).
+
+The dashboard and Security Tests pages send every request through a small
+``api()`` wrapper.  With ``operator_auth`` enabled, the server rejects any
+mutating request that lacks ``X-CSRF-Token`` (``_enforce_operator_auth``), so
+the wrapper must fetch the session token from ``/api/auth/status`` and attach
+it.  These tests run the real wrapper source in Node with a stubbed ``fetch``.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import textwrap
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+WEB = ROOT / "ai_module" / "web"
+NODE = shutil.which("node")
+
+pytestmark = pytest.mark.skipif(NODE is None, reason="node không có trên máy")
+
+# Each page keeps its fetch helpers at the top of the file, before any code
+# that touches the DOM, so this prefix can run in a bare VM context.
+PREFIX_END = {
+    "app.js": "const deliveryMessages",
+    "test.js": "function statusLabel",
+}
+
+HARNESS = textwrap.dedent(
+    """
+    const vm = require('vm');
+    const fs = require('fs');
+    const [file, marker, scenarioJson] = process.argv.slice(-3);
+    const source = fs.readFileSync(file, 'utf8');
+    const end = source.indexOf(marker);
+    if (end < 0) throw new Error('marker not found');
+    const scenario = JSON.parse(scenarioJson);
+    const calls = [];
+    let statusCalls = 0;
+    let rejectNext = scenario.rejectFirstCsrf || false;
+    async function fetch(path, options = {}) {
+      const headers = Object.assign({}, options.headers || {});
+      calls.push({path, method: options.method || 'GET', headers});
+      const reply = (status, body) => ({ok: status < 400, status, json: async () => body});
+      if (path === '/api/auth/status') {
+        statusCalls += 1;
+        if (!scenario.authEnabled) return reply(200, {enabled: false, authenticated: false});
+        return reply(200, {enabled: true, authenticated: true, csrf_token: `tok-${statusCalls}`});
+      }
+      const method = String(options.method || 'GET').toUpperCase();
+      if (scenario.authEnabled && method !== 'GET') {
+        const sent = headers['X-CSRF-Token'];
+        if (!sent || rejectNext) {
+          rejectNext = false;
+          return reply(403, {error: 'Thiếu X-CSRF-Token hợp lệ', code: 'csrf_invalid'});
+        }
+      }
+      return reply(200, {ok: true});
+    }
+    const context = {fetch, document: {}, window: {}, console};
+    vm.createContext(context);
+    vm.runInContext(source.slice(0, end) + '\\n;globalThis.__api = api;', context);
+    (async () => {
+      let error = null;
+      let result = null;
+      try {
+        result = await context.__api(scenario.path, scenario.options || {});
+      } catch (exc) {
+        error = {message: exc.message, code: exc.code || null, status: exc.status || null};
+      }
+      process.stdout.write(JSON.stringify({calls, result, error}));
+    })();
+    """
+)
+
+
+def run_api(page: str, scenario: dict) -> dict:
+    completed = subprocess.run(
+        [NODE, "-e", HARNESS, "--", str(WEB / page), PREFIX_END[page], json.dumps(scenario)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    return json.loads(completed.stdout)
+
+
+def request_calls(outcome: dict) -> list[dict]:
+    return [call for call in outcome["calls"] if call["path"] != "/api/auth/status"]
+
+
+@pytest.mark.parametrize("page", ["app.js", "test.js"])
+def test_mutating_request_sends_csrf_token_when_auth_enabled(page):
+    outcome = run_api(page, {
+        "authEnabled": True,
+        "path": "/api/jobs",
+        "options": {"method": "POST", "body": "{}"},
+    })
+
+    assert outcome["error"] is None
+    posts = request_calls(outcome)
+    assert len(posts) == 1
+    assert posts[0]["headers"].get("X-CSRF-Token") == "tok-1"
+    assert posts[0]["headers"].get("Content-Type") == "application/json"
+
+
+@pytest.mark.parametrize("page", ["app.js", "test.js"])
+def test_rotated_csrf_token_is_refreshed_once_and_request_retried(page):
+    outcome = run_api(page, {
+        "authEnabled": True,
+        "rejectFirstCsrf": True,
+        "path": "/api/notifications/gmail/test",
+        "options": {"method": "POST", "body": "{}"},
+    })
+
+    assert outcome["error"] is None
+    posts = request_calls(outcome)
+    assert [call["headers"].get("X-CSRF-Token") for call in posts] == ["tok-1", "tok-2"]
+
+
+@pytest.mark.parametrize("page", ["app.js", "test.js"])
+def test_get_requests_do_not_fetch_csrf_token(page):
+    outcome = run_api(page, {"authEnabled": True, "path": "/api/jobs", "options": {}})
+
+    assert outcome["error"] is None
+    assert [call["path"] for call in outcome["calls"]] == ["/api/jobs"]
+    assert "X-CSRF-Token" not in outcome["calls"][0]["headers"]
+
+
+@pytest.mark.parametrize("page", ["app.js", "test.js"])
+def test_auth_disabled_posts_without_token_and_checks_status_once(page):
+    outcome = run_api(page, {
+        "authEnabled": False,
+        "path": "/api/jobs",
+        "options": {"method": "POST", "body": "{}"},
+    })
+
+    assert outcome["error"] is None
+    posts = request_calls(outcome)
+    assert len(posts) == 1
+    assert "X-CSRF-Token" not in posts[0]["headers"]

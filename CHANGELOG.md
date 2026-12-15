@@ -5,6 +5,9 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Sửa `#65` L1: `ai_module/web/app.js` và `test.js` gắn `X-CSRF-Token` cho mọi POST/PUT/PATCH/DELETE khi `operator_auth` bật (token lấy từ `/api/auth/status`, cache trong bộ nhớ trang; gặp `csrf_invalid` thì lấy lại token một lần rồi gửi lại). Trước đó dashboard chính và trang Security Tests bị chặn mọi thao tác ghi khi bật đăng nhập.
+  - Test hành vi `tests/test_dashboard_csrf_js.py` chạy đúng hàm `api()` trong Node với `fetch` giả (8 test; 4 test tái hiện fail trên code cũ).
+
 - Ghi kết quả kiểm thử tay đợt `2026-12-15` (`#54`) vào `docs/manual-test-plan-20261214.md`: bảng phiên bản, `PRE-01`…`08`, `TG-01`, `GM-03`/`04`/`06`/`07`/`08`/`09`, bảng tiến độ và nhật ký. Tổng 11 ✅, 3 ❌ (`PRE-03` → `#64`; `GM-04`, `GM-07` → `#65`). Lỗi phát hiện gom vào `#65` (L1–L5).
 
 - Sửa `#64`: model chính là `qwen2.5:7b`; `qwen2.5:3b` không còn bắt buộc. `scripts/lab_preflight_check.py` đổi `RECOMMENDED_MODELS` thành `("qwen2.5:7b", "nomic-embed-text")` nên preflight không còn WARN khi máy không có 3b; `ai_module/config.example.yaml` mặc định `qwen2.5:7b`; đồng bộ `README.md`, `docs/setup.md`, `CLAUDE.md`, `AGENTS.md`, `HANDOFF_NEXT_SESSION.md`, `KE_HOACH.md` (dòng LLM, ước tính RAM).

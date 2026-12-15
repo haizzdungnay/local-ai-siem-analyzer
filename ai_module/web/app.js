@@ -52,11 +52,42 @@ function loadTheme() {
   applyTheme(saved);
 }
 
-async function api(path, options = {}) {
-  const response = await fetch(path, {headers: {'Content-Type': 'application/json'}, ...options});
+// operator_auth: mọi POST/PUT/PATCH/DELETE phải kèm X-CSRF-Token của phiên
+// (server kiểm trong _enforce_operator_auth). Token lấy từ /api/auth/status,
+// cache trong bộ nhớ trang (không lưu storage); khi server báo csrf_invalid
+// (token đã xoay vòng sau reauth/đăng nhập lại) thì lấy lại một lần rồi gửi lại.
+// Gửi lại an toàn vì request bị chặn trước handler, chưa tạo tác dụng phụ.
+const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const csrfState = {checked: false, token: null};
+async function loadCsrfToken(force = false) {
+  if (csrfState.checked && !force) return csrfState.token;
+  csrfState.checked = true;
+  csrfState.token = null;
+  try {
+    const response = await fetch('/api/auth/status', {headers: {'Accept': 'application/json'}});
+    const body = await response.json();
+    if (body && body.enabled && body.authenticated && typeof body.csrf_token === 'string' && body.csrf_token) {
+      csrfState.token = body.csrf_token;
+    }
+  } catch (_) { csrfState.token = null; }
+  return csrfState.token;
+}
+
+async function api(path, options = {}, csrfRetried = false) {
+  const method = String(options.method || 'GET').toUpperCase();
+  const mutating = MUTATING_METHODS.has(method);
+  const headers = {'Content-Type': 'application/json', ...(options.headers || {})};
+  if (mutating) {
+    const token = await loadCsrfToken();
+    if (token) headers['X-CSRF-Token'] = token;
+  }
+  const response = await fetch(path, {...options, headers});
   let body = {};
   try { body = await response.json(); } catch (_) { body = {}; }
   if (!response.ok) {
+    if (mutating && !csrfRetried && response.status === 403 && body.code === 'csrf_invalid' && await loadCsrfToken(true)) {
+      return api(path, options, true);
+    }
     const error = new Error(body.error || `HTTP ${response.status}`);
     error.code = typeof body.code === 'string' ? body.code : (typeof body.error_code === 'string' ? body.error_code : 'http_error');
     error.status = response.status;
