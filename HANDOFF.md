@@ -2,6 +2,14 @@
 
 Ngày cập nhật 2026-12-15
 
+## Giai đoạn 3 — Kiểm thử tay `#54`, đợt `2026-12-15`
+
+- **Trạng thái:** đang chạy; dừng sau `GM-09` (phần cửa sổ rỗng) để sửa `#64`/`#65` theo quyết định của Nguyên (`18:00`). Kết quả chi tiết trong `docs/manual-test-plan-20261214.md` (Mục 3, Mục 6).
+- **Đã xong:** `PRE-01`…`08` (7 ✅, `PRE-03` ❌ → `#64`), `TG-01` ✅ (`#55` dừng ở `TG-02`, chưa nhập token), `GM-03`/`06`/`08` ✅, `GM-04`/`07` ❌ → `#65`, `GM-09` 🔄 (còn job bị hủy). Tổng 11 ✅, 3 ❌.
+- **Issue mở:** `#64` (preflight đòi 3b), `#65` tổng hợp lỗi gửi Dương: L1 CSRF thiếu trong `app.js`/`test.js` (Major), L2 API lỗi test không có `code` (Minor), L3 `OSError` bắt trước `SMTPException` (Major), L4 UI không poll delivery của job đã xong (Minor), L5 `_SECRET_RE` che nhầm tên MITRE (Minor).
+- **Môi trường test đang giữ (phải hoàn tác cuối đợt):** dashboard test `:8766` với config/DB scratch ngoài repo; `operator_auth.enabled: false` trong config scratch (workaround L1); `telegram.local.env`/`gmail.local.env` gốc đã sao lưu ra scratch → **khôi phục** khi kết thúc; kiểm lại SHA-256 `config.yaml` gốc.
+- **Next:** sửa `#65` → retest các ca bị ảnh hưởng trên commit mới (`PRE-03`, `GM-02` với `operator_auth` bật, `GM-04`, `GM-07`, giao diện `GM-08`), làm tiếp `GM-01`/`02`/`05`/`09`–`12`, rồi `#55` khi có token Telegram.
+
 ## Giai đoạn 3 — `#64` bỏ yêu cầu `qwen2.5:3b` (`2026-12-15`)
 
 - **Trạng thái:** đã commit trên branch `fix/62-freeze-manifest-files`, cùng PR với `#62`/`#63`.
