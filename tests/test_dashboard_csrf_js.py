@@ -144,3 +144,43 @@ def test_auth_disabled_posts_without_token_and_checks_status_once(page):
     posts = request_calls(outcome)
     assert len(posts) == 1
     assert "X-CSRF-Token" not in posts[0]["headers"]
+
+
+REFRESH_HARNESS = textwrap.dedent(
+    """
+    const vm = require('vm');
+    const fs = require('fs');
+    const [file, marker, casesJson] = process.argv.slice(-3);
+    const source = fs.readFileSync(file, 'utf8');
+    const context = {fetch: async () => ({}), document: {}, window: {}, console};
+    vm.createContext(context);
+    vm.runInContext(source.slice(0, source.indexOf(marker)) + '\\n;globalThis.__f = jobNeedsRefresh;', context);
+    process.stdout.write(JSON.stringify(JSON.parse(casesJson).map(job => context.__f(job))));
+    """
+)
+
+
+def test_open_job_keeps_refreshing_while_a_delivery_is_in_flight():
+    """#65 L4: a finished job with a pending/sending delivery must keep polling."""
+    cases = [
+        {"status": "running", "deliveries": []},
+        {"status": "pending"},
+        {"status": "succeeded", "deliveries": [{"status": "pending"}]},
+        {"status": "partial", "deliveries": [{"status": "sending"}]},
+        {"status": "succeeded", "deliveries": [], "delivery": {"status": "sending"}},
+        {"status": "succeeded", "deliveries": [{"status": "sent"}, {"status": "failed"}]},
+        {"status": "succeeded", "deliveries": [{"status": "uncertain"}]},
+        {"status": "failed", "deliveries": []},
+    ]
+    completed = subprocess.run(
+        [NODE, "-e", REFRESH_HARNESS, "--", str(WEB / "app.js"), PREFIX_END["app.js"], json.dumps(cases)],
+        capture_output=True, text=True, timeout=30, check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert json.loads(completed.stdout) == [True, True, True, True, True, False, False, False]
+
+    source = (WEB / "app.js").read_text(encoding="utf-8")
+    tick = source[source.index("async function tick()"):]
+    tick = tick[:tick.index("\n}\n")]
+    assert "state.activeJobNeedsRefresh" in tick
+    assert "state.activeJobNeedsRefresh = jobNeedsRefresh(job)" in source

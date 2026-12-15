@@ -5,6 +5,9 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Sửa `#65` L4: dashboard tiếp tục tải lại job đang mở khi job còn chạy **hoặc** có delivery `pending`/`sending` (`jobNeedsRefresh` trong `web/app.js`, `tick()` mỗi 2 giây). Trước đó sau **Gửi Gmail/Telegram** hoặc **Gửi lại** trên job đã xong, UI kẹt `sending`/`pending` và ẩn nút **Gửi lại** tới khi mở lại job.
+  - Test `test_open_job_keeps_refreshing_while_a_delivery_is_in_flight` (8 trạng thái, fail trên code cũ).
+
 - Sửa `#65` L3: `gmail_notifier._send_message` xếp các nhánh `smtplib.SMTPException` trước `(TimeoutError, OSError)` ở cả 3 bước kết nối/đăng nhập/gửi (vì `SMTPException` là lớp con của `OSError`, trước đây mọi lỗi SMTP bị gắn `gmail_network_error`). Gmail đóng kết nối sau AUTH khi App Password sai (`SMTPServerDisconnected` trong `login`) nay báo `gmail_auth_failed`, không `uncertain`. UI thêm thông báo cho `gmail_tls_error`, `gmail_smtp_error`, `gmail_recipient_refused`.
   - Test `test_smtp_errors_are_classified_before_generic_os_errors` (8 trường hợp; 5 fail trên code cũ, 3 giữ hành vi mạng).
 

@@ -2,6 +2,7 @@ const $ = id => document.getElementById(id);
 const state = {
   activeJob: null,
   activeJobStatus: null,
+  activeJobNeedsRefresh: false,
   activeJobData: null,
   timelineSelection: null,
   jobs: [],
@@ -94,6 +95,20 @@ async function api(path, options = {}, csrfRetried = false) {
     throw error;
   }
   return body;
+}
+
+// Job đang mở cần tải lại định kỳ khi job còn chạy HOẶC có delivery đang
+// pending/sending: job đã xong nhưng vừa bấm Gửi/Gửi lại vẫn phải cập nhật tới
+// khi delivery sang sent/failed/uncertain, nếu không UI kẹt `sending` và ẩn
+// nút Gửi lại (#65 L4).
+const IN_FLIGHT_DELIVERY = new Set(['pending', 'sending']);
+function jobNeedsRefresh(job) {
+  if (!job) return false;
+  if (['pending', 'running'].includes(job.status)) return true;
+  const deliveries = Array.isArray(job.deliveries) && job.deliveries.length
+    ? job.deliveries
+    : (job.delivery ? [job.delivery] : []);
+  return deliveries.some(delivery => IN_FLIGHT_DELIVERY.has(delivery?.status));
 }
 
 const deliveryMessages = {
@@ -1711,6 +1726,7 @@ async function loadJob(id, reveal = false) {
   if (state.activeJob !== id) state.timelineSelection = null;
   state.activeJob = id;
   state.activeJobStatus = job.status;
+  state.activeJobNeedsRefresh = jobNeedsRefresh(job);
   state.activeJobData = job;
   $('result').classList.remove('hidden');
   text($('result-title'), `Job #${id} · ${localIso(job.window_start)} – ${localIso(job.window_end)}`);
@@ -2046,7 +2062,7 @@ $('timeline-analyze').addEventListener('click', async () => {
 
 async function tick() {
   await Promise.allSettled([loadJobs(), loadSchedule(), loadStatus(), loadNotificationStatus()]);
-  if (state.activeJob && ['pending', 'running'].includes(state.activeJobStatus)) {
+  if (state.activeJob && state.activeJobNeedsRefresh) {
     await loadJob(state.activeJob).catch(() => {});
   }
 }
