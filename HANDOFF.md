@@ -13,7 +13,7 @@ Ngày cập nhật 2026-12-15
   - L5 redact: `_SECRET_RE` bỏ nhánh khoảng trắng trần (giữ `Bearer <token>`); 12 test (5 fail trên code cũ).
 - **Verification:** full `python -m pytest tests -q -p no:cacheprovider` (clone cloud): `1222 passed, 2 skipped`; `node --check` `app.js`/`test.js` OK.
 - **Retest tay cần làm trên commit mới:** `GM-02` với `operator_auth` bật (L1), `GM-04` (L2, L3), `GM-07` (L5), giao diện `GM-08`/`TG-08` (L4).
-- **Chưa xử lý (chờ quyết định):** hostname victim trong Summary thư/caption; tên máy gửi trong header `Received` (EHLO mặc định của `smtplib`).
+- **Quyết định (Nguyên, `2026-12-15`):** giữ nguyên hostname victim trong Summary thư/caption và tên máy gửi trong header `Received` (EHLO mặc định của `smtplib`). Lý do: hostname là định danh tài sản nội bộ, cần cho triage và chỉ người trong tổ chức hiểu; IP có thể tra ngược ra ngoài nên vẫn phải che (cùng email, secret). Không coi là lỗi, không sửa code.
 
 ## Giai đoạn 3 — Kiểm thử tay `#54`, đợt `2026-12-15`
 
