@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- `HANDOFF.md`: ghi điểm dừng đợt kiểm thử tay `2026-12-15` và các bước tiếp tục `2026-12-16`.
+
 - `GM-10` (gửi theo lịch) đạt trên code mới sau khi sửa L7/L8; thêm test `test_worker_empty_window_never_queues_delivery` (job thủ công và theo lịch, Gmail/Telegram, cửa sổ rỗng không tạo delivery). Plan: 19 ✅, 0 ❌.
 
 - Sửa `#65` L8: cột **Delivery** trong lịch sử job chỉ ghi `queued` khi job còn `pending`/`running`; job đã kết thúc mà không có delivery (bị hủy, lỗi, cửa sổ rỗng) ghi `not sent` thay vì `queued` mãi mãi (`pendingDeliveryLabel` trong `web/app.js`). Test 7 trạng thái (fail trên code cũ).

@@ -21,7 +21,14 @@ Ngày cập nhật 2026-12-15
 - **Đã xong:** `PRE-01`…`08` 8/8 ✅ (`PRE-03` retest sau `#64`), `TG-01` ✅ (`#55` dừng ở `TG-02`, chưa nhập token), `GM-01`/`02`/`03`/`04`/`06`/`07`/`08`/`09`/`12` ✅ — 9/9 P0 nhóm GM (`GM-04`, `GM-07` retest sau `#65`); `GM-10` ✅ (P1); còn `GM-05`/`11` (P2). Tổng 19 ✅, 0 ❌.
 - **Issue mở:** `#64` (preflight đòi 3b), `#65` tổng hợp lỗi gửi Dương: L1 CSRF thiếu trong `app.js`/`test.js` (Major), L2 API lỗi test không có `code` (Minor), L3 `OSError` bắt trước `SMTPException` (Major), L4 UI không poll delivery của job đã xong (Minor), L5 `_SECRET_RE` che nhầm tên MITRE (Minor).
 - **Môi trường test đang giữ (phải hoàn tác cuối đợt):** dashboard test `:8766` với config/DB scratch ngoài repo, chạy branch `fix/65-manual-test-findings`; `operator_auth.enabled: true` (đã bỏ workaround L1 từ 18:30); `telegram.local.env`/`gmail.local.env` gốc đã sao lưu ra scratch → **khôi phục** khi kết thúc; kiểm lại SHA-256 `config.yaml` gốc.
-- **Next:** sửa `#65` → retest các ca bị ảnh hưởng trên commit mới (`PRE-03`, `GM-02` với `operator_auth` bật, `GM-04`, `GM-07`, giao diện `GM-08`), làm tiếp `GM-01`/`02`/`05`/`09`–`12`, rồi `#55` khi có token Telegram.
+- **Dừng đợt `2026-12-15` lúc 20:27** (Nguyên tắt máy). Lịch Fixed windows đã tắt (Nguyên bấm **Lưu lịch** với **Bật tự động** bỏ chọn — kiểm lại `ACTIVE` không còn khi mở máy).
+- **Tiếp tục `2026-12-16`:**
+  1. `git switch fix/65-manual-test-findings && git pull` (HEAD `474d8b3` trở lên), chạy lại dashboard test `:8766` với config scratch, đăng nhập `t-admin` (phiên hết hạn sau 1 giờ).
+  2. Kiểm Fixed windows **không** `ACTIVE`; nếu còn thì tắt và **Lưu lịch**.
+  3. Nhóm GM còn `GM-05`, `GM-11` (P2). Sau đó `#55` Telegram (`TG-02`…`TG-14`, cần token bot + chat ID; nhớ retest `TG-08` cho L4).
+  4. Rồi `#57`/`#58` (agent), `#59` (WIN/DSH — có quan sát AI nối nhầm SSH brute force Linux với đăng nhập Windows ở job #13), `#60` (SEC), `#61` (RT, gồm `RT-15` sau khi merge `#66`).
+  5. Windows victim `.40` đang online và sinh alert nền liên tục: cửa sổ lịch luôn có dữ liệu.
+  6. Cuối đợt: khôi phục `telegram.local.env`/`gmail.local.env` gốc từ bản `.bak` ở scratch, kiểm SHA-256 `config.yaml` gốc, dọn lab, rồi merge `#66` → `#67`.
 
 ## Giai đoạn 3 — `#64` bỏ yêu cầu `qwen2.5:3b` (`2026-12-15`)
 
