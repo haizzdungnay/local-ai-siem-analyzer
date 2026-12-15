@@ -376,3 +376,34 @@ def test_restrict_file_permissions_restricts_local_env(tmp_path):
     _restrict_file_permissions(test_file)
     assert test_file.exists()
     assert test_file.read_text(encoding="utf-8") == "SECRET=12345\n"
+
+
+@pytest.mark.parametrize(("raw", "expected"), [
+    # #65 L5: MITRE technique names must survive redaction unchanged.
+    ("T1110.001 Password Guessing", "T1110.001 Password Guessing"),
+    ("T1110.003 Password Spraying", "T1110.003 Password Spraying"),
+    ("T1134.001 Token Impersonation/Theft", "T1134.001 Token Impersonation/Theft"),
+    ("T1539 Steal Web Session Cookie", "T1539 Steal Web Session Cookie"),
+    ("T1552.004 Private Keys and secret stores", "T1552.004 Private Keys and secret stores"),
+])
+def test_safe_text_keeps_mitre_technique_names(raw, expected):
+    from telegram_notifier import _safe_text
+
+    assert _safe_text(raw, 200) == expected
+
+
+@pytest.mark.parametrize(("raw", "leak"), [
+    ("password=hunter2 failed", "hunter2"),
+    ("token: abc.def.ghi", "abc.def.ghi"),
+    ("Authorization: Bearer SECRET_VALUE", "SECRET_VALUE"),
+    ("sent Bearer SECRET_VALUE upstream", "SECRET_VALUE"),
+    ("the password is hunter2", "hunter2"),
+    ("api_key = K-123", "K-123"),
+    ("session_id=s1", "s1"),
+])
+def test_safe_text_still_redacts_credential_values(raw, leak):
+    from telegram_notifier import _safe_text
+
+    out = _safe_text(raw, 200)
+    assert leak not in out
+    assert "[redacted]" in out

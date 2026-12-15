@@ -34,9 +34,13 @@ TELEGRAM_MAX_CAPTION_CHARS = 1024
 DEFAULT_MAX_REPORT_CHARS = 20_000
 
 _KEY_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,127}$")
+# A credential keyword only counts as "key + value" with an explicit separator
+# (":", "=", " is ") or, for "Bearer", a following token. A bare space is not
+# enough: "Password Guessing", "Token Impersonation" and "Session Cookie" are
+# MITRE technique names, not secrets (#65 L5).
 _SECRET_RE = re.compile(
     r"(?i)\b(api[_ -]?key|authorization|bearer|password|passwd|secret|token|cookie|session(?:[_ -]?id)?)\b"
-    r"(?:\s*[:=]\s*|\s+(?:is\s+)?)(?:bearer\s+)?[^,\s;]+"
+    r"(?:\s*[:=]\s*|\s+is\s+|(?<=bearer)\s+)(?:bearer\s+)?[^,\s;]+"
 )
 _IPV4_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 _IPV6_CANDIDATE_RE = re.compile(

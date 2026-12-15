@@ -5,6 +5,9 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Sửa `#65` L5: `_SECRET_RE` (`telegram_notifier.py`, dùng chung cho Gmail/Telegram) chỉ coi từ khóa credential là cặp khóa/giá trị khi có `:`, `=`, ` is ` hoặc `Bearer <token>`; một khoảng trắng trần không còn đủ. Trước đó `T1110.001 Password Guessing` thành `Password=[redacted]` trong thư/caption (cả `Password Spraying`, `Token Impersonation`, `Session Cookie`).
+  - Test: 5 tên kỹ thuật giữ nguyên (fail trên code cũ), 7 mẫu credential vẫn bị che.
+
 - Sửa `#65` L4: dashboard tiếp tục tải lại job đang mở khi job còn chạy **hoặc** có delivery `pending`/`sending` (`jobNeedsRefresh` trong `web/app.js`, `tick()` mỗi 2 giây). Trước đó sau **Gửi Gmail/Telegram** hoặc **Gửi lại** trên job đã xong, UI kẹt `sending`/`pending` và ẩn nút **Gửi lại** tới khi mở lại job.
   - Test `test_open_job_keeps_refreshing_while_a_delivery_is_in_flight` (8 trạng thái, fail trên code cũ).
 

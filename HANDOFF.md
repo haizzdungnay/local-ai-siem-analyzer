@@ -4,13 +4,14 @@ Ngày cập nhật 2026-12-15
 
 ## Giai đoạn 3 — Sửa lỗi kiểm thử tay `#65` (`2026-12-15`)
 
-- **Trạng thái:** đang sửa trên branch `fix/65-manual-test-findings` (tách từ `fix/62-freeze-manifest-files`, PR `#66`); mỗi lỗi một commit, test tái hiện fail trên code cũ.
+- **Trạng thái:** đã sửa L1–L5 trên branch `fix/65-manual-test-findings` (tách từ `fix/62-freeze-manifest-files`, PR `#66`), mỗi lỗi một commit, test tái hiện fail trên code cũ; chờ review/merge và retest tay.
 - **Đã xong:**
   - L1 CSRF: `api()` trong `app.js`/`test.js` gắn `X-CSRF-Token`, làm mới token một lần khi `csrf_invalid`; `tests/test_dashboard_csrf_js.py` 8 test (4 fail trên code cũ).
   - L2 mã lỗi: `blueprints/notifications.py` trả `{"error", "code"}` cho test Gmail/Telegram lỗi; 4 test API (fail trên code cũ).
   - L3 phân loại SMTP: `except smtplib.SMTPException` trước `OSError`; `SMTPServerDisconnected` lúc `login` → `gmail_auth_failed`; 8 test (5 fail trên code cũ).
   - L4 poll delivery: `jobNeedsRefresh(job)` + `state.activeJobNeedsRefresh` cho `tick()`; 1 test (fail trên code cũ).
-<!--65-done-->
+  - L5 redact: `_SECRET_RE` bỏ nhánh khoảng trắng trần (giữ `Bearer <token>`); 12 test (5 fail trên code cũ).
+- **Verification:** full `python -m pytest tests -q -p no:cacheprovider` (clone cloud): `1222 passed, 2 skipped`; `node --check` `app.js`/`test.js` OK.
 - **Retest tay cần làm trên commit mới:** `GM-02` với `operator_auth` bật (L1), `GM-04` (L2, L3), `GM-07` (L5), giao diện `GM-08`/`TG-08` (L4).
 - **Chưa xử lý (chờ quyết định):** hostname victim trong Summary thư/caption; tên máy gửi trong header `Received` (EHLO mặc định của `smtplib`).
 
