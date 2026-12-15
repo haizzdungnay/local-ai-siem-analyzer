@@ -9,14 +9,14 @@
 | Hạng mục | Chốt |
 |---|---|
 | Ảo hóa | VMware Workstation trực tiếp |
-| Máy thật | i5 gen12, RTX 3050 4GB VRAM, 32GB RAM |
+| Máy thật | Intel Core i7-12700, RTX 5070 Ti 16 GB VRAM, 32 GB RAM, Windows 11 (theo Bảng 1.5 báo cáo BCBV; cấu hình ban đầu i5 gen12 + RTX 3050 4 GB) |
 | Mạng | 2 card mỗi VM: NAT (internet) + Host-only (lab) |
 | Dải lab | `192.168.100.0/24` |
 | SIEM | Ubuntu Server no-GUI, Wazuh Docker all-in-one, IP `.10` |
 | Victim chính | Ubuntu Server no-GUI + agent, IP `.20` |
 | Victim phụ | Windows + Wazuh agent `.40` đã Active; Sysmon bổ sung sau |
 | Attacker | Kali (không cài agent), IP `.30` |
-| LLM | `qwen2.5:3b` (chính) + `qwen2.5:7b` (so sánh) |
+| LLM | `qwen2.5:7b` (chính, baseline RAG/no-RAG); `qwen2.5:3b` không còn bắt buộc từ `#64` (ban đầu 3b là model chính, sau đó chỉ dùng demo nhẹ) |
 | AI module | Python, chạy native trên host |
 
 ---
@@ -54,7 +54,7 @@ Luồng: Kali `.30` đánh → Victim `.20` sinh log → agent đẩy về SIEM 
 | Attacker Kali | 192.168.100.30 | DHCP | 2–3 GB | Sinh tấn công |
 | Victim Windows | 192.168.100.40 | DHCP | 4 GB | Wazuh agent Active; Sysmon mở rộng sau |
 
-Ước tính khi chạy: model 3b + 3 VM ≈ 18–20GB → thoải mái. 7b + Windows → sát trần, tắt bớt Kali.
+Ước tính khi chạy (lập lúc model chính còn là 3b): model 3b + 3 VM ≈ 18–20GB → thoải mái. 7b + Windows → sát trần, tắt bớt Kali. Hiện model chính là `qwen2.5:7b` chạy trên GPU 16 GB.
 
 ---
 

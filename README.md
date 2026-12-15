@@ -24,7 +24,7 @@ Mở PowerShell tại thư mục gốc repo với Python 3.12 và Ollama đang c
 
 ```powershell
 python -m pip install -r ai_module/requirements.txt
-ollama pull qwen2.5:3b
+ollama pull qwen2.5:7b
 ollama pull nomic-embed-text
 python ai_module/main.py --demo --config ai_module/config.example.yaml
 ```
@@ -101,7 +101,7 @@ Mô-đun Python đọc alert từ Wazuh Indexer/OpenSearch trên cổng `9200`, 
 
 ## Đánh giá
 
-- **Demo nhẹ** dùng `qwen2.5:3b`.
+- **Demo và phân tích** dùng `qwen2.5:7b`. `qwen2.5:3b` không còn bắt buộc (preflight không đòi, `#64`), vẫn nằm trong `allowed_models` nếu cần thử nhanh.
 - **Baseline giai đoạn 4** dùng `qwen2.5:7b` với RAG và khi tắt RAG trên 33 alert Wazuh đã ẩn danh. Bộ nhãn tham chiếu đang chờ reviewer thứ hai. [Bộ đánh giá và rubric](eval/README.md) · [Kết quả baseline](eval/baseline.md)
 - **9B Pentest** dùng cho thử nghiệm riêng. Kết quả ngày 02/12/2026 đo trên các cửa sổ development. [So sánh 7B và 9B](eval/window-context-20261202.md)
 

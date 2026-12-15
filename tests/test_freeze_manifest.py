@@ -368,3 +368,53 @@ def test_real_repo_manifest_has_no_ip_and_covers_repo_files(monkeypatch):
     assert "ai_module/mitre_mapper.py" in manifest["files"]["entries"]
     assert any(k.startswith("infra/wazuh/rules/") for k in manifest["files"]["entries"])
     assert manifest["prompts"]["prompt_version"]
+
+
+# --- #62: file quyết định kết quả cửa sổ/hiển thị phải nằm trong manifest -----------------
+
+ISSUE62_FILES = (
+    "ai_module/window_facts.py",
+    "ai_module/auth_attempts.py",
+    "ai_module/window_investigation.py",
+    "ai_module/investigation_service.py",
+    "ai_module/web/app.js",
+    "ai_module/dashboard_time.py",
+    "ai_module/dashboard_worker.py",
+    "ai_module/dashboard_reports.py",
+    "ai_module/main.py",
+)
+
+
+def _add_result_files(root):
+    for rel in ISSUE62_FILES:
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"# {rel}\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize("rel", ISSUE62_FILES)
+def test_issue62_result_file_hashed_and_edit_is_drift(tmp_path, monkeypatch, rel):
+    root = _make_root(tmp_path)
+    _add_result_files(root)
+    monkeypatch.setattr(requests, "get", _down)
+    manifest = fm.build_manifest(root, purpose="t", now=NOW)
+    assert rel in manifest["files"]["entries"]
+    drift, _ = fm.verify_manifest(manifest, root)
+    assert not [d for d in drift if d.startswith(rel)]
+    (root / rel).write_text("# đã sửa\n", encoding="utf-8")
+    drift, _ = fm.verify_manifest(manifest, root)
+    assert [d for d in drift if d.startswith(f"{rel}: sha256")]
+
+
+def test_issue62_legacy_manifest_without_new_entries_notes_not_drift(tmp_path, monkeypatch):
+    root = _make_root(tmp_path)
+    _add_result_files(root)
+    monkeypatch.setattr(requests, "get", _down)
+    manifest = fm.build_manifest(root, purpose="t", now=NOW)
+    for rel in ISSUE62_FILES:
+        manifest["files"]["entries"].pop(rel)
+    manifest["manifest_sha256"] = fm.manifest_digest(manifest)
+    drift, notes = fm.verify_manifest(manifest, root)
+    assert not [d for d in drift if any(d.startswith(rel) for rel in ISSUE62_FILES)]
+    for rel in ISSUE62_FILES:
+        assert any(n.startswith(f"{rel}: manifest không có entry") for n in notes)

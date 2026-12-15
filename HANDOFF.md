@@ -1,10 +1,48 @@
 # Handoff — local-ai-siem-analyzer
 
-Ngày cập nhật 2026-12-14
+Ngày cập nhật 2026-12-15
+
+## Giai đoạn 3 — Kiểm thử tay `#54`, đợt `2026-12-15`
+
+- **Trạng thái:** đang chạy; dừng sau `GM-09` (phần cửa sổ rỗng) để sửa `#64`/`#65` theo quyết định của Nguyên (`18:00`). Kết quả chi tiết trong `docs/manual-test-plan-20261214.md` (Mục 3, Mục 6).
+- **Đã xong:** `PRE-01`…`08` (7 ✅, `PRE-03` ❌ → `#64`), `TG-01` ✅ (`#55` dừng ở `TG-02`, chưa nhập token), `GM-03`/`06`/`08` ✅, `GM-04`/`07` ❌ → `#65`, `GM-09` 🔄 (còn job bị hủy). Tổng 11 ✅, 3 ❌.
+- **Issue mở:** `#64` (preflight đòi 3b), `#65` tổng hợp lỗi gửi Dương: L1 CSRF thiếu trong `app.js`/`test.js` (Major), L2 API lỗi test không có `code` (Minor), L3 `OSError` bắt trước `SMTPException` (Major), L4 UI không poll delivery của job đã xong (Minor), L5 `_SECRET_RE` che nhầm tên MITRE (Minor).
+- **Môi trường test đang giữ (phải hoàn tác cuối đợt):** dashboard test `:8766` với config/DB scratch ngoài repo; `operator_auth.enabled: false` trong config scratch (workaround L1); `telegram.local.env`/`gmail.local.env` gốc đã sao lưu ra scratch → **khôi phục** khi kết thúc; kiểm lại SHA-256 `config.yaml` gốc.
+- **Next:** sửa `#65` → retest các ca bị ảnh hưởng trên commit mới (`PRE-03`, `GM-02` với `operator_auth` bật, `GM-04`, `GM-07`, giao diện `GM-08`), làm tiếp `GM-01`/`02`/`05`/`09`–`12`, rồi `#55` khi có token Telegram.
+
+## Giai đoạn 3 — `#64` bỏ yêu cầu `qwen2.5:3b` (`2026-12-15`)
+
+- **Trạng thái:** đã commit trên branch `fix/62-freeze-manifest-files`, cùng PR với `#62`/`#63`.
+- **Đã xong:** `RECOMMENDED_MODELS = ("qwen2.5:7b", "nomic-embed-text")` trong `scripts/lab_preflight_check.py`; `config.example.yaml` mặc định `qwen2.5:7b`; README, `docs/setup.md`, `CLAUDE.md`, `AGENTS.md` (giữ CRLF), `HANDOFF_NEXT_SESSION.md`, `KE_HOACH.md` đồng bộ "7b là model chính, 3b không còn bắt buộc".
+- **Verification:** `tests/test_lab_preflight_check.py` 2 test mới fail trên code cũ, file pass (17 test); full suite như mục `#62`.
+- **Next:** merge PR; retest `PRE-03` trên máy điều khiển (kỳ vọng Ollama PASS khi chỉ có `qwen2.5:7b` + `nomic-embed-text`).
+
+## Giai đoạn 3 — `#63` chốt tài liệu và cấu hình (phần trên repo, `2026-12-15`)
+
+- **Trạng thái:** commit phần trên repo trên branch `fix/62-freeze-manifest-files`. Các ô còn lại cần Nguyên/Dương quyết định hoặc làm trên máy điều khiển; `#63` chưa đóng.
+- **Đã xong:** `.gitignore` bỏ qua file tạm/backup cục bộ (`eval/tmp-timing.csv`, `eval/local-backup-*/`, `.venv-train/`, `Claude outputs/`); `KE_HOACH.md` khớp Bảng 1.5 báo cáo (i7-12700, RTX 5070 Ti 16 GB, 32 GB RAM).
+- **Chờ quyết định:**
+  - `eval/manifests/manifest-20261207T070027Z.json` (chưa track): không được docs nào tham chiếu (freeze BCBV là `...070225Z`) → đề xuất xóa trên máy.
+  - Số liệu κ: báo cáo BCBV đã nộp không dùng κ (theo `docs/bcbv-fact-sheet.md`); `docs/SoLieuC4.md` ghi "chưa chạy", `docs/audit-action-roadmap.md` còn ghi κ = 0,91. Cần xác nhận nguồn của "κ = 0,223 (A07 Phụ lục 3)" trước khi sửa.
+  - Nguồn demo: đề xuất mở job cũ trong lịch sử (`#292`, `#300`); nếu chạy live thì dùng tag `bcbv-20261208` để khớp số liệu báo cáo. Chờ Nguyên xác nhận.
+  - Cấu hình cục bộ `ai_module/config.yaml` (`num_ctx`, `trusted_admin_sources`), hình chưa commit, đồng hồ máy điều khiển: làm trên máy điều khiển.
+
+## Giai đoạn 3 — `#62` freeze manifest theo dõi file kết quả cửa sổ (`2026-12-15`)
+
+- **Trạng thái:** đã commit trên branch `fix/62-freeze-manifest-files`, mở PR vào `main` (Nguyên duyệt `2026-12-15`). Chưa chạy `RT-15`.
+- **Đã xong:**
+  - `scripts/freeze_manifest.py`: thêm `RESULT_FILES` (`window_facts.py`, `auth_attempts.py`, `window_investigation.py`, `investigation_service.py`, `dashboard_time.py`, `dashboard_worker.py`, `dashboard_reports.py`, `main.py`, `web/app.js`) vào `collect_files`; comment ghi lý do chọn và các module không theo dõi (`dashboard.py`, `dashboard_store.py`, notifier, `telegram_pdf.py`, approval/remediation/`operator_auth`, `siem_mcp.py`, `security_test_runner.py`, `cloud_context.py`, `build_*_kb.py`).
+  - `verify_manifest`: file đang được theo dõi nhưng manifest không có entry → `NOTE`, không drift (tương thích manifest cũ).
+- **Verification:**
+  - `tests/test_freeze_manifest.py` 10 test mới (9 file × sửa → drift đúng file, 1 test manifest cũ); 10/10 fail trên code cũ, pass trên code mới.
+  - `--verify eval/manifests/manifest-20261214T062806Z.json` trên code mới: không crash, 9 `NOTE` cho file mới, drift cũ giữ nguyên (HEAD, các file `ai_module` đã đổi ở `#47`–`#52`), đúng dự kiến.
+  - Full `python -m pytest tests -q -p no:cacheprovider` (clone cloud, cây đầy đủ `#62`–`#64`): `1189 passed, 2 skipped`; `check_tracked_secrets.py` PASS.
+- **Giới hạn:** các vòng đo trước `#62` vẫn hợp lệ vì `git.head`/`git.dirty` bắt mọi thay đổi file đã track; `#62` chỉ thêm báo drift theo tên file.
+- **Next:** merge PR → đóng `#62`; tạo manifest mới rồi chạy `RT-15`.
 
 ## Giai đoạn 3 — Kế hoạch kiểm thử tay và issue cho Nguyên (`2026-12-14`)
 
-- **Trạng thái:** đã tạo kế hoạch, issue template và 10 issue trên GitHub; Nguyên duyệt `2026-12-14`: commit (chưa push; link kế hoạch trong issue và mẫu issue chỉ hoạt động sau khi push lên `main`). Chưa chạy ca test nào.
+- **Trạng thái:** đã tạo kế hoạch, issue template và 10 issue trên GitHub; Nguyên duyệt `2026-12-14`: commit `62fa90b` + push `main` (link kế hoạch trong issue và mẫu issue đã hoạt động). Chưa chạy ca test nào.
 - **Đã xong:**
   - `docs/manual-test-plan-20261214.md`: 123 ca (72 P0) theo 11 nhóm, lịch gợi ý `2026-12-15` → `2026-12-21`, bảng tiến độ Mục 1, Đợt 0 chuẩn bị môi trường (`PRE-01`…`PRE-08`), mẫu báo cáo lỗi Mục 4, tiêu chí hoàn thành Mục 5, nhật ký Mục 6.
   - `.github/ISSUE_TEMPLATE/manual-test-bug.md`: mẫu "Lỗi kiểm thử tay" (chỉ hiện trên GitHub sau khi push lên `main`).

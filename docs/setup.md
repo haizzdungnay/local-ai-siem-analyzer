@@ -123,8 +123,9 @@ FIM mặc định đã giám sát `/etc`; demo an toàn dùng marker riêng. Th�
 ```powershell
 # PowerShell trên máy thật (Windows)
 winget install Ollama
-ollama pull qwen2.5:3b
 ollama pull qwen2.5:7b
+ollama pull nomic-embed-text
+# qwen2.5:3b không còn bắt buộc (#64)
 
 cd ai_module
 pip install -r requirements.txt

@@ -34,7 +34,7 @@ ollama:
     # system_prompt: "Optional bounded analyst focus; do not put credentials here."
   base_url: "http://localhost:11434"
   allow_remote: false              # remote only when true with an HTTPS endpoint
-  model: "qwen2.5:3b"              # đổi qua 7b khi so sánh
+  model: "qwen2.5:7b"              # model chính (#64); qwen2.5:3b vẫn trong allowed_models nếu cần thử nhanh
   timeout: 120                      # giây; 7b chậm hơn
 
 # Opt-in OpenAI-compatible local/private gateway (e.g. 9router); disabled by default.
