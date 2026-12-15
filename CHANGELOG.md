@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Sửa `#65` L6: khi request thông báo bị chặn vì phiên/quyền (`forbidden_role`, `session_expired`, `csrf_invalid`…), UI hiện lý do của server (vd. "Role analyst không có quyền admin_settings") thay vì câu chung "check configuration and connectivity". Test `test_delivery_errors_from_auth_show_the_server_reason_not_connectivity` (fail trên code cũ).
+
 - Ghi quyết định dữ liệu thông báo (`#54`/`GM-07`): báo cáo Gmail/Telegram giữ hostname tài sản (định danh nội bộ cần cho triage), chỉ che IP, email và secret; tên máy gửi trong header `Received` cũng giữ nguyên.
 
 - Sửa `#65` L5: `_SECRET_RE` (`telegram_notifier.py`, dùng chung cho Gmail/Telegram) chỉ coi từ khóa credential là cặp khóa/giá trị khi có `:`, `=`, ` is ` hoặc `Bearer <token>`; một khoảng trắng trần không còn đủ. Trước đó `T1110.001 Password Guessing` thành `Password=[redacted]` trong thư/caption (cả `Password Spraying`, `Token Impersonation`, `Session Cookie`).

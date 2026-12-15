@@ -184,3 +184,39 @@ def test_open_job_keeps_refreshing_while_a_delivery_is_in_flight():
     tick = tick[:tick.index("\n}\n")]
     assert "state.activeJobNeedsRefresh" in tick
     assert "state.activeJobNeedsRefresh = jobNeedsRefresh(job)" in source
+
+
+MESSAGE_HARNESS = textwrap.dedent(
+    """
+    const vm = require('vm');
+    const fs = require('fs');
+    const [file, marker, casesJson] = process.argv.slice(-3);
+    const source = fs.readFileSync(file, 'utf8');
+    const context = {fetch: async () => ({}), document: {}, window: {}, console};
+    vm.createContext(context);
+    vm.runInContext(source.slice(0, source.indexOf(marker)) + '\\n;globalThis.__f = deliveryMessage;', context);
+    process.stdout.write(JSON.stringify(JSON.parse(casesJson).map(err => context.__f(err, 'Gmail'))));
+    """
+)
+
+
+def test_delivery_errors_from_auth_show_the_server_reason_not_connectivity():
+    """#65 L6: a 403 forbidden_role must not be presented as a Gmail connectivity problem."""
+    cases = [
+        {"code": "forbidden_role", "status": 403, "message": "Role analyst không có quyền admin_settings"},
+        {"code": "session_expired", "status": 401, "message": "Phiên đăng nhập đã hết hạn"},
+        {"code": "gmail_auth_failed", "status": 422, "message": "Gmail test failed: gmail_auth_failed"},
+        {"code": "http_error", "status": 500, "message": "HTTP 500"},
+    ]
+    completed = subprocess.run(
+        [NODE, "-e", MESSAGE_HARNESS, "--", str(WEB / "app.js"), "// Compatibility markers retained", json.dumps(cases)],
+        capture_output=True, text=True, timeout=30, check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    forbidden, expired, auth_failed, unknown = json.loads(completed.stdout)
+
+    assert "Role analyst không có quyền admin_settings" in forbidden
+    assert "connectivity" not in forbidden
+    assert "Phiên đăng nhập đã hết hạn" in expired
+    assert auth_failed.startswith("Gmail rejected the login")
+    assert unknown == "Gmail delivery failed. Check configuration and connectivity, then retry."

@@ -127,7 +127,15 @@ const deliveryMessages = {
   configuration: 'This channel is not fully configured. Open Settings and save valid values.',
   unsupported_channel: 'This delivery channel is not supported.',
 };
+// Lỗi phiên/quyền (operator_auth) không phải lỗi kênh gửi: hiện lý do của
+// server (vd. "Role analyst không có quyền admin_settings") thay vì câu chung
+// về cấu hình/kết nối, để người vận hành không đi kiểm tra sai chỗ (#65 L6).
+const AUTH_ERROR_CODES = new Set([
+  'unauthenticated', 'session_expired', 'session_revoked', 'role_changed',
+  'forbidden_role', 'csrf_invalid', 'account_locked', 'account_disabled',
+]);
 const deliveryMessage = (error, channel) => deliveryMessages[error?.code]
+  || (AUTH_ERROR_CODES.has(error?.code) && error?.message ? `${channel}: ${error.message}` : '')
   || `${channel} delivery failed. Check configuration and connectivity, then retry.`;
 // Compatibility markers retained for the existing UI contract tests.
 // Chi tiết alert đã lọc · Gửi lại ${label} · Xuất JSON v2 · Lọc source IP · Gửi test Telegram thất bại
