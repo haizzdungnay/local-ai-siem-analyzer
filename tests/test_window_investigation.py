@@ -330,3 +330,55 @@ def test_worker_warning_and_sanitized_reports_for_investigation(monkeypatch, tmp
     assert v2["audit"]["playbooks"][0]["rule_id"] == "5715"
     assert "SECRET_ALERT_LOG" not in json.dumps(v1)
     assert "SECRET_ALERT_LOG" not in json.dumps(v2)
+
+
+@pytest.mark.parametrize(("srcip", "dstuser"), [("", "root"), ("203.0.113.50", ""), ("", "")])
+def test_window_investigation_target_without_source_ip_or_username_does_not_fail_job(
+    monkeypatch, tmp_path, srcip, dstuser,
+):
+    """#65 L7: a pilot target lacking srcip/username must not crash the whole window analysis.
+
+    Seen in manual test GM-10: a scheduled window failed with
+    ``InvestigationError: allowed_source_ips must be a sequence of IPv4 strings`` and the
+    schedule stopped advancing until the operator retried or skipped the window.
+    """
+    monkeypatch.setattr(investigation_service, "_indexer_json", lambda *a, **k: _search_body([]))
+    prompts = []
+    _stub_ollama(monkeypatch, prompts, language="en")
+
+    hit = _ssh_hit("5760", 10, srcip=srcip, dstuser=dstuser,
+                   log="sshd[12]: Failed password for root port 2223 ssh2")
+    agg = analysis_service.aggregate_alerts([hit])
+    out = analysis_service.AnalysisService(_cfg(tmp_path, enabled=True, retention_days=30)).analyze_aggregate(
+        agg, "qwen2.5:7b", language="en",
+    )
+
+    inv = out["analysis"]["investigation_evidence"]
+    assert inv["target_count"] == 1
+    target = inv["targets"][0]
+    assert target["agent_id"] == "001"
+    assert target["receipt_ids"], "queries that do not need srcip/username still run"
+    assert any("missing_source_ip_or_username" in reason for reason in target["missing_evidence_reasons"])
+
+
+def test_window_investigation_scope_error_becomes_unanswered_target(monkeypatch, tmp_path):
+    """Defense in depth (#65 L7): any InvestigationError while opening a target's scope
+    is recorded on that target instead of failing the job."""
+    monkeypatch.setattr(investigation_service, "_indexer_json", lambda *a, **k: _search_body([]))
+
+    def broken_create_request(self, **kwargs):
+        raise investigation_service.InvestigationError("scope_violation", "boom")
+
+    monkeypatch.setattr(investigation_service.InvestigationService, "create_request", broken_create_request)
+    prompts = []
+    _stub_ollama(monkeypatch, prompts, language="en")
+
+    agg = analysis_service.aggregate_alerts([_ssh_hit("5760", 10, dstuser="root")])
+    out = analysis_service.AnalysisService(_cfg(tmp_path, enabled=True, retention_days=30)).analyze_aggregate(
+        agg, "qwen2.5:7b", language="en",
+    )
+
+    target = out["analysis"]["investigation_evidence"]["targets"][0]
+    assert target["overall_status"] == "unanswered"
+    assert target["decision"] == "abstain_needs_evidence"
+    assert "scope_violation" in target["missing_evidence_reasons"]

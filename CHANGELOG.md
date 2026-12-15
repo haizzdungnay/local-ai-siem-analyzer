@@ -5,6 +5,9 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Sửa `#65` L7: `window_investigation._execute_pilot_queries` truyền danh sách rỗng thay vì `None` khi target điều tra (rule 5715/5760) thiếu srcip hoặc username, và bắt `InvestigationError` khi mở scope để ghi target `unanswered` thay vì làm thất bại cả job. Trước đó job cửa sổ (kể cả theo lịch) `failed` với `InvestigationError: allowed_source_ips must be a sequence of IPv4 strings` và lịch dừng chờ **Thử lại**/**Bỏ qua**. Tag `bcbv-20261208` chưa có module này nên không bị ảnh hưởng.
+  - Test: 3 tổ hợp thiếu srcip/username + 1 test lỗi scope giả lập (4 test, đều fail trên code cũ).
+
 - Kiểm thử tay nhóm Gmail (`#56`): đủ 9/9 ca P0 đạt (`GM-01`, `GM-09` job bị hủy, `GM-12` DB/WAL/export không lưu nội dung thư); tổng plan 18 ✅, 0 ❌.
 
 - Retest tay sau `#64`/`#65` (`2026-12-15`): `PRE-03`, `GM-02`, `GM-04`, `GM-07`, giao diện `GM-08` đạt trên `fix/65-manual-test-findings` với `operator_auth` bật; plan ghi tổng 15 ✅, 0 ❌.
