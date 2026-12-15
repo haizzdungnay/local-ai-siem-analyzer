@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Retest tay sau `#64`/`#65` (`2026-12-15`): `PRE-03`, `GM-02`, `GM-04`, `GM-07`, giao diện `GM-08` đạt trên `fix/65-manual-test-findings` với `operator_auth` bật; plan ghi tổng 15 ✅, 0 ❌.
+
 - Sửa `#65` L6: khi request thông báo bị chặn vì phiên/quyền (`forbidden_role`, `session_expired`, `csrf_invalid`…), UI hiện lý do của server (vd. "Role analyst không có quyền admin_settings") thay vì câu chung "check configuration and connectivity". Test `test_delivery_errors_from_auth_show_the_server_reason_not_connectivity` (fail trên code cũ).
 
 - Ghi quyết định dữ liệu thông báo (`#54`/`GM-07`): báo cáo Gmail/Telegram giữ hostname tài sản (định danh nội bộ cần cho triage), chỉ che IP, email và secret; tên máy gửi trong header `Received` cũng giữ nguyên.

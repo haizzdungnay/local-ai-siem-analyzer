@@ -12,15 +12,15 @@ Ngày cập nhật 2026-12-15
   - L4 poll delivery: `jobNeedsRefresh(job)` + `state.activeJobNeedsRefresh` cho `tick()`; 1 test (fail trên code cũ).
   - L5 redact: `_SECRET_RE` bỏ nhánh khoảng trắng trần (giữ `Bearer <token>`); 12 test (5 fail trên code cũ).
 - **Verification:** full `python -m pytest tests -q -p no:cacheprovider` (clone cloud): `1223 passed, 2 skipped`; `node --check` `app.js`/`test.js` OK. Retest tay L1 (`2026-12-15 18:31`, `operator_auth` bật, `t-analyst`): tạo job #7 thành công (trước khi sửa bị `csrf_invalid`).
-- **Retest tay cần làm trên commit mới:** `GM-02` với `operator_auth` bật (L1), `GM-04` (L2, L3), `GM-07` (L5), giao diện `GM-08`/`TG-08` (L4).
+- **Retest tay (`2026-12-15` 18:31–19:28, `d58c977`, `operator_auth` bật):** `PRE-03` ✅ (#64), `GM-02` ✅ (L1, L6), `GM-04` ✅ (L2, L3), `GM-07` ✅ (L5), giao diện `GM-08` ✅ (L4). Còn `TG-08` (L4 phía Telegram) khi có token.
 - **Quyết định (Nguyên, `2026-12-15`):** giữ nguyên hostname victim trong Summary thư/caption và tên máy gửi trong header `Received` (EHLO mặc định của `smtplib`). Lý do: hostname là định danh tài sản nội bộ, cần cho triage và chỉ người trong tổ chức hiểu; IP có thể tra ngược ra ngoài nên vẫn phải che (cùng email, secret). Không coi là lỗi, không sửa code.
 
 ## Giai đoạn 3 — Kiểm thử tay `#54`, đợt `2026-12-15`
 
 - **Trạng thái:** đang chạy; dừng sau `GM-09` (phần cửa sổ rỗng) để sửa `#64`/`#65` theo quyết định của Nguyên (`18:00`). Kết quả chi tiết trong `docs/manual-test-plan-20261214.md` (Mục 3, Mục 6).
-- **Đã xong:** `PRE-01`…`08` (7 ✅, `PRE-03` ❌ → `#64`), `TG-01` ✅ (`#55` dừng ở `TG-02`, chưa nhập token), `GM-03`/`06`/`08` ✅, `GM-04`/`07` ❌ → `#65`, `GM-09` 🔄 (còn job bị hủy). Tổng 11 ✅, 3 ❌.
+- **Đã xong:** `PRE-01`…`08` 8/8 ✅ (`PRE-03` retest sau `#64`), `TG-01` ✅ (`#55` dừng ở `TG-02`, chưa nhập token), `GM-02`/`03`/`04`/`06`/`07`/`08` ✅ (`GM-04`, `GM-07` retest sau `#65`), `GM-09` 🔄 (còn job bị hủy). Tổng 15 ✅, 0 ❌.
 - **Issue mở:** `#64` (preflight đòi 3b), `#65` tổng hợp lỗi gửi Dương: L1 CSRF thiếu trong `app.js`/`test.js` (Major), L2 API lỗi test không có `code` (Minor), L3 `OSError` bắt trước `SMTPException` (Major), L4 UI không poll delivery của job đã xong (Minor), L5 `_SECRET_RE` che nhầm tên MITRE (Minor).
-- **Môi trường test đang giữ (phải hoàn tác cuối đợt):** dashboard test `:8766` với config/DB scratch ngoài repo; `operator_auth.enabled: false` trong config scratch (workaround L1); `telegram.local.env`/`gmail.local.env` gốc đã sao lưu ra scratch → **khôi phục** khi kết thúc; kiểm lại SHA-256 `config.yaml` gốc.
+- **Môi trường test đang giữ (phải hoàn tác cuối đợt):** dashboard test `:8766` với config/DB scratch ngoài repo, chạy branch `fix/65-manual-test-findings`; `operator_auth.enabled: true` (đã bỏ workaround L1 từ 18:30); `telegram.local.env`/`gmail.local.env` gốc đã sao lưu ra scratch → **khôi phục** khi kết thúc; kiểm lại SHA-256 `config.yaml` gốc.
 - **Next:** sửa `#65` → retest các ca bị ảnh hưởng trên commit mới (`PRE-03`, `GM-02` với `operator_auth` bật, `GM-04`, `GM-07`, giao diện `GM-08`), làm tiếp `GM-01`/`02`/`05`/`09`–`12`, rồi `#55` khi có token Telegram.
 
 ## Giai đoạn 3 — `#64` bỏ yêu cầu `qwen2.5:3b` (`2026-12-15`)
