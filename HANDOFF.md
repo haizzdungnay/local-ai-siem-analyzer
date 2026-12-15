@@ -18,7 +18,7 @@ Ngày cập nhật 2026-12-15
 ## Giai đoạn 3 — Kiểm thử tay `#54`, đợt `2026-12-15`
 
 - **Trạng thái:** đang chạy; dừng sau `GM-09` (phần cửa sổ rỗng) để sửa `#64`/`#65` theo quyết định của Nguyên (`18:00`). Kết quả chi tiết trong `docs/manual-test-plan-20261214.md` (Mục 3, Mục 6).
-- **Đã xong:** `PRE-01`…`08` 8/8 ✅ (`PRE-03` retest sau `#64`), `TG-01` ✅ (`#55` dừng ở `TG-02`, chưa nhập token), `GM-02`/`03`/`04`/`06`/`07`/`08` ✅ (`GM-04`, `GM-07` retest sau `#65`), `GM-09` 🔄 (còn job bị hủy). Tổng 15 ✅, 0 ❌.
+- **Đã xong:** `PRE-01`…`08` 8/8 ✅ (`PRE-03` retest sau `#64`), `TG-01` ✅ (`#55` dừng ở `TG-02`, chưa nhập token), `GM-01`/`02`/`03`/`04`/`06`/`07`/`08`/`09`/`12` ✅ — 9/9 P0 nhóm GM (`GM-04`, `GM-07` retest sau `#65`); còn `GM-05`/`10`/`11` (P1/P2). Tổng 18 ✅, 0 ❌.
 - **Issue mở:** `#64` (preflight đòi 3b), `#65` tổng hợp lỗi gửi Dương: L1 CSRF thiếu trong `app.js`/`test.js` (Major), L2 API lỗi test không có `code` (Minor), L3 `OSError` bắt trước `SMTPException` (Major), L4 UI không poll delivery của job đã xong (Minor), L5 `_SECRET_RE` che nhầm tên MITRE (Minor).
 - **Môi trường test đang giữ (phải hoàn tác cuối đợt):** dashboard test `:8766` với config/DB scratch ngoài repo, chạy branch `fix/65-manual-test-findings`; `operator_auth.enabled: true` (đã bỏ workaround L1 từ 18:30); `telegram.local.env`/`gmail.local.env` gốc đã sao lưu ra scratch → **khôi phục** khi kết thúc; kiểm lại SHA-256 `config.yaml` gốc.
 - **Next:** sửa `#65` → retest các ca bị ảnh hưởng trên commit mới (`PRE-03`, `GM-02` với `operator_auth` bật, `GM-04`, `GM-07`, giao diện `GM-08`), làm tiếp `GM-01`/`02`/`05`/`09`–`12`, rồi `#55` khi có token Telegram.

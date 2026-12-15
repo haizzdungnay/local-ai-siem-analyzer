@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Kiểm thử tay nhóm Gmail (`#56`): đủ 9/9 ca P0 đạt (`GM-01`, `GM-09` job bị hủy, `GM-12` DB/WAL/export không lưu nội dung thư); tổng plan 18 ✅, 0 ❌.
+
 - Retest tay sau `#64`/`#65` (`2026-12-15`): `PRE-03`, `GM-02`, `GM-04`, `GM-07`, giao diện `GM-08` đạt trên `fix/65-manual-test-findings` với `operator_auth` bật; plan ghi tổng 15 ✅, 0 ❌.
 
 - Sửa `#65` L6: khi request thông báo bị chặn vì phiên/quyền (`forbidden_role`, `session_expired`, `csrf_invalid`…), UI hiện lý do của server (vd. "Role analyst không có quyền admin_settings") thay vì câu chung "check configuration and connectivity". Test `test_delivery_errors_from_auth_show_the_server_reason_not_connectivity` (fail trên code cũ).
