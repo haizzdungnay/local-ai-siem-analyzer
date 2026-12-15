@@ -5,6 +5,11 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Sửa `#62`: `scripts/freeze_manifest.py` băm thêm các file quyết định kết quả cửa sổ, kết quả lưu/xuất và hiển thị (`RESULT_FILES`): `ai_module/window_facts.py`, `auth_attempts.py`, `window_investigation.py`, `investigation_service.py`, `dashboard_time.py`, `dashboard_worker.py`, `dashboard_reports.py`, `main.py`, `web/app.js`. Lý do chọn/không chọn từng module ghi ngay trong comment của script.
+  - `--verify` trên manifest cũ (thiếu các entry mới) không crash: mỗi file mới được theo dõi chỉ sinh `NOTE ... manifest không có entry`, không tính là drift.
+  - Ghi chú phạm vi: các vòng đo trước vẫn được `git.head` và `git.dirty` bảo vệ (sửa file đã track nào cũng làm đổi HEAD hoặc dirty); `#62` bổ sung drift theo từng file cho nhóm file trên.
+  - Test hồi quy `tests/test_freeze_manifest.py` (10 test mới, đều fail trên code cũ).
+
 - Thêm kế hoạch kiểm thử tay toàn bộ tính năng sau `#47`–`#52`: `docs/manual-test-plan-20261214.md` (123 ca, 72 ca P0, nhóm `PRE`/`TG`/`GM`/`INV`/`RUN`/`FLT`/`OPS`/`WIN`/`DSH`/`SEC`/`RT`). Mỗi ca có bước làm, kỳ vọng, ưu tiên, cột trạng thái/bằng chứng/issue; kèm bảng tiến độ theo đợt, tiêu chí hoàn thành và nhật ký từng ngày. Ưu tiên thông báo Telegram/Gmail và agent vận hành (điều tra → duyệt 2 bước → Active Response → rollback, ca lỗi, khẩn cấp, grant, MCP).
   - Mẫu báo cáo lỗi bắt buộc (Mục 4): tiêu đề `[Test][<MÃ-CA>]`, thang mức độ `Blocker`…`Trivial`, trường bắt buộc, checklist che dữ liệu, quy trình xử lý lỗi. Thêm issue template GitHub `.github/ISSUE_TEMPLATE/manual-test-bug.md` cùng nội dung (nhãn `bug`).
   - Issue theo dõi `#54`, issue con `#55` (Telegram), `#56` (Gmail), `#57` (agent: điều tra + luồng chính), `#58` (agent: ca lỗi, khẩn cấp, grant, MCP), `#59` (phân tích cửa sổ + dashboard), `#60` (Security Tests), `#61` (runtime, auth/RBAC, bảo mật, bảo trì), `#62` (`freeze_manifest.py` thiếu file theo dõi, nhãn `bug`), `#63` (chốt tài liệu bảo vệ và cấu hình cục bộ, nhãn `documentation`); tất cả gán `Trnguyn`.

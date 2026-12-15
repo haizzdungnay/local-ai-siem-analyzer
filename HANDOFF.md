@@ -1,10 +1,23 @@
 # Handoff — local-ai-siem-analyzer
 
-Ngày cập nhật 2026-12-14
+Ngày cập nhật 2026-12-15
+
+## Giai đoạn 3 — `#62` freeze manifest theo dõi file kết quả cửa sổ (`2026-12-15`)
+
+- **Trạng thái:** đã commit trên branch `fix/62-freeze-manifest-files`, mở PR vào `main` (Nguyên duyệt `2026-12-15`). Chưa chạy `RT-15`.
+- **Đã xong:**
+  - `scripts/freeze_manifest.py`: thêm `RESULT_FILES` (`window_facts.py`, `auth_attempts.py`, `window_investigation.py`, `investigation_service.py`, `dashboard_time.py`, `dashboard_worker.py`, `dashboard_reports.py`, `main.py`, `web/app.js`) vào `collect_files`; comment ghi lý do chọn và các module không theo dõi (`dashboard.py`, `dashboard_store.py`, notifier, `telegram_pdf.py`, approval/remediation/`operator_auth`, `siem_mcp.py`, `security_test_runner.py`, `cloud_context.py`, `build_*_kb.py`).
+  - `verify_manifest`: file đang được theo dõi nhưng manifest không có entry → `NOTE`, không drift (tương thích manifest cũ).
+- **Verification:**
+  - `tests/test_freeze_manifest.py` 10 test mới (9 file × sửa → drift đúng file, 1 test manifest cũ); 10/10 fail trên code cũ, pass trên code mới.
+  - `--verify eval/manifests/manifest-20261214T062806Z.json` trên code mới: không crash, 9 `NOTE` cho file mới, drift cũ giữ nguyên (HEAD, các file `ai_module` đã đổi ở `#47`–`#52`), đúng dự kiến.
+  - Full `python -m pytest tests -q -p no:cacheprovider` (clone cloud, cây đầy đủ `#62`–`#64`): `1189 passed, 2 skipped`; `check_tracked_secrets.py` PASS.
+- **Giới hạn:** các vòng đo trước `#62` vẫn hợp lệ vì `git.head`/`git.dirty` bắt mọi thay đổi file đã track; `#62` chỉ thêm báo drift theo tên file.
+- **Next:** merge PR → đóng `#62`; tạo manifest mới rồi chạy `RT-15`.
 
 ## Giai đoạn 3 — Kế hoạch kiểm thử tay và issue cho Nguyên (`2026-12-14`)
 
-- **Trạng thái:** đã tạo kế hoạch, issue template và 10 issue trên GitHub; Nguyên duyệt `2026-12-14`: commit (chưa push; link kế hoạch trong issue và mẫu issue chỉ hoạt động sau khi push lên `main`). Chưa chạy ca test nào.
+- **Trạng thái:** đã tạo kế hoạch, issue template và 10 issue trên GitHub; Nguyên duyệt `2026-12-14`: commit `62fa90b` + push `main` (link kế hoạch trong issue và mẫu issue đã hoạt động). Chưa chạy ca test nào.
 - **Đã xong:**
   - `docs/manual-test-plan-20261214.md`: 123 ca (72 P0) theo 11 nhóm, lịch gợi ý `2026-12-15` → `2026-12-21`, bảng tiến độ Mục 1, Đợt 0 chuẩn bị môi trường (`PRE-01`…`PRE-08`), mẫu báo cáo lỗi Mục 4, tiêu chí hoàn thành Mục 5, nhật ký Mục 6.
   - `.github/ISSUE_TEMPLATE/manual-test-bug.md`: mẫu "Lỗi kiểm thử tay" (chỉ hiện trên GitHub sau khi push lên `main`).
