@@ -111,6 +111,14 @@ function jobNeedsRefresh(job) {
   return deliveries.some(delivery => IN_FLIGHT_DELIVERY.has(delivery?.status));
 }
 
+// Nhãn cột Delivery khi job chưa có bản ghi delivery: chỉ "queued" khi job còn
+// chạy; job đã kết thúc (hủy, lỗi, cửa sổ rỗng) sẽ không bao giờ tự gửi nên ghi
+// "not sent" để người vận hành không chờ một thư không tới (#65 L8).
+function pendingDeliveryLabel(job) {
+  if (!job || !job.delivery_channel || job.delivery_channel === 'none') return '—';
+  return ['pending', 'running'].includes(job.status) ? 'queued' : 'not sent';
+}
+
 const deliveryMessages = {
   gmail_auth_failed: 'Gmail rejected the login (or closed the connection during login). Check the sender address and App Password, then retry.',
   gmail_network_error: 'Cannot connect to Gmail. Check network/DNS and try again.',
@@ -657,7 +665,7 @@ function renderJobs() {
 
     const delivery = document.createElement('td');
     const deliveries = Array.isArray(job.deliveries) ? job.deliveries : (job.delivery ? [job.delivery] : []);
-    if (!deliveries.length) text(delivery, job.delivery_channel && job.delivery_channel !== 'none' ? 'queued' : '—');
+    if (!deliveries.length) text(delivery, pendingDeliveryLabel(job));
     deliveries.forEach(item => {
       const line = document.createElement('small');
       const label = item.channel === 'gmail' ? 'Gmail' : 'Telegram';

@@ -220,3 +220,40 @@ def test_delivery_errors_from_auth_show_the_server_reason_not_connectivity():
     assert "Phiên đăng nhập đã hết hạn" in expired
     assert auth_failed.startswith("Gmail rejected the login")
     assert unknown == "Gmail delivery failed. Check configuration and connectivity, then retry."
+
+
+LABEL_HARNESS = textwrap.dedent(
+    """
+    const vm = require('vm');
+    const fs = require('fs');
+    const [file, marker, casesJson] = process.argv.slice(-3);
+    const source = fs.readFileSync(file, 'utf8');
+    const context = {fetch: async () => ({}), document: {}, window: {}, console};
+    vm.createContext(context);
+    vm.runInContext(source.slice(0, source.indexOf(marker)) + '\\n;globalThis.__f = pendingDeliveryLabel;', context);
+    process.stdout.write(JSON.stringify(JSON.parse(casesJson).map(job => context.__f(job))));
+    """
+)
+
+
+def test_history_does_not_show_queued_for_jobs_that_will_never_send():
+    """#65 L8: cancelled/failed/empty jobs with a channel were labelled 'queued' forever."""
+    cases = [
+        {"status": "pending", "delivery_channel": "gmail"},
+        {"status": "running", "delivery_channel": "telegram"},
+        {"status": "cancelled", "delivery_channel": "gmail"},
+        {"status": "failed", "delivery_channel": "gmail"},
+        {"status": "succeeded", "delivery_channel": "gmail"},
+        {"status": "succeeded", "delivery_channel": "none"},
+        {"status": "partial"},
+    ]
+    completed = subprocess.run(
+        [NODE, "-e", LABEL_HARNESS, "--", str(WEB / "app.js"), PREFIX_END["app.js"], json.dumps(cases)],
+        capture_output=True, text=True, timeout=30, check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert json.loads(completed.stdout) == [
+        "queued", "queued", "not sent", "not sent", "not sent", "—", "—",
+    ]
+    source = (WEB / "app.js").read_text(encoding="utf-8")
+    assert "text(delivery, pendingDeliveryLabel(job))" in source

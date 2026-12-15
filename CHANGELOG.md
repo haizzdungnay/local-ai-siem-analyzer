@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Sửa `#65` L8: cột **Delivery** trong lịch sử job chỉ ghi `queued` khi job còn `pending`/`running`; job đã kết thúc mà không có delivery (bị hủy, lỗi, cửa sổ rỗng) ghi `not sent` thay vì `queued` mãi mãi (`pendingDeliveryLabel` trong `web/app.js`). Test 7 trạng thái (fail trên code cũ).
+
 - Sửa `#65` L7: `window_investigation._execute_pilot_queries` truyền danh sách rỗng thay vì `None` khi target điều tra (rule 5715/5760) thiếu srcip hoặc username, và bắt `InvestigationError` khi mở scope để ghi target `unanswered` thay vì làm thất bại cả job. Trước đó job cửa sổ (kể cả theo lịch) `failed` với `InvestigationError: allowed_source_ips must be a sequence of IPv4 strings` và lịch dừng chờ **Thử lại**/**Bỏ qua**. Tag `bcbv-20261208` chưa có module này nên không bị ảnh hưởng.
   - Test: 3 tổ hợp thiếu srcip/username + 1 test lỗi scope giả lập (4 test, đều fail trên code cũ).
 
