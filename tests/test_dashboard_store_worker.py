@@ -1398,3 +1398,35 @@ def test_store_never_persists_playbook_samples_or_syscheck_diff(tmp_path):
     assert group["rule_id"] == "5710" and group["count"] == 2
     assert group["syscheck_path"] == "/etc/x" and group["syscheck_diff_truncated"] is False
     assert "playbook_samples" not in group and "syscheck_diff" not in group
+
+
+@pytest.mark.parametrize("job_type", ["manual_window", "scheduled_window"])
+@pytest.mark.parametrize("channel", ["gmail", "telegram"])
+def test_worker_empty_window_never_queues_delivery(monkeypatch, tmp_path, job_type, channel):
+    """GM-09/GM-10, TG-09/TG-11: an empty window with a delivery channel sends nothing,
+    for manual and scheduled jobs alike (the lab Windows agent emits background alerts,
+    so the scheduled empty branch is hard to reproduce by hand)."""
+    store = DashboardStore(tmp_path / "dashboard.db")
+    job_id = store.create_job(
+        job_type, "2026-07-30T11:00:00.000Z", "2026-07-30T11:05:00.000Z",
+        "qwen2.5:7b", "dashboard-v3", delivery_channel=channel,
+    )
+    monkeypatch.setattr(
+        dashboard_worker, "fetch_alerts_range",
+        lambda *args, **kwargs: {"total": 0, "alerts": []},
+    )
+
+    class Service:
+        def analyze_aggregate(self, *args, **kwargs):
+            raise AssertionError("Empty window không được gọi LLM")
+
+    runtime = dashboard_worker.DashboardRuntime(
+        store, {"dashboard": {}, "wazuh_indexer": {}, "ollama": {}}, Service(),
+    )
+    runtime._run_job(store.claim_next_job())
+
+    detail = store.get_job_detail(job_id)
+    assert detail["status"] == "succeeded"
+    assert detail["delivery_channel"] == channel
+    assert detail["deliveries"] == []
+    assert store.claim_next_delivery() is None
