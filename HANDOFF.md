@@ -2,6 +2,16 @@
 
 Ngày cập nhật 2026-12-15
 
+## Giai đoạn 3 — `#63` chốt tài liệu và cấu hình (phần trên repo, `2026-12-15`)
+
+- **Trạng thái:** commit phần trên repo trên branch `fix/62-freeze-manifest-files`. Các ô còn lại cần Nguyên/Dương quyết định hoặc làm trên máy điều khiển; `#63` chưa đóng.
+- **Đã xong:** `.gitignore` bỏ qua file tạm/backup cục bộ (`eval/tmp-timing.csv`, `eval/local-backup-*/`, `.venv-train/`, `Claude outputs/`); `KE_HOACH.md` khớp Bảng 1.5 báo cáo (i7-12700, RTX 5070 Ti 16 GB, 32 GB RAM).
+- **Chờ quyết định:**
+  - `eval/manifests/manifest-20261207T070027Z.json` (chưa track): không được docs nào tham chiếu (freeze BCBV là `...070225Z`) → đề xuất xóa trên máy.
+  - Số liệu κ: báo cáo BCBV đã nộp không dùng κ (theo `docs/bcbv-fact-sheet.md`); `docs/SoLieuC4.md` ghi "chưa chạy", `docs/audit-action-roadmap.md` còn ghi κ = 0,91. Cần xác nhận nguồn của "κ = 0,223 (A07 Phụ lục 3)" trước khi sửa.
+  - Nguồn demo: đề xuất mở job cũ trong lịch sử (`#292`, `#300`); nếu chạy live thì dùng tag `bcbv-20261208` để khớp số liệu báo cáo. Chờ Nguyên xác nhận.
+  - Cấu hình cục bộ `ai_module/config.yaml` (`num_ctx`, `trusted_admin_sources`), hình chưa commit, đồng hồ máy điều khiển: làm trên máy điều khiển.
+
 ## Giai đoạn 3 — `#62` freeze manifest theo dõi file kết quả cửa sổ (`2026-12-15`)
 
 - **Trạng thái:** đã commit trên branch `fix/62-freeze-manifest-files`, mở PR vào `main` (Nguyên duyệt `2026-12-15`). Chưa chạy `RT-15`.

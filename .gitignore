@@ -75,3 +75,9 @@ research/training/outputs/
 
 # Export OpenSearch thô của kịch bản lab (kb1–kb5, benign*): hostname/IP live chưa sanitize, nhiều MB; tập test khóa bằng SHA-256, không push lên repo public
 eval/raw_exports/
+
+# File tạm/backup cục bộ (#63): không thuộc kết quả đo, không push lên repo public
+eval/tmp-timing.csv
+eval/local-backup-*/
+.venv-train/
+Claude outputs/

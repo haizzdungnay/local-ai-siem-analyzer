@@ -9,7 +9,7 @@
 | Hạng mục | Chốt |
 |---|---|
 | Ảo hóa | VMware Workstation trực tiếp |
-| Máy thật | i5 gen12, RTX 3050 4GB VRAM, 32GB RAM |
+| Máy thật | Intel Core i7-12700, RTX 5070 Ti 16 GB VRAM, 32 GB RAM, Windows 11 (theo Bảng 1.5 báo cáo BCBV; cấu hình ban đầu i5 gen12 + RTX 3050 4 GB) |
 | Mạng | 2 card mỗi VM: NAT (internet) + Host-only (lab) |
 | Dải lab | `192.168.100.0/24` |
 | SIEM | Ubuntu Server no-GUI, Wazuh Docker all-in-one, IP `.10` |

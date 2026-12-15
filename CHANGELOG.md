@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- `#63` (phần làm được trên repo): `.gitignore` thêm `eval/tmp-timing.csv`, `eval/local-backup-*/`, `.venv-train/`, `Claude outputs/`; `KE_HOACH.md` đồng bộ cấu hình máy (i7-12700, RTX 5070 Ti 16 GB, 32 GB RAM, Windows 11 theo Bảng 1.5 báo cáo BCBV), giữ ghi chú cấu hình ban đầu. Các mục còn lại của `#63` chờ quyết định (xem `HANDOFF.md`).
+
 - Sửa `#62`: `scripts/freeze_manifest.py` băm thêm các file quyết định kết quả cửa sổ, kết quả lưu/xuất và hiển thị (`RESULT_FILES`): `ai_module/window_facts.py`, `auth_attempts.py`, `window_investigation.py`, `investigation_service.py`, `dashboard_time.py`, `dashboard_worker.py`, `dashboard_reports.py`, `main.py`, `web/app.js`. Lý do chọn/không chọn từng module ghi ngay trong comment của script.
   - `--verify` trên manifest cũ (thiếu các entry mới) không crash: mỗi file mới được theo dõi chỉ sinh `NOTE ... manifest không có entry`, không tính là drift.
   - Ghi chú phạm vi: các vòng đo trước vẫn được `git.head` và `git.dirty` bảo vệ (sửa file đã track nào cũng làm đổi HEAD hoặc dirty); `#62` bổ sung drift theo từng file cho nhóm file trên.
