@@ -1826,3 +1826,32 @@ def test_operator_auth_enabled_cors_and_mutation_guards(tmp_path):
         headers={"Host": "dashboard.example.test", "Origin": tunnel_origin, "X-CSRF-Token": csrf},
     )
     assert blocked_schedule.status_code == 403
+
+
+@pytest.mark.parametrize(("channel", "error_cls", "code", "uncertain", "status"), [
+    ("gmail", "GmailDeliveryError", "gmail_auth_failed", False, 422),
+    ("gmail", "GmailDeliveryError", "gmail_network_error", True, 503),
+    ("telegram", "TelegramDeliveryError", "telegram_auth_failed", False, 422),
+    ("telegram", "TelegramDeliveryError", "telegram_timeout", True, 503),
+])
+def test_notification_test_failure_returns_safe_error_code(tmp_path, monkeypatch, channel, error_cls, code, uncertain, status):
+    """#65 L2: the UI maps ``code`` to an actionable message; without it only a generic text shows."""
+    import gmail_notifier
+    import telegram_notifier
+
+    cfg = make_cfg(tmp_path)
+    cfg["notifications"] = {channel: {"enabled": True}}
+    app = dashboard.create_app(cfg=cfg, start_runtime=False)
+    runtime = app.config["DASHBOARD_RUNTIME"]
+    module = gmail_notifier if channel == "gmail" else telegram_notifier
+    error = getattr(module, error_cls)(code, uncertain=uncertain)
+
+    def fail():
+        raise error
+
+    monkeypatch.setattr(getattr(runtime, f"{channel}_notifier"), "send_test", fail)
+    response = app.test_client().post(f"/api/notifications/{channel}/test", json={"confirm": True})
+
+    assert response.status_code == status
+    assert response.json["code"] == code
+    assert code in response.json["error"]
