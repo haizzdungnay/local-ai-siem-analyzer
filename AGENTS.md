@@ -1,7 +1,7 @@
 # Project instructions
 
 - Alert production path: Wazuh Indexer/OpenSearch `:9200`; Manager API `:55000` chỉ quản trị, không lưu alert.
-- `qwen2.5:3b` dùng demo nhẹ; baseline GĐ4 dùng `qwen2.5:7b` RAG/no-RAG.
+- `qwen2.5:7b` là model chính cho demo, baseline GĐ4 RAG/no-RAG và phân tích; `qwen2.5:3b` không còn bắt buộc (`#64`).
 - Windows victim `.40` và Wazuh agent đã Active; Sysmon chưa xác nhận.
 - Không ghi credentials, hostname/IP/fingerprint live chưa sanitized vào output tracked.
 - Không chạy `eval/build_dataset.py` nếu không chủ ý rewrite `eval/cases/` và `eval/expected/`.

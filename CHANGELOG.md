@@ -5,6 +5,9 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Sửa `#64`: model chính là `qwen2.5:7b`; `qwen2.5:3b` không còn bắt buộc. `scripts/lab_preflight_check.py` đổi `RECOMMENDED_MODELS` thành `("qwen2.5:7b", "nomic-embed-text")` nên preflight không còn WARN khi máy không có 3b; `ai_module/config.example.yaml` mặc định `qwen2.5:7b`; đồng bộ `README.md`, `docs/setup.md`, `CLAUDE.md`, `AGENTS.md`, `HANDOFF_NEXT_SESSION.md`, `KE_HOACH.md` (dòng LLM, ước tính RAM).
+  - Test `tests/test_lab_preflight_check.py` thêm 2 test (fail trên code cũ).
+
 - `#63` (phần làm được trên repo): `.gitignore` thêm `eval/tmp-timing.csv`, `eval/local-backup-*/`, `.venv-train/`, `Claude outputs/`; `KE_HOACH.md` đồng bộ cấu hình máy (i7-12700, RTX 5070 Ti 16 GB, 32 GB RAM, Windows 11 theo Bảng 1.5 báo cáo BCBV), giữ ghi chú cấu hình ban đầu. Các mục còn lại của `#63` chờ quyết định (xem `HANDOFF.md`).
 
 - Sửa `#62`: `scripts/freeze_manifest.py` băm thêm các file quyết định kết quả cửa sổ, kết quả lưu/xuất và hiển thị (`RESULT_FILES`): `ai_module/window_facts.py`, `auth_attempts.py`, `window_investigation.py`, `investigation_service.py`, `dashboard_time.py`, `dashboard_worker.py`, `dashboard_reports.py`, `main.py`, `web/app.js`. Lý do chọn/không chọn từng module ghi ngay trong comment của script.

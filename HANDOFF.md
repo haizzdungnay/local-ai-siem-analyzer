@@ -2,6 +2,13 @@
 
 Ngày cập nhật 2026-12-15
 
+## Giai đoạn 3 — `#64` bỏ yêu cầu `qwen2.5:3b` (`2026-12-15`)
+
+- **Trạng thái:** đã commit trên branch `fix/62-freeze-manifest-files`, cùng PR với `#62`/`#63`.
+- **Đã xong:** `RECOMMENDED_MODELS = ("qwen2.5:7b", "nomic-embed-text")` trong `scripts/lab_preflight_check.py`; `config.example.yaml` mặc định `qwen2.5:7b`; README, `docs/setup.md`, `CLAUDE.md`, `AGENTS.md` (giữ CRLF), `HANDOFF_NEXT_SESSION.md`, `KE_HOACH.md` đồng bộ "7b là model chính, 3b không còn bắt buộc".
+- **Verification:** `tests/test_lab_preflight_check.py` 2 test mới fail trên code cũ, file pass (17 test); full suite như mục `#62`.
+- **Next:** merge PR; retest `PRE-03` trên máy điều khiển (kỳ vọng Ollama PASS khi chỉ có `qwen2.5:7b` + `nomic-embed-text`).
+
 ## Giai đoạn 3 — `#63` chốt tài liệu và cấu hình (phần trên repo, `2026-12-15`)
 
 - **Trạng thái:** commit phần trên repo trên branch `fix/62-freeze-manifest-files`. Các ô còn lại cần Nguyên/Dương quyết định hoặc làm trên máy điều khiển; `#63` chưa đóng.
