@@ -5,6 +5,9 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Sửa `#65` L3: `gmail_notifier._send_message` xếp các nhánh `smtplib.SMTPException` trước `(TimeoutError, OSError)` ở cả 3 bước kết nối/đăng nhập/gửi (vì `SMTPException` là lớp con của `OSError`, trước đây mọi lỗi SMTP bị gắn `gmail_network_error`). Gmail đóng kết nối sau AUTH khi App Password sai (`SMTPServerDisconnected` trong `login`) nay báo `gmail_auth_failed`, không `uncertain`. UI thêm thông báo cho `gmail_tls_error`, `gmail_smtp_error`, `gmail_recipient_refused`.
+  - Test `test_smtp_errors_are_classified_before_generic_os_errors` (8 trường hợp; 5 fail trên code cũ, 3 giữ hành vi mạng).
+
 - Sửa `#65` L2: `POST /api/notifications/gmail/test` và `/telegram/test` khi lỗi trả thêm trường `code` (mã an toàn như `gmail_auth_failed`), để UI hiện thông báo đúng nguyên nhân thay vì câu chung "delivery failed". Test `test_notification_test_failure_returns_safe_error_code` (4 trường hợp, fail trên code cũ).
 
 - Sửa `#65` L1: `ai_module/web/app.js` và `test.js` gắn `X-CSRF-Token` cho mọi POST/PUT/PATCH/DELETE khi `operator_auth` bật (token lấy từ `/api/auth/status`, cache trong bộ nhớ trang; gặp `csrf_invalid` thì lấy lại token một lần rồi gửi lại). Trước đó dashboard chính và trang Security Tests bị chặn mọi thao tác ghi khi bật đăng nhập.

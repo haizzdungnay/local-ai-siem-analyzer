@@ -596,6 +596,9 @@ class GmailNotifier:
                 pass
 
     def _send_message(self, message: EmailMessage, *, sender: str, password: str) -> str:
+        # smtplib.SMTPException is a subclass of OSError, so every SMTP branch
+        # must come before the generic (TimeoutError, OSError) network branch;
+        # otherwise all SMTP replies are mislabelled gmail_network_error (#65 L3).
         client = None
         try:
             try:
@@ -607,31 +610,39 @@ class GmailNotifier:
                 )
             except ssl.SSLError as exc:
                 raise GmailDeliveryError("gmail_tls_error") from exc
-            except (TimeoutError, OSError) as exc:
+            except smtplib.SMTPServerDisconnected as exc:
                 raise GmailDeliveryError("gmail_network_error", uncertain=True) from exc
             except smtplib.SMTPException as exc:
                 raise GmailDeliveryError("gmail_smtp_error") from exc
+            except (TimeoutError, OSError) as exc:
+                raise GmailDeliveryError("gmail_network_error", uncertain=True) from exc
             try:
                 client.login(sender, password)
             except smtplib.SMTPAuthenticationError as exc:
                 raise GmailDeliveryError("gmail_auth_failed") from exc
+            except smtplib.SMTPServerDisconnected as exc:
+                # Gmail closes the session after AUTH with a rejected App Password
+                # instead of replying 535; no message has been sent at this point.
+                raise GmailDeliveryError("gmail_auth_failed") from exc
             except ssl.SSLError as exc:
                 raise GmailDeliveryError("gmail_tls_error") from exc
-            except (TimeoutError, OSError) as exc:
-                raise GmailDeliveryError("gmail_network_error", uncertain=True) from exc
             except smtplib.SMTPException as exc:
                 raise GmailDeliveryError("gmail_smtp_error") from exc
+            except (TimeoutError, OSError) as exc:
+                raise GmailDeliveryError("gmail_network_error", uncertain=True) from exc
             try:
                 refused = client.send_message(message)
             except (smtplib.SMTPRecipientsRefused, smtplib.SMTPSenderRefused) as exc:
                 raise GmailDeliveryError("gmail_recipient_refused") from exc
             except ssl.SSLError as exc:
                 raise GmailDeliveryError("gmail_tls_error", uncertain=True) from exc
-            except (TimeoutError, OSError, smtplib.SMTPServerDisconnected) as exc:
+            except smtplib.SMTPServerDisconnected as exc:
                 raise GmailDeliveryError("gmail_network_error", uncertain=True) from exc
             except smtplib.SMTPException as exc:
                 # After DATA starts, SMTP cannot prove whether Gmail accepted the message.
                 raise GmailDeliveryError("gmail_smtp_error", uncertain=True) from exc
+            except (TimeoutError, OSError) as exc:
+                raise GmailDeliveryError("gmail_network_error", uncertain=True) from exc
             if refused:
                 raise GmailDeliveryError("gmail_recipient_refused")
             return str(message["Message-ID"] or "")[:80]

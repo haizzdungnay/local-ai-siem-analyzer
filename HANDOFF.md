@@ -8,6 +8,7 @@ Ngày cập nhật 2026-12-15
 - **Đã xong:**
   - L1 CSRF: `api()` trong `app.js`/`test.js` gắn `X-CSRF-Token`, làm mới token một lần khi `csrf_invalid`; `tests/test_dashboard_csrf_js.py` 8 test (4 fail trên code cũ).
   - L2 mã lỗi: `blueprints/notifications.py` trả `{"error", "code"}` cho test Gmail/Telegram lỗi; 4 test API (fail trên code cũ).
+  - L3 phân loại SMTP: `except smtplib.SMTPException` trước `OSError`; `SMTPServerDisconnected` lúc `login` → `gmail_auth_failed`; 8 test (5 fail trên code cũ).
 <!--65-done-->
 - **Retest tay cần làm trên commit mới:** `GM-02` với `operator_auth` bật (L1), `GM-04` (L2, L3), `GM-07` (L5), giao diện `GM-08`/`TG-08` (L4).
 - **Chưa xử lý (chờ quyết định):** hostname victim trong Summary thư/caption; tên máy gửi trong header `Received` (EHLO mặc định của `smtplib`).

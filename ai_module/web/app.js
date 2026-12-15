@@ -97,9 +97,12 @@ async function api(path, options = {}, csrfRetried = false) {
 }
 
 const deliveryMessages = {
-  gmail_auth_failed: 'Gmail authentication failed. Check the App Password and SMTP settings.',
+  gmail_auth_failed: 'Gmail rejected the login (or closed the connection during login). Check the sender address and App Password, then retry.',
   gmail_network_error: 'Cannot connect to Gmail. Check network/DNS and try again.',
   gmail_timeout: 'Gmail timed out. Check the network and retry; delivery may be uncertain.',
+  gmail_tls_error: 'TLS handshake with Gmail failed. Check the system clock and any TLS-intercepting proxy, then retry.',
+  gmail_smtp_error: 'Gmail returned an SMTP error. Check the account and message limits, then retry.',
+  gmail_recipient_refused: 'Gmail refused the sender or recipient address. Check both addresses in Settings.',
   telegram_auth_failed: 'Telegram authentication failed. Check Bot Token and Chat ID.',
   telegram_network_error: 'Cannot connect to Telegram. Check network/DNS and try again.',
   telegram_timeout: 'Telegram timed out. Check the network and retry; delivery may be uncertain.',
