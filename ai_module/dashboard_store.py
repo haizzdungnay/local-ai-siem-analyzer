@@ -1195,9 +1195,18 @@ class DashboardStore:
 
     def create_retention_backup(self, *, filename=None):
         """Create an integrity-checked SQLite snapshot atomically."""
-        if filename is None:
+        auto_name = filename is None
+        if auto_name:
             filename = f"retention-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}.db"
         target = self._retention_artifact(filename, suffix=".db")
+        if target.exists() and auto_name:
+            # #65 L16: backup tay rồi prune (backup an toàn) trong cùng một giây không được trùng tên.
+            stem = target.stem
+            for seq in range(2, 100):
+                candidate = self._retention_artifact(f"{stem}-{seq}.db", suffix=".db")
+                if not candidate.exists() and not candidate.with_suffix(".json").exists():
+                    target = candidate
+                    break
         if target.exists():
             raise ValueError("backup da ton tai; chon ten khac")
         temp = target.with_name(target.name + ".tmp")

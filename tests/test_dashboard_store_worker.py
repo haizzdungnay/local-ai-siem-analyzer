@@ -1430,3 +1430,29 @@ def test_worker_empty_window_never_queues_delivery(monkeypatch, tmp_path, job_ty
     assert detail["delivery_channel"] == channel
     assert detail["deliveries"] == []
     assert store.claim_next_delivery() is None
+
+
+def test_backup_then_prune_in_the_same_second_does_not_collide(tmp_path, monkeypatch):
+    """#65 L16 (OPS-05/06): a manual backup followed by prune within the same second failed with
+    'backup da ton tai' (422) because both snapshots used a second-resolution filename."""
+    frozen = datetime(2026, 12, 16, 12, 56, 47, 123456, tzinfo=timezone.utc)
+
+    class _FrozenDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return frozen if tz else frozen.replace(tzinfo=None)
+
+    monkeypatch.setattr(dashboard_store, "datetime", _FrozenDatetime)
+    store = DashboardStore(tmp_path / "dashboard.db")
+    job = store.create_job("manual_window", "2026-01-01T00:00:00.000Z", "2026-01-01T01:00:00.000Z",
+                           "qwen2.5:7b", "dashboard-v4")
+    store.complete_job(job, "succeeded")
+    with store.transaction() as connection:
+        connection.execute("UPDATE jobs SET finished_at=? WHERE id=?", ("2020-01-01T00:00:00.000Z", job))
+
+    manual = store.create_retention_backup()
+    pruned = store.prune_terminal_jobs(retention_days=1, keep_latest=0)
+
+    assert pruned["deleted_jobs"] == 1
+    assert pruned["backup"]["filename"] != manual["filename"]
+    assert {b["filename"] for b in store.list_retention_backups()} >= {manual["filename"], pruned["backup"]["filename"]}

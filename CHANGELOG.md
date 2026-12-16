@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- `#65` L16 (Minor): backup tự đặt tên (`retention-<giây>.db`) không còn trùng khi tạo hai bản trong cùng một giây (backup tay rồi prune ngay → `422 backup da ton tai`); thêm hậu tố `-2`, `-3`… Tên do người dùng chỉ định vẫn từ chối nếu trùng. Phát hiện khi chạy thử `OPS-05`/`OPS-06`. 1 test mới (fail trên code cũ).
+
 - Nhóm `#58`: `FLT-01`…`FLT-06`, `FLT-08`, `FLT-09` đạt (script scratch `lab_flt.py` gọi API thật; Reject, hết hạn, sai quyền, sai người, hash cũ, trùng version, evidence cũ, confirm đồng thời). Plan: 57 ✅, 0 ❌, 1 ⚠️.
 
 - Nhóm `#57` xong 16/16: `RUN-09` (chặn IP bảo vệ → `422 protected_source_ip`, 0 dispatch) và `RUN-10` (ledger đủ 5 sự kiện) đạt. Plan: 49 ✅, 0 ❌, 1 ⚠️.
