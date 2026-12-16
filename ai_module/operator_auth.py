@@ -459,6 +459,8 @@ class OperatorAuthService:
                     reason="account_disabled",
                     now_dt=now_dt,
                 )
+                # The transaction rolls back on raise; persist the audit row first (#65 L18).
+                connection.commit()
                 raise OperatorAuthError("account_disabled", "Tài khoản operator đã bị vô hiệu hóa", 403)
 
             if row["locked_until"] and parse_utc(row["locked_until"], "locked_until") > now_dt:
@@ -471,6 +473,8 @@ class OperatorAuthService:
                     reason="account_locked",
                     now_dt=now_dt,
                 )
+                # Attempts during lockout are brute-force evidence; commit before raising (#65 L18).
+                connection.commit()
                 raise OperatorAuthError("account_locked", "Tài khoản đang tạm khóa do sai mật khẩu nhiều lần", 429)
 
             if not check_password_hash(row["password_hash"], password):
