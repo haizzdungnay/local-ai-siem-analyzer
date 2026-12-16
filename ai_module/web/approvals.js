@@ -128,6 +128,9 @@
       noDiff: 'Đây là phiên bản đầu tiên (chưa có bản cũ để so sánh).',
       effectsTitle: 'Tác động dự kiến (Effects)',
       rollbackTitle: 'Rollback & Cleanup',
+      evidenceRefsTitle: 'Bằng chứng cho phép (Evidence refs)',
+      evidenceSnapshotLabel: 'Snapshot SHA-256',
+      noEvidenceRefs: 'Plan không có receipt bằng chứng nào.',
       missingEvidenceTitle: 'Bằng chứng còn thiếu / Lưu ý độ tươi',
       noMissingEvidence: 'Đầy đủ bằng chứng xác minh, không phát hiện thiếu sót trong snapshot.',
       reapprovalTitle: 'Điều kiện bắt buộc xin duyệt lại',
@@ -274,6 +277,9 @@
       noDiff: 'Initial plan version (no preceding version to diff).',
       effectsTitle: 'Expected Effects',
       rollbackTitle: 'Rollback & Cleanup',
+      evidenceRefsTitle: 'Authorizing Evidence (Evidence refs)',
+      evidenceSnapshotLabel: 'Snapshot SHA-256',
+      noEvidenceRefs: 'This plan carries no evidence receipts.',
       missingEvidenceTitle: 'Missing Evidence / Freshness Notices',
       noMissingEvidence: 'Verified evidence snapshot present; no gaps flagged.',
       reapprovalTitle: 'Re-approval Conditions',
@@ -841,6 +847,25 @@
       );
     }
     renderSubpanelList($('detail-rollback'), t('rollbackTitle'), rbLines);
+
+    // Evidence refs (#65 L14): snapshot + receipts that authorize this plan
+    const evidence = plan.evidence || {};
+    const evBox = $('detail-evidence-refs');
+    clearNode(evBox);
+    evBox.appendChild(el('h4', null, t('evidenceRefsTitle')));
+    evBox.appendChild(el('p', null, `${t('evidenceSnapshotLabel')}: ${evidence.snapshot_sha256 || '-'}`));
+    const evRefs = Array.isArray(evidence.refs) ? evidence.refs : [];
+    if (!evRefs.length) {
+      evBox.appendChild(el('p', { class: 'muted' }, t('noEvidenceRefs')));
+    } else {
+      const evList = el('ul');
+      evRefs.forEach((ref) => evList.appendChild(el(
+        'li',
+        null,
+        `${ref.receipt_id} · ${ref.tool_id}@${ref.tool_version || '-'} · sha256 ${String(ref.receipt_sha256 || '').slice(0, 16)}…`,
+      )));
+      evBox.appendChild(evList);
+    }
 
     // Missing evidence
     const missLines = (plan.missing_evidence || []).map((m) => m[state.lang] || m.vi || m.code);
