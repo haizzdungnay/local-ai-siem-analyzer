@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- `#65` L20 (Major): đường AI của Security Tests bị khóa `analysis_max_tokens = 512`; qwen2.5:7b viết báo cáo JSON tiếng Việt vượt 512 token → `done_reason=length`, `eval_count=512`, JSON cụt → fallback "Không thể tạo báo cáo hợp lệ" (job `brute-force`, `xss-reflected` ở `SEC-05`). Nay mặc định 2048, cho phép 1024..2048; giá trị 512 trong config bị từ chối khi khởi động với thông báo rõ (fail-loud thay vì cắt im lặng). Cập nhật `config.example.yaml`, `docs/promt.md`. **Config cục bộ đang ghi `analysis_max_tokens: 512` phải đổi sang 2048, nếu không dashboard/`Star.py` không khởi động.** 1 test mới (fail trên code cũ); suite `1261 passed, 2 skipped`.
+
 - `#65` L19 (Major): Security Tests đóng băng cận phải cửa sổ tương quan `min(END_UTC+10s, now)` trước lần poll đầu, trong khi Wazuh gắn `timestamp` lúc Manager ingest (sau khi script trả về) → alert đến trễ ~0,5 s nằm ngoài cửa sổ ở mọi lần poll, run kết thúc `no_matching_alert` dù Indexer có alert (`api`/`31101`, `SEC-05`). Nay tính lại cận phải theo đồng hồ ở mỗi lần poll (vẫn chặn ở `END_UTC+10s`) và cập nhật `analysis_window_end`. 1 test mới (fail trên code cũ); suite `1260 passed, 2 skipped`.
 
 - `RT-01` ✅ (`Star.py` trên config/DB chính đã sao lưu: `Wazuh Indexer: ok`, UI 8765, `Ctrl+C` thoát sạch `rc=0`). **Nhóm RT (#61) 16/16**. Plan: 87 ✅, 0 ❌, 1 ⚠️.

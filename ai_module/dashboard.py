@@ -338,14 +338,16 @@ def _validate_security_test_ranges(values):
         "ingest_poll_seconds": (1, 5),
         "indexer_timeout_seconds": (1, 5),
         "analysis_timeout_seconds": (1, 45),
-        "analysis_max_tokens": (64, 512),
+        "analysis_max_tokens": (1024, 2048),
     }
     for key, (minimum, maximum) in ranges.items():
         value = values[key]
         if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
+            if key == "analysis_max_tokens":
+                # 512 cut qwen2.5:7b reports mid-JSON (done_reason=length) -> fallback (#65 L20).
+                raise ValueError("security_tests.analysis_max_tokens must be 1024..2048 "
+                                 "(512 truncates the qwen2.5:7b report)")
             raise ValueError(f"security_tests.{key} is invalid")
-    if values["analysis_max_tokens"] != 512:
-        raise ValueError("security_tests.analysis_max_tokens must be 512")
 
 
 def _security_tests_cfg(cfg):
@@ -372,7 +374,7 @@ def _security_tests_cfg(cfg):
         "ingest_poll_seconds": 2,
         "indexer_timeout_seconds": 5,
         "analysis_timeout_seconds": 45,
-        "analysis_max_tokens": 512,
+        "analysis_max_tokens": 2048,
     }
     values.update(configured)
     analysis_model = values["analysis_model"]

@@ -622,7 +622,7 @@ class SecurityTestRunner:
             language="vi", delivery_channel="none",
             llm_parameters={
                 "temperature": 0.0, "top_p": 1.0,
-                "max_tokens": int(self.cfg.get("analysis_max_tokens", 512)),
+                "max_tokens": int(self.cfg.get("analysis_max_tokens", 2048)),
                 "system_prompt": "",
             },
             correlation={

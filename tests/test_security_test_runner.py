@@ -25,7 +25,7 @@ def _runner_config(tmp_path, *, enabled=True):
             "ingest_poll_seconds": 1,
             "indexer_timeout_seconds": 5,
             "analysis_timeout_seconds": 45,
-            "analysis_max_tokens": 512,
+            "analysis_max_tokens": 2048,
         }
     }
 
@@ -496,3 +496,43 @@ def test_window_end_follows_the_wall_clock_so_late_ingested_alerts_are_found(tmp
     assert len(queued) == 1
     assert ends[0] < alert_ts <= ends[-1] <= attack_end + timedelta(seconds=10)
     assert queued[0] == runner_module.format_utc(ends[-1])
+
+
+def test_security_test_output_budget_fits_a_full_qwen7b_report(tmp_path):
+    """SEC-02/05 (#65 L20): 512 output tokens cut qwen2.5:7b reports (done_reason=length, eval_count=512).
+
+    The truncated JSON fell back to "Không thể tạo báo cáo hợp lệ". A 512 budget must now be refused
+    loudly, and both the validated default and the runner default must leave room for a full report.
+    """
+    import pytest
+    import dashboard
+
+    base = {k: v for k, v in _runner_config(tmp_path)["security_tests"].items() if k != "analysis_max_tokens"}
+    assert dashboard._security_tests_cfg({"security_tests": dict(base)})["analysis_max_tokens"] == 2048
+    assert dashboard._security_tests_cfg({"security_tests": dict(base, analysis_max_tokens=1024)})[
+        "analysis_max_tokens"] == 1024
+    for too_small in (512, 64, 1023):
+        with pytest.raises(ValueError, match="analysis_max_tokens"):
+            dashboard._security_tests_cfg({"security_tests": dict(base, analysis_max_tokens=too_small)})
+    with pytest.raises(ValueError, match="analysis_max_tokens"):
+        dashboard._security_tests_cfg({"security_tests": dict(base, analysis_max_tokens=4096)})
+
+    created = []
+
+    class Store:
+        def create_job(self, *args, **kwargs):
+            created.append(kwargs)
+            return 1
+
+    class Runtime:
+        def notify(self):
+            return None
+
+    runner = runner_module.SecurityTestRunner({"security_tests": dict(base)}, store=Store(), runtime=Runtime())
+    runner._wait_for_ai_job = lambda run, job_id: None
+    runner._queue_ai_job({
+        "id": "e" * 32, "scenario_id": "brute-force", "analysis_window_start": "2026-12-16T14:57:00.000Z",
+        "analysis_window_end": "2026-12-16T14:57:31.997Z", "status": "running", "phase": "querying_wazuh",
+        "analysis_model": "qwen2.5:7b",
+    }, {"total": 1, "rule_buckets": [{"rule_id": "100121"}]})
+    assert created[0]["llm_parameters"]["max_tokens"] == 2048
