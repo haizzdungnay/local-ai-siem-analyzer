@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- `FLT-10` ✅ kèm ghi chú: bằng chứng live `exec-af88…` (uncertain → reconcile qua `--observe` → cleanup, không retry mù) + unit test nhánh timeout; Nguyên đồng ý. Plan: 69 ✅, 0 ❌, 1 ⚠️.
+
 - `OPS-12` đạt: restart dashboard giữa TTL, execution live vẫn cleanup đúng hạn. Plan: 68 ✅, 0 ❌, 1 ⚠️.
 
 - Nhóm `#58`: `OPS-01`…`06`, `OPS-08`…`11` đạt (kill switch, revoke-all, hạ quyền, backup/prune/restore + recovery, grant, MCP chỉ đọc và đề xuất plan); L16 retest đạt. Plan: 67 ✅, 0 ❌, 1 ⚠️.
