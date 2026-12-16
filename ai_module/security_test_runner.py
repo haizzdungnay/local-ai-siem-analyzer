@@ -529,8 +529,14 @@ class SecurityTestRunner:
                     run["wazuh_alert_count"] = 0
                     run["finished_at"] = _utc_now()
                 return
+            # Wazuh stamps alerts at manager ingest, after the script returns; a window end
+            # frozen before the first poll can never contain them (#65 L19). Re-derive it
+            # from the wall clock on every poll, still capped at END_UTC + AFTER.
+            end = min(attack_end + timedelta(seconds=ANALYSIS_WINDOW_AFTER_SECONDS),
+                      datetime.now(timezone.utc))
             with self._lock:
                 run["phase"] = "querying_wazuh"
+                run["analysis_window_end"] = format_utc(end)
             try:
                 fetched = self._fetch_evidence(
                     start, end, expected_rule_ids,

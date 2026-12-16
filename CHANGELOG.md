@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- `#65` L19 (Major): Security Tests đóng băng cận phải cửa sổ tương quan `min(END_UTC+10s, now)` trước lần poll đầu, trong khi Wazuh gắn `timestamp` lúc Manager ingest (sau khi script trả về) → alert đến trễ ~0,5 s nằm ngoài cửa sổ ở mọi lần poll, run kết thúc `no_matching_alert` dù Indexer có alert (`api`/`31101`, `SEC-05`). Nay tính lại cận phải theo đồng hồ ở mỗi lần poll (vẫn chặn ở `END_UTC+10s`) và cập nhật `analysis_window_end`. 1 test mới (fail trên code cũ); suite `1260 passed, 2 skipped`.
+
 - `RT-01` ✅ (`Star.py` trên config/DB chính đã sao lưu: `Wazuh Indexer: ok`, UI 8765, `Ctrl+C` thoát sạch `rc=0`). **Nhóm RT (#61) 16/16**. Plan: 87 ✅, 0 ❌, 1 ⚠️.
 
 - `RT-08` ✅ (dashboard chỉ nghe loopback, Kali timeout), `RT-15` ✅ (freeze manifest tạo được, báo drift đúng `window_facts.py`, `--check-services` khớp digest). Nhóm RT 15/16, còn `RT-01`. Plan: 86 ✅, 0 ❌, 1 ⚠️.

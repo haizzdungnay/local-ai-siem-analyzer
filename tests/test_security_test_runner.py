@@ -455,3 +455,44 @@ def test_ingest_poll_uses_bounded_15_second_default_and_last_in_budget_read(tmp_
     assert sleeps == [2, 2, 2, 2, 2, 2, 2]
     assert len(queued) == 1
     assert run["phase"] != "no_alert"
+
+
+def test_window_end_follows_the_wall_clock_so_late_ingested_alerts_are_found(tmp_path, monkeypatch):
+    """SEC-05 (#65 L19): Wazuh stamps `timestamp` at manager ingest, after the script returns.
+
+    The window end used to be frozen at min(END_UTC + 10 s, now) before the first poll, so an alert
+    ingested 0.5 s later stayed outside the window for every poll and the run ended `no_alert`.
+    """
+    from datetime import timedelta
+
+    runner = runner_module.SecurityTestRunner(_runner_config(tmp_path), store=object(), runtime=object())
+    attack_end = datetime(2026, 12, 16, 14, 57, 8, tzinfo=timezone.utc)
+    alert_ts = attack_end + timedelta(seconds=2, milliseconds=784)   # manager ingest time
+    clock = {"mono": 0.0}
+    wall = lambda: attack_end + timedelta(seconds=2.245 + clock["mono"])  # noqa: E731
+    ends, queued = [], []
+
+    def sleep(seconds):
+        clock["mono"] += seconds
+
+    def fetch(_start, end, _rules, *, request_timeout_seconds=None):
+        ends.append(end)
+        return {"total": 1, "rule_buckets": [{"rule_id": "31101"}]} if end >= alert_ts else {"total": 0}
+
+    monkeypatch.setattr(runner_module.time, "monotonic", lambda: clock["mono"])
+    monkeypatch.setattr(runner_module.time, "sleep", sleep)
+    monkeypatch.setattr(runner_module, "datetime", type("FrozenDT", (datetime,), {
+        "now": classmethod(lambda cls, tz=None: wall())}))
+    monkeypatch.setattr(runner, "_fetch_evidence", fetch)
+    monkeypatch.setattr(runner, "_queue_ai_job", lambda run, fetched: queued.append(run["analysis_window_end"]))
+    run = {
+        "id": "d" * 32, "scenario_id": "api", "status": "running", "phase": "running_script",
+        "analysis_window_start": None, "analysis_window_end": None, "finished_at": None,
+    }
+
+    runner._correlate_and_queue(run, attack_end)
+
+    assert run["phase"] != "no_alert"
+    assert len(queued) == 1
+    assert ends[0] < alert_ts <= ends[-1] <= attack_end + timedelta(seconds=10)
+    assert queued[0] == runner_module.format_utc(ends[-1])
