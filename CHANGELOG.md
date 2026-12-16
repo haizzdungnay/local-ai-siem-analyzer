@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Nhóm `#57` xong 16/16: `RUN-09` (chặn IP bảo vệ → `422 protected_source_ip`, 0 dispatch) và `RUN-10` (ledger đủ 5 sự kiện) đạt. Plan: 49 ✅, 0 ❌, 1 ⚠️.
+
 - `#65` L15 retest đạt (`RUN-06` ✅: verify trực tiếp `verified=true`, đủ 4 cờ, không qua reconcile); `RUN-08` ✅ (cleanup tay trước TTL). Plan: 47 ✅, 0 ❌, 1 ⚠️.
 
 - `RUN-05` (chặn live: Kali timeout, đường quản trị thông, 1 rule DROP) và `RUN-07` (cleanup TTL, rule gỡ, `--observe` absent) đạt; `RUN-06` ❌ do L15 (đã sửa, chờ retest). Ghi lượt dry-run thứ hai `plan-21f2…` do Nguyên tự nộp/duyệt. Plan: 45 ✅, 1 ❌, 1 ⚠️.
