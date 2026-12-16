@@ -5,6 +5,9 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Sửa `#65` L12 (hồi quy của L3): trong bước đăng nhập SMTP, `SMTPServerDisconnected` có `__context__` là `OSError` (smtplib bọc lỗi socket khi gửi/nhận) giờ báo `gmail_network_error` (uncertain); chỉ khi Gmail đóng kết nối sạch sau AUTH mới báo `gmail_auth_failed`. Trước đó rút dây mạng lúc gửi (GM-11) bị báo `gmail_auth_failed` và UI bảo kiểm App Password.
+  - Test `test_login_disconnect_distinguishes_rejected_password_from_network_loss` (ca mất mạng fail trên code cũ).
+
 - Nhóm Telegram (`#55`) hoàn tất 14/14: thêm `TG-11` (lịch: job #49 gửi 1 tin, job #50 rỗng `not sent`), `TG-12` (mất mạng → `uncertain`, không tự retry, **Retry** sau khi kiểm chat gửi được), `TG-14` (job 1.179 alert, PDF 590,5 KB, Alert map 37 cột). Plan: 32 ✅, 0 ❌.
 
 - Kiểm thử tay nhóm Telegram (`#55`, `2026-12-16`): đủ 9/9 ca P0 (`TG-02`…`TG-10`, `TG-13`) sau khi sửa L9–L11; plan tổng 29 ✅, 0 ❌.

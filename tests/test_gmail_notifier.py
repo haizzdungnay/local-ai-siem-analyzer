@@ -266,3 +266,42 @@ def test_smtp_errors_are_classified_before_generic_os_errors(monkeypatch, phase,
         notifier.send_test()
     assert error.value.code == code
     assert error.value.uncertain is uncertain
+
+
+def _disconnect_after_os_error():
+    """Mimic smtplib.SMTP.send/getreply: an OSError on the socket is re-raised as
+    SMTPServerDisconnected inside the ``except OSError`` block (so __context__ is set)."""
+    import smtplib
+    try:
+        raise ConnectionResetError(10054, "An existing connection was forcibly closed")
+    except OSError:
+        raise smtplib.SMTPServerDisconnected("Server not connected")
+
+
+def _clean_disconnect():
+    import smtplib
+    raise smtplib.SMTPServerDisconnected("Connection unexpectedly closed")
+
+
+@pytest.mark.parametrize(("raise_disconnect", "code", "uncertain"), [
+    # GM-04: Gmail closes cleanly after AUTH with a wrong App Password.
+    (_clean_disconnect, "gmail_auth_failed", False),
+    # GM-11 (2026-12-16): network cable pulled during login -> smtplib wraps the OSError.
+    (_disconnect_after_os_error, "gmail_network_error", True),
+])
+def test_login_disconnect_distinguishes_rejected_password_from_network_loss(monkeypatch, raise_disconnect, code, uncertain):
+    """#65 L12: after L3 every login-phase SMTPServerDisconnected became gmail_auth_failed,
+    so losing the network during login told the operator to check the App Password."""
+
+    class FailingSMTP(SMTP):
+        def login(self, sender, password):
+            raise_disconnect()
+
+    def factory(*args, **kwargs):
+        return FailingSMTP()
+
+    notifier = configured_notifier(monkeypatch, factory)
+    with pytest.raises(GmailDeliveryError) as error:
+        notifier.send_test()
+    assert error.value.code == code
+    assert error.value.uncertain is uncertain

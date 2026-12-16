@@ -621,8 +621,13 @@ class GmailNotifier:
             except smtplib.SMTPAuthenticationError as exc:
                 raise GmailDeliveryError("gmail_auth_failed") from exc
             except smtplib.SMTPServerDisconnected as exc:
-                # Gmail closes the session after AUTH with a rejected App Password
-                # instead of replying 535; no message has been sent at this point.
+                # smtplib re-raises socket failures (send/recv OSError) as
+                # SMTPServerDisconnected with the OSError as __context__: that is a
+                # lost network, not a rejected password (#65 L12).
+                if isinstance(exc.__context__, OSError):
+                    raise GmailDeliveryError("gmail_network_error", uncertain=True) from exc
+                # A clean close right after AUTH is how Gmail rejects a wrong App
+                # Password (no 535 reply); no message has been sent at this point.
                 raise GmailDeliveryError("gmail_auth_failed") from exc
             except ssl.SSLError as exc:
                 raise GmailDeliveryError("gmail_tls_error") from exc
