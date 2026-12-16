@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- `INV-06` đạt (job #55: 3 nhóm ứng viên → 2 target, mỗi target 4/4 truy vấn); nhóm INV 6/6. Ghi phát hiện L13. Plan: 39 ✅, 0 ❌, 1 ⚠️.
+
 - `#65` L13 (Major): bằng chứng điều tra không còn gắn sang nhóm cùng rule nằm ngoài ngân sách target. `attach_investigation_to_findings` chỉ khớp theo `group_key`; fallback theo rule chỉ khi finding không có `group_key` và rule đó có đúng một target. Phát hiện ở `INV-06` (job #55: nhóm 5715 từ IP thứ hai hiện receipt của nhóm 5715 từ Kali). 2 test mới (fail trên code cũ).
 
 - `INV-05` đạt: `retention_days: 1` → job #54 target 5715 `partial`/`abstain_needs_evidence`, warning `investigation_evidence_incomplete`; vế Indexer lỗi che bằng unit test (không tách được khi chạy tay). Plan: 38 ✅, 0 ❌, 1 ⚠️.
