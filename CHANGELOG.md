@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Nhóm `RT` (#61) 13/16 ✅: `RT-02`…`07`, `RT-09`…`14`, `RT-16` (script scratch `lab_rt.py`; RT-05/12/13 từ bằng chứng GM-10/OPS-06/OPS-05). RT-04 phát hiện L18, retest đạt; RT-11 job #58 qwen2.5:7b không làm theo payload injection. Còn `RT-01`, `RT-08`, `RT-15`. Plan: 84 ✅, 0 ❌, 1 ⚠️.
+
 - `#65` L18 (Major): `operator_auth.authenticate` ghi audit `login_failed` cho tài khoản đang khóa (`account_locked`, 429) hoặc bị vô hiệu (`account_disabled`, 403) rồi `raise` mà không `commit`, nên `store.transaction()` rollback mất dòng audit — brute-force tiếp diễn trong thời gian khóa không để dấu vết. Nay commit trước khi raise. Phát hiện ở `RT-04`. 1 test mới (fail trên code cũ); suite `1259 passed, 2 skipped`.
 
 - `#63`: chốt nguồn demo — mở job `#292`/`#300` của DB chính, live chỉ từ tag `bcbv-20261208`; giữ bằng chứng cũ, bảng kiểm thử tay chỉ là bằng chứng nghiệm thu.
