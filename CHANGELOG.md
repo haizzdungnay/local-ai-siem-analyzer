@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- `RT-08` ✅ (dashboard chỉ nghe loopback, Kali timeout), `RT-15` ✅ (freeze manifest tạo được, báo drift đúng `window_facts.py`, `--check-services` khớp digest). Nhóm RT 15/16, còn `RT-01`. Plan: 86 ✅, 0 ❌, 1 ⚠️.
+
 - Nhóm `RT` (#61) 13/16 ✅: `RT-02`…`07`, `RT-09`…`14`, `RT-16` (script scratch `lab_rt.py`; RT-05/12/13 từ bằng chứng GM-10/OPS-06/OPS-05). RT-04 phát hiện L18, retest đạt; RT-11 job #58 qwen2.5:7b không làm theo payload injection. Còn `RT-01`, `RT-08`, `RT-15`. Plan: 84 ✅, 0 ❌, 1 ⚠️.
 
 - `#65` L18 (Major): `operator_auth.authenticate` ghi audit `login_failed` cho tài khoản đang khóa (`account_locked`, 429) hoặc bị vô hiệu (`account_disabled`, 403) rồi `raise` mà không `commit`, nên `store.transaction()` rollback mất dòng audit — brute-force tiếp diễn trong thời gian khóa không để dấu vết. Nay commit trước khi raise. Phát hiện ở `RT-04`. 1 test mới (fail trên code cũ); suite `1259 passed, 2 skipped`.
