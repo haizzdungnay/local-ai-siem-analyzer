@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- `SEC-06` ✅ (8 lần SSH sai → `5760`×7+`5763`×1, `5503`×7+`5551`×1), `SEC-07` ✅ sau L22 (`554`→`550`→`553` đúng marker, cách 20 s). Nhóm SEC 7/8, còn `SEC-08` (P2). Plan: 94 ✅, 0 ❌, 1 ⚠️.
+
 - `#65` L22 (Minor): `scripts/attacks/fim-trigger.sh` tạo, sửa rồi để `trap EXIT` xóa marker trong vài mili-giây; realtime FIM không kịp đọc file nên **không có alert nào** cho `/opt/wazuh-fim-lab/controlled-marker.txt` (`SEC-07`, 15 phút chỉ có nhiễu CUPS), dù script in "File giữ tới khi alert được thu". Nay chờ `FIM_WAIT_SECONDS` (mặc định 20 s, 15..120) sau khi tạo và sau khi sửa → 554, 550, rồi 553 khi xóa; cập nhật `docs/attacks.md`. Test mới `tests/test_attack_scripts.py` chạy script thật với `sleep`/`id` giả (fail trên script cũ); suite `1265 passed, 2 skipped`.
 
 - Nhóm `SEC` (#60) `SEC-01`…`05` ✅: catalog 18 (4 có telemetry contract), không nhận input tùy ý, chạy tuần tự, 4/4 kịch bản `detected` sau L19–L21 (job #66–#69). Còn `SEC-06`…`08`. Plan: 92 ✅, 0 ❌, 1 ⚠️.
