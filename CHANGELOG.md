@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- `#63`: chốt nguồn demo — mở job `#292`/`#300` của DB chính, live chỉ từ tag `bcbv-20261208`; giữ bằng chứng cũ, bảng kiểm thử tay chỉ là bằng chứng nghiệm thu.
+
 - Đóng issue `#55`, `#56`, `#57`, `#58` (tick đủ ca, comment tổng kết kết quả và lỗi #65 liên quan).
 
 - Nhóm `#58` xong 22/22: `OPS-07` đạt (cleanup thất bại → `manual_recovery_cmd` gỡ đúng handle, không `iptables -F`). Plan: 71 ✅, 0 ❌, 1 ⚠️.
