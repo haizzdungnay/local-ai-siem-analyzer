@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- `OPS-12` đạt: restart dashboard giữa TTL, execution live vẫn cleanup đúng hạn. Plan: 68 ✅, 0 ❌, 1 ⚠️.
+
 - Nhóm `#58`: `OPS-01`…`06`, `OPS-08`…`11` đạt (kill switch, revoke-all, hạ quyền, backup/prune/restore + recovery, grant, MCP chỉ đọc và đề xuất plan); L16 retest đạt. Plan: 67 ✅, 0 ❌, 1 ⚠️.
 
 - `#65` L16 (Minor): backup tự đặt tên (`retention-<giây>.db`) không còn trùng khi tạo hai bản trong cùng một giây (backup tay rồi prune ngay → `422 backup da ton tai`); thêm hậu tố `-2`, `-3`… Tên do người dùng chỉ định vẫn từ chối nếu trùng. Phát hiện khi chạy thử `OPS-05`/`OPS-06`. 1 test mới (fail trên code cũ).
