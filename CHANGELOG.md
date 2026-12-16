@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- `RUN-05` (chặn live: Kali timeout, đường quản trị thông, 1 rule DROP) và `RUN-07` (cleanup TTL, rule gỡ, `--observe` absent) đạt; `RUN-06` ❌ do L15 (đã sửa, chờ retest). Ghi lượt dry-run thứ hai `plan-21f2…` do Nguyên tự nộp/duyệt. Plan: 45 ✅, 1 ❌, 1 ⚠️.
+
 - `#65` L15 (Minor): `SshEndpointProbe` verify chờ đủ cả rule lẫn `owner_execution_id` trước khi kết luận. Script AR chèn rule iptables trước rồi mới ghi file state, `--observe` có thể thấy rule mà owner rỗng → verify trả `ownership_mismatch` → `uncertain` → reconcile (`execution.result` mất `verify.details`). Thêm tham số `verify_attempts`/`sleep` để test; vẫn fail-closed nếu owner không xuất hiện. Phát hiện ở `RUN-05`/`RUN-06`. 2 test mới (fail trên code cũ).
 
 - `#65` L14 retest đạt; `RUN-04` ✅ (thẻ hiện Snapshot SHA-256 và receipt `query_ssh_failures@1.1.0`). Plan: 43 ✅, 0 ❌, 1 ⚠️.
