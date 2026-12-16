@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- `FLT-07` đạt: đổi inventory `rev-1`→`rev-2` giữa Confirm và lúc thực thi → `paused_for_reapproval` (`inventory_state_drift`), không dispatch. Plan: 70 ✅, 0 ❌, 1 ⚠️.
+
 - `FLT-10` ✅ kèm ghi chú: bằng chứng live `exec-af88…` (uncertain → reconcile qua `--observe` → cleanup, không retry mù) + unit test nhánh timeout; Nguyên đồng ý. Plan: 69 ✅, 0 ❌, 1 ⚠️.
 
 - `OPS-12` đạt: restart dashboard giữa TTL, execution live vẫn cleanup đúng hạn. Plan: 68 ✅, 0 ❌, 1 ⚠️.
