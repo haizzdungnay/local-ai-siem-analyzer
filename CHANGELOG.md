@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Nhóm điều tra (`#57`): `INV-01`, `INV-02`, `INV-03` đạt (3/3 P0). Job #51 target 5760 và job #52 target 5715 đều `evidence_complete`, 4 receipt; export job #52 không chứa raw log; `timings_ms.investigation` đo riêng khỏi `prompt`. Plan: 36 ✅, 0 ❌, 1 ⚠️.
+
 - `GM-05`: ghi chú đề xuất sửa kỳ vọng cho đúng hành vi Gmail (chưa sửa, giữ ⚠️ theo quyết định của Nguyên).
 
 - `GM-05`: ghi bằng chứng bounce bất đồng bộ (thư "Address not found", `550 5.1.1`) vào plan.
