@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- `RUN-01` đạt: không có khối `remediation` → `enabled: false`; confirm trả `403 remediation_disabled`. Plan: 40 ✅, 0 ❌, 1 ⚠️.
+
 - `#65` L13 retest đạt (job #56: nhóm 5715 ngoài ngân sách không còn `investigation_evidence`; 2 target giữ nguyên).
 
 - `INV-06` đạt (job #55: 3 nhóm ứng viên → 2 target, mỗi target 4/4 truy vấn); nhóm INV 6/6. Ghi phát hiện L13. Plan: 39 ✅, 0 ❌, 1 ⚠️.

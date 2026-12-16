@@ -46,14 +46,14 @@ Ngày là đề xuất. Nếu lịch bảo vệ thay đổi thì dời cả đ�
 | 0 | Chuẩn bị môi trường (`PRE`) | #54 | 2026-12-15 | 8 (8) | 8 | 0 | 0 | ✅ |
 | 1 | Thông báo Telegram (`TG`) | #55 | 2026-12-15 | 14 (9) | 14 | 0 | 0 | ✅ |
 | 1 | Thông báo Gmail (`GM`) | #56 | 2026-12-16 | 12 (9) | 11 | 0 | 1 | ✅ |
-| 2 | Agent vận hành — điều tra + luồng chính (`INV`, `RUN`) | #57 | 2026-12-16 → 17 | 16 (11) | 6 | 0 | 0 | 🔄 |
+| 2 | Agent vận hành — điều tra + luồng chính (`INV`, `RUN`) | #57 | 2026-12-16 → 17 | 16 (11) | 7 | 0 | 0 | 🔄 |
 | 2 | Agent vận hành — ca lỗi, khẩn cấp, grant/MCP (`FLT`, `OPS`) | #58 | 2026-12-17 → 18 | 22 (11) | 0 | 0 | 0 | ⬜ |
 | 3 | Phân tích cửa sổ (`WIN`) | #59 | 2026-12-18 | 14 (6) | 0 | 0 | 0 | ⬜ |
 | 3 | Dashboard: lịch, IP, review, export (`DSH`) | #59 | 2026-12-18 → 19 | 13 (5) | 0 | 0 | 0 | ⬜ |
 | 4 | Security Tests & sinh alert lab (`SEC`) | #60 | 2026-12-19 | 8 (4) | 0 | 0 | 0 | ⬜ |
 | 5 | Runtime, auth/RBAC, bảo mật, bảo trì (`RT`) | #61 | 2026-12-19 → 20 | 16 (9) | 0 | 0 | 0 | ⬜ |
 | 6 | Tổng kết, cập nhật CHANGELOG/HANDOFF, đóng issue | #54 | 2026-12-21 | — | — | — | — | ⬜ |
-| | **Tổng** | | | **123 (72)** | **39** | **0** | **1** | |
+| | **Tổng** | | | **123 (72)** | **40** | **0** | **1** | |
 
 Việc không phải test nhưng cùng đợt: sửa `scripts/freeze_manifest.py` (#62, làm trước `RT-15`), chốt tài liệu bảo vệ và cấu hình cục bộ (#63).
 
@@ -149,7 +149,7 @@ Tham chiếu: [`release-runbook-mvp.md`](release-runbook-mvp.md) Mục 2 (dry-ru
 
 | Mã ca | Tính năng | Bước chính | Kỳ vọng | Ưu tiên | Trạng thái | Ngày | Bằng chứng / Issue |
 |---|---|---|---|---|---|---|---|
-| RUN-01 | Remediation tắt mặc định | Config baseline (`remediation.enabled: false`) → gọi API remediation | Fail-closed, không có executor | P0 | ⬜ | | |
+| RUN-01 | Remediation tắt mặc định | Config baseline (`remediation.enabled: false`) → gọi API remediation | Fail-closed, không có executor | P0 | ✅ | 2026-12-16 | Config scratch **không có khối `remediation:`** → `normalize_remediation_config` mặc định `enabled: false`, `fake_dry_run`. Đăng nhập `t-admin` (có quyền `confirm`), Console trên `/approvals`: `GET /api/remediation/status` → `remediation_enabled: false`, `mode: fake_dry_run`, worker 0 lock / 0 uncertain / 0 pending cleanup; `POST /api/remediation/plans/<id>/confirm` (CSRF hợp lệ) → **403 `remediation_disabled`** (chặn trước khi tra plan). Executor: `dashboard.py` chỉ tạo `RemediationExecutorLoop` khi `rem_cfg["enabled"]` |
 | RUN-02 | Dry-run trên `/approvals` | `execution_mode: fake_dry_run` → nộp plan → Review → Step-Up → Confirm | Execution `simulated=true`, 0 lệnh tới victim | P0 | ⬜ | | |
 | RUN-03 | Đăng nhập và Step-Up | Login `approver` → Review → hệ thống đòi reauth → nhập lại mật khẩu | Step-Up thành công trong `reauth_window_seconds`; sai mật khẩu bị từ chối | P0 | ⬜ | | |
 | RUN-04 | Nội dung thẻ duyệt | Mở plan trên `/approvals` | Thấy diff, effects, rollback, evidence refs, IP đích, TTL, **Độ tươi evidence** đếm ngược (`#47`) | P0 | ⬜ | | |
