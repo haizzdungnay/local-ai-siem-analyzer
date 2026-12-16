@@ -12,6 +12,7 @@ from analysis_service import (
     aggregate_rule_buckets,
     security_test_evidence_contract,
     security_test_summary_prefix,
+    security_trusted_fact,
 )
 from dashboard_time import format_utc, parse_utc, utc_now
 from gmail_notifier import GMAIL_CHANNEL, GmailConfigurationError, GmailDeliveryError, GmailNotifier
@@ -39,6 +40,11 @@ _GENERIC_BASIS_PHRASES = {
     "no uncertainty was recorded",
     "no limitation was recorded",
 }
+
+
+_RULE_CITATION_RE = re.compile(
+    r"(?i)(?:\brule(?:_ids?)?|quy tắc|\bluật)\s*(?:id)?\s*[:=#]?\s*(\d{3,6})\b"
+)
 
 
 def _normalized_quality_text(value: str) -> str:
@@ -96,18 +102,26 @@ def _security_analysis_quality(aggregate: dict, analysis: dict) -> list[str]:
         failures.append(
             "AI observed facts do not cite the Wazuh alert count, rule IDs, and exact window"
         )
-    finding_text_lower = finding_text.lower()
-    if (
-        not finding_text_lower
-        or total not in finding_text_lower
-        or any(rule_id.lower() not in finding_text_lower for rule_id in rule_ids)
-        or window_start.lower() not in finding_text_lower
-        or window_end.lower() not in finding_text_lower
-    ):
-        failures.append(
-            "AI key findings do not cite the Wazuh alert count, rule IDs, and exact window"
-        )
-    evidence_anchors = [*rule_ids, window_start, window_end]
+    # #65 L21: the trusted prefix and one observed fact are written by the server
+    # (analysis_service.ground_security_report). The model's own analysis must still be
+    # grounded: it has to name an observed rule ID somewhere in its findings/inferences/facts,
+    # must not cite rule IDs outside the evidence, and no section may be empty or a placeholder.
+    # Restating count + rule + full UTC window in every section was a copy test that qwen2.5:7b
+    # failed on timestamps even when the analysis itself was grounded.
+    server_facts = {security_trusted_fact(evidence, lang) for lang in ("vi", "en")}
+    model_facts = [item for item in observed or [] if isinstance(item, str) and item not in server_facts]
+    normalized_findings = [
+        _normalized_quality_text(item) for item in findings or [] if isinstance(item, str) and item.strip()
+    ]
+    if not normalized_findings or all(value in generic_phrases for value in normalized_findings):
+        failures.append("AI key findings are empty or generic")
+    model_analysis = " ".join([
+        finding_text,
+        *model_facts,
+        *(item for item in (basis or {}).get("inferences") or [] if isinstance(item, str)),
+    ]).lower()
+    if rule_ids and not any(rule_id.lower() in model_analysis for rule_id in rule_ids):
+        failures.append("AI analysis does not cite any observed Wazuh rule ID")
     for field in ("inferences", "uncertainties", "limitations"):
         values = basis.get(field) if isinstance(basis, dict) else None
         normalized_values = [
@@ -116,11 +130,13 @@ def _security_analysis_quality(aggregate: dict, analysis: dict) -> list[str]:
         ]
         if not normalized_values or all(value in _GENERIC_BASIS_PHRASES for value in normalized_values):
             failures.append(f"AI {field} are empty or generic")
-        elif not any(
-            any(anchor.lower() in value for anchor in evidence_anchors)
-            for value in normalized_values
-        ):
-            failures.append(f"AI {field} do not cite a Wazuh rule ID or exact window")
+    narrative_all = [analysis.get("summary", ""), *(findings or [])]
+    for values in (basis or {}).values():
+        if isinstance(values, list):
+            narrative_all.extend(values)
+    cited_rules = set(_RULE_CITATION_RE.findall(" ".join(v for v in narrative_all if isinstance(v, str))))
+    if cited_rules - set(rule_ids):
+        failures.append("AI report cites Wazuh rule IDs not present in evidence")
     observed_mitre = set(evidence["observed_mitre_ids"])
     natural_values = [analysis.get("summary", ""), *analysis.get("key_findings", [])]
     for values in (basis or {}).values():

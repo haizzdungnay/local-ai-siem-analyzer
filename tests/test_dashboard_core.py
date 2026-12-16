@@ -1058,3 +1058,120 @@ def test_analysis_service_bounds_total_window_rag_context(monkeypatch):
 
     rag_provenance = output["provenance"]["rag"]
     assert rag_provenance["context_chars"] <= analysis_service.MAX_WINDOW_RAG_CONTEXT_CHARS
+
+
+def _security_aggregate_31105():
+    return {
+        "analysis_mode": "full", "total_alerts": 1, "total_groups": 1,
+        "unique_rules": 1, "unique_agents": 1, "unique_source_ips": 1,
+        "rule_counts": {"31105": 1},
+        "groups": [{
+            "group_key": "g", "count": 1, "max_level": 6, "rule_id": "31105",
+            "first_seen": "", "last_seen": "", "description": "XSS (Cross Site Scripting) attempt.",
+            "mitre": ["T1059.007"], "agent": "[fixed-victim]", "source_ip": "203.0.113.30",
+            "syscheck_path": "", "sample_log": "",
+        }],
+        "alerts": [], "timeline": [], "source_truncated": False,
+        "security_test_correlation": {
+            "expected_rule_ids": ["31105"],
+            "window_start": "2026-12-16T15:17:46.000Z",
+            "window_end": "2026-12-16T15:18:26.000Z",
+        },
+    }
+
+
+def _qwen7b_xss_report():
+    """Shape of the real SEC-05 job #65 report (IP sanitized): prefix window date mangled by the model,
+    key findings describe the rule instead of restating count/rule/window, inferences carry no anchor."""
+    return {
+        "summary": ("WAZUH_EVIDENCE total_alerts=1; rule_ids=31105; window_utc=2026-12-16T15:17:46.000Z.."
+                    "2026-18:26.000Z. Ghi nhận có một sự kiện cảnh báo về cố gắng tấn công XSS (Cross Site "
+                    "Scripting) từ IP 203.0.113.30."),
+        "severity": "low",
+        "key_findings": ["Có một sự kiện cảnh báo về cố gắng tấn công XSS từ IP 203.0.113.30."],
+        "mitre": ["T1059.007"], "next_steps": ["Kiểm tra log web."], "response_language": "vi",
+        "confidence": 80,
+        "assessment_basis": {
+            "observed_facts": ["Số lượng alert: 1", "Rule ID: 31105", "Level: 6", "IP nguồn: 203.0.113.30",
+                               "Thời gian: 2026-12-16T15:17:46.000Z..2026-12-16T15:18:26.000Z"],
+            "inferences": ["Sự kiện này có thể liên quan đến một cố gắng tấn công XSS."],
+            "uncertainties": ["Không có thêm thông tin về sự kiện này, do đó không thể xác định mức độ nghiêm "
+                              "trọng cụ thể."],
+            "limitations": ["Không có log cụ thể để xác minh sự kiện."],
+        },
+    }
+
+
+def test_security_report_prefix_and_fact_are_server_written_and_grounded_report_passes(monkeypatch):
+    """SEC-02/05 (#65 L21): a grounded qwen2.5:7b report was marked partial because the model copied
+    the long UTC prefix wrongly and did not restate count+rule+window in every section."""
+    import dashboard_worker
+
+    aggregate = _security_aggregate_31105()
+    monkeypatch.setattr(analysis_service, "analyze_window",
+                        lambda prompt, **kwargs: (_qwen7b_xss_report(), {"output_origin": "ollama_model"}))
+    cfg = {"ollama": {"base_url": "http://localhost:11434", "allow_remote": False},
+           "extractor": {"fields": []}, "rag": {"enabled": True}, "dashboard": {}}
+    output = analysis_service.AnalysisService(cfg).analyze_aggregate(aggregate, "qwen2.5:7b", timeout_seconds=45)
+    report = output["analysis"]
+    prefix = ("WAZUH_EVIDENCE total_alerts=1; rule_ids=31105; "
+              "window_utc=2026-12-16T15:17:46.000Z..2026-12-16T15:18:26.000Z.")
+
+    assert report["summary"].startswith(prefix + " Ghi nhận có một sự kiện cảnh báo về cố gắng tấn công XSS")
+    assert "2026-18:26" not in report["summary"]
+    assert report["assessment_basis"]["observed_facts"][0] == analysis_service.security_trusted_fact(
+        llm.normalize_trusted_wazuh_evidence({
+            "total_alerts": 1, "rule_ids": ["31105"], "window_start": "2026-12-16T15:17:46.000Z",
+            "window_end": "2026-12-16T15:18:26.000Z", "observed_mitre_ids": ["T1059.007"]}))
+    assert report["assessment_basis"]["observed_facts"][1:] == _qwen7b_xss_report()["assessment_basis"]["observed_facts"]
+    assert output["provenance"]["security_evidence_grounding"]["model_prefix_replaced"] is True
+    assert dashboard_worker._security_analysis_quality(aggregate, report) == []
+
+
+def test_security_gate_still_rejects_ungrounded_or_foreign_rule_reports_after_grounding():
+    import dashboard_worker
+
+    aggregate = _security_aggregate_31105()
+    evidence = analysis_service.security_test_evidence_contract(aggregate)
+
+    def gate(report):
+        grounded, _ = analysis_service.ground_security_report(report, evidence, "vi")
+        return dashboard_worker._security_analysis_quality(aggregate, grounded)
+
+    # The server fact carries the rule ID; the model's own analysis must still name it.
+    no_rule = _qwen7b_xss_report()
+    no_rule["assessment_basis"]["observed_facts"] = ["Có một cảnh báo XSS."]
+    assert "AI analysis does not cite any observed Wazuh rule ID" in gate(no_rule)
+
+    foreign = _qwen7b_xss_report()
+    foreign["key_findings"].append("Quy tắc 31106 cũng được kích hoạt.")
+    assert "AI report cites Wazuh rule IDs not present in evidence" in gate(foreign)
+
+    placeholder = _qwen7b_xss_report()
+    placeholder["assessment_basis"]["limitations"] = ["No limitation was recorded."]
+    assert "AI limitations are empty or generic" in gate(placeholder)
+
+    mitre = _qwen7b_xss_report()
+    mitre["mitre"] = ["T1059.007", "T1190"]
+    assert "AI report contains MITRE IDs not present in Wazuh evidence" in gate(mitre)
+
+    generic = _qwen7b_xss_report()
+    generic["summary"] = "Tổng quan về các cảnh báo và nhóm cảnh báo"
+    assert any("generic" in failure for failure in gate(generic))
+
+
+def test_local_fallback_security_report_is_not_dressed_up_with_trusted_prefix(monkeypatch):
+    fallback = {"summary": "Không thể tạo báo cáo hợp lệ từ phản hồi của model.", "severity": "unknown",
+                "key_findings": ["[LLM không trả về JSON hợp lệ]"], "mitre": [], "next_steps": [],
+                "response_language": "vi", "confidence": 0.0,
+                "assessment_basis": {"observed_facts": [], "inferences": [], "uncertainties": [],
+                                     "limitations": ["x"]}}
+    monkeypatch.setattr(analysis_service, "analyze_window",
+                        lambda prompt, **kwargs: (dict(fallback), {"output_origin": "local_fallback"}))
+    cfg = {"ollama": {"base_url": "http://localhost:11434", "allow_remote": False},
+           "extractor": {"fields": []}, "rag": {"enabled": True}, "dashboard": {}}
+    output = analysis_service.AnalysisService(cfg).analyze_aggregate(
+        _security_aggregate_31105(), "qwen2.5:7b", timeout_seconds=45)
+
+    assert output["analysis"]["summary"] == fallback["summary"]
+    assert "security_evidence_grounding" not in output["provenance"]
