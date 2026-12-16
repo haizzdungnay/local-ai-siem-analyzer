@@ -419,11 +419,16 @@ def _resolve_language(body, dashboard_cfg):
     return language
 
 
-def _resolve_delivery_channel(body, runtime):
+def _resolve_delivery_channel(body, runtime, *, require_ready=True):
+    """Validate the requested delivery channel.
+
+    ``require_ready=False`` only checks the value: used when *disabling* a schedule,
+    which must always succeed even if the channel's local secret is missing (#65 L9).
+    """
     channel = body.get("delivery_channel", "none")
     if channel not in {"none", TELEGRAM_CHANNEL, GMAIL_CHANNEL}:
         raise ValueError("delivery_channel không hợp lệ")
-    if channel != "none":
+    if channel != "none" and require_ready:
         notifier = (
             runtime.telegram_notifier if channel == TELEGRAM_CHANNEL
             else runtime.gmail_notifier

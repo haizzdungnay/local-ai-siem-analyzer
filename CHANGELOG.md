@@ -5,6 +5,9 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Sửa `#65` L9: `PUT /api/schedule` với `enabled=false` không còn đòi kênh gửi đã cấu hình (`_resolve_delivery_channel(..., require_ready=enabled)`); trước đó khi `gmail.local.env` thiếu, **tắt lịch** bị từ chối "Gmail chưa được cấu hình hoặc chưa bật" và lịch vẫn `ACTIVE`, mỗi cửa sổ tạo một delivery lỗi. Bật lịch vẫn kiểm kênh như cũ.
+  - Test `test_schedule_can_be_disabled_when_delivery_channel_is_not_configured` (Gmail/Telegram, fail trên code cũ).
+
 - `HANDOFF.md`: ghi điểm dừng đợt kiểm thử tay `2026-12-15` và các bước tiếp tục `2026-12-16`.
 
 - `GM-10` (gửi theo lịch) đạt trên code mới sau khi sửa L7/L8; thêm test `test_worker_empty_window_never_queues_delivery` (job thủ công và theo lịch, Gmail/Telegram, cửa sổ rỗng không tạo delivery). Plan: 19 ✅, 0 ❌.

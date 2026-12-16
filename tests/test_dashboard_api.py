@@ -1855,3 +1855,28 @@ def test_notification_test_failure_returns_safe_error_code(tmp_path, monkeypatch
     assert response.status_code == status
     assert response.json["code"] == code
     assert code in response.json["error"]
+
+
+@pytest.mark.parametrize("channel", ["gmail", "telegram"])
+def test_schedule_can_be_disabled_when_delivery_channel_is_not_configured(tmp_path, channel):
+    """#65 L9: stopping the schedule must never depend on the delivery channel being ready.
+
+    Seen in manual test 2026-12-16: with gmail.local.env missing, saving the schedule with
+    "Bật tự động" unticked was rejected ("Gmail chưa được cấu hình hoặc chưa bật") and the
+    schedule stayed ACTIVE, creating a failing delivery every window.
+    """
+    app = dashboard.create_app(cfg=make_cfg(tmp_path), start_runtime=False)
+    client = app.test_client()
+    base = {"interval_seconds": 300, "model": "qwen2.5:7b", "delivery_channel": channel}
+
+    enabling = client.put("/api/schedule", json={**base, "enabled": True})
+    assert enabling.status_code == 422
+    assert "chưa được cấu hình" in enabling.json["error"]
+
+    disabling = client.put("/api/schedule", json={**base, "enabled": False})
+    assert disabling.status_code == 200
+    assert not disabling.json["enabled"]
+    assert disabling.json["state"] == "idle"
+
+    invalid = client.put("/api/schedule", json={**base, "enabled": False, "delivery_channel": "sms"})
+    assert invalid.status_code == 422
