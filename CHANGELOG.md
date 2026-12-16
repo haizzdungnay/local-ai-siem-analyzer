@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Đóng issue `#60` (SEC 8/8) và `#61` (RT 16/16); đổi tiêu đề PR `#67` thành "L1–L22". Còn `#59`, `#63`, `#54`.
+
 - `SEC-08` ✅: Windows victim `.40` agent `002` Active, gửi alert (13/60 phút); **không có Sysmon** (không có service, `ossec.conf` chỉ thu Application/Security/System). Đồng bộ README, `CLAUDE.md`, `AGENTS.md` từ "Sysmon chưa xác nhận". **Nhóm SEC (#60) 8/8.** Plan: 95 ✅, 0 ❌, 1 ⚠️.
 
 - `SEC-06` ✅ (8 lần SSH sai → `5760`×7+`5763`×1, `5503`×7+`5551`×1), `SEC-07` ✅ sau L22 (`554`→`550`→`553` đúng marker, cách 20 s). Nhóm SEC 7/8, còn `SEC-08` (P2). Plan: 94 ✅, 0 ❌, 1 ⚠️.

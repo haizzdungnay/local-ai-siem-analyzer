@@ -1,10 +1,11 @@
 # Handoff — local-ai-siem-analyzer
 
-Ngày cập nhật 2026-12-15
+Ngày cập nhật 2026-12-16
 
 ## Giai đoạn 3 — Sửa lỗi kiểm thử tay `#65` (`2026-12-15`)
 
 - **Trạng thái:** đã sửa L1–L22 trên branch `fix/65-manual-test-findings` (tách từ `fix/62-freeze-manifest-files`, PR `#66`), mỗi lỗi một commit, test tái hiện fail trên code cũ; chờ review/merge và retest tay.
+- **Next (2026-12-17):** `#59` (WIN 14 + DSH 13): script API `lab_win.py` cho ca tự động, WIN-07/08/09 có tấn công lab, WIN-04/06/14 + DSH-01/03/13 làm tay; rồi `#63`. Cuối đợt: hoàn tác lab (bỏ `remediation` live và `retention_days: 1` ở config scratch, gỡ khóa Kali khỏi `authorized_keys` victim, xóa `/tmp/*.sh` trên Kali/victim, khôi phục `telegram/gmail.local.env` từ `.bak`, kiểm SHA-256 `config.yaml` gốc), Nguyên merge `#66` → `#67`, tạo freeze manifest mới, đóng `#59`, `#63`, `#54`. Đã đóng: `#55`–`#58`, `#60`, `#61`. Plan 95 ✅ / 0 ❌ / 1 ⚠️.
 - **Đã xong:**
   - L1 CSRF: `api()` trong `app.js`/`test.js` gắn `X-CSRF-Token`, làm mới token một lần khi `csrf_invalid`; `tests/test_dashboard_csrf_js.py` 8 test (4 fail trên code cũ).
   - L2 mã lỗi: `blueprints/notifications.py` trả `{"error", "code"}` cho test Gmail/Telegram lỗi; 4 test API (fail trên code cũ).
