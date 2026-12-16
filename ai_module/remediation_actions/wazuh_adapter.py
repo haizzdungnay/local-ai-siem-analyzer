@@ -250,6 +250,8 @@ class SshEndpointProbe:
         traffic_probe_target_port: int = 22,
         inventory: AssetInventory | None = None,
         runner: Callable[..., Any] | None = None,
+        verify_attempts: int | None = None,
+        sleep: Callable[[float], Any] | None = None,
     ):
         self.ssh_host = ssh_host.strip()
         self.ssh_port = int(ssh_port)
@@ -264,6 +266,9 @@ class SshEndpointProbe:
         self.traffic_probe_target_port = int(traffic_probe_target_port)
         self.inventory = inventory
         self._runner = runner or subprocess.run
+        # Lab thật: thử lại tối đa 4 lần; runner giả trong test: 1 lần trừ khi chỉ định.
+        self._verify_attempts = int(verify_attempts) if verify_attempts else (4 if runner is None else 1)
+        self._sleep = sleep or time.sleep
 
     @classmethod
     def from_config(
@@ -415,13 +420,16 @@ class SshEndpointProbe:
         if action == "observe":
             return self._run_remote_observe(target_host, resource_handle)
         if action == "verify":
-            attempts = 4 if self._runner is subprocess.run else 1
+            attempts = self._verify_attempts
             obs = {}
             for attempt in range(attempts):
                 obs = self._run_remote_observe(target_host, resource_handle)
-                if obs.get("state") == "applied" or attempt + 1 >= attempts:
+                # #65 L15: script AR chèn rule iptables trước rồi mới ghi file state (owner); --observe
+                # có thể thấy rule mà chưa thấy owner. Chỉ dừng khi đã có cả rule lẫn owner.
+                settled = obs.get("state") == "applied" and bool(obs.get("owner_execution_id"))
+                if settled or attempt + 1 >= attempts:
                     break
-                time.sleep(1.0)
+                self._sleep(1.0)
             admin_reachable = bool(obs.get("admin_reachable"))
             rule_present = obs.get("state") == "applied"
             owner_execution_id = str(obs.get("owner_execution_id") or "")
