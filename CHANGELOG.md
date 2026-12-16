@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- `GM-05`: ghi chú đề xuất sửa kỳ vọng cho đúng hành vi Gmail (chưa sửa, giữ ⚠️ theo quyết định của Nguyên).
+
 - `GM-05`: ghi bằng chứng bounce bất đồng bộ (thư "Address not found", `550 5.1.1`) vào plan.
 
 - Nhóm Gmail (`#56`) xong: `GM-11` đạt sau L12; `GM-05` ⚠️ Blocked (smtp.gmail.com không từ chối RCPT đồng bộ), thêm test `test_refused_recipient_or_sender_maps_to_recipient_refused` che nhánh `gmail_recipient_refused`. Plan: 33 ✅, 0 ❌, 1 ⚠️.
