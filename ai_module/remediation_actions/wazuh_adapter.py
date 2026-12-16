@@ -231,6 +231,18 @@ def normalize_remediation_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
     }
 
 
+def _wazuh_failure_code(status_code: int, body: dict[str, Any]) -> str:
+    """#65 L17: HTTP 200 kèm `error != 0` mang mã lỗi Wazuh trong failed_items (vd 1707 agent không active)."""
+    if status_code >= 400:
+        return f"wazuh_http_{status_code}"
+    failed = ((body.get("data") or {}).get("failed_items") or []) if isinstance(body, dict) else []
+    for item in failed:
+        code = (item.get("error") or {}).get("code") if isinstance(item, dict) else None
+        if isinstance(code, int) and not isinstance(code, bool):
+            return f"wazuh_error_{code}"
+    return f"wazuh_http_{status_code}"
+
+
 class SshEndpointProbe:
     """Opt-in SSH probe calling packaged --observe on victim and optional TCP drop test from probe host."""
 
@@ -814,7 +826,7 @@ class WazuhBlockIpAdapter:
             return DispatchResult(
                 outcome="failed_definite",
                 idempotency_key=idempotency_key,
-                error_code=f"wazuh_http_{status_code}",
+                error_code=_wazuh_failure_code(status_code, body),
                 details={"response": body},
             )
         affected = int(((body.get("data") or {}).get("total_affected_items")) or 0)
@@ -1014,7 +1026,7 @@ class WazuhBlockIpAdapter:
             return CleanupResult(
                 ok=False,
                 removed_handle="",
-                reason=f"wazuh_http_{status_code}",
+                reason=_wazuh_failure_code(status_code, body),
                 details={"manual_recovery_cmd": manual_cmd, "resource_handle": resource_handle, "response": body},
             )
 

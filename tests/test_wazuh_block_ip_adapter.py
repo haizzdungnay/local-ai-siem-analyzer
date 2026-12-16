@@ -974,3 +974,29 @@ def test_verify_still_fails_closed_when_owner_never_appears():
                 target_agent_id="001", source_ip="203.0.113.50")
     assert ver["owner_execution_id"] == ""
     assert sum(1 for c in calls if "--observe" in c) == 3
+
+
+def test_wazuh_api_body_errors_report_the_wazuh_error_code_not_http_200(tmp_path):
+    """#65 L17 (OPS-07): Manager answered HTTP 200 with error=1 and failed_items[0].error.code=1707
+    ("agent is not active"); the cleanup reason said `wazuh_http_200`, which hides the real cause."""
+    _, _, _, _, _, adapter, _, fw, _ = _setup_wazuh_worker(tmp_path)
+    body_1707 = {
+        "data": {"affected_items": [], "total_affected_items": 0, "total_failed_items": 1,
+                 "failed_items": [{"error": {"code": 1707, "message": "Cannot send request, agent is not active"},
+                                   "id": ["001"]}]},
+        "error": 1,
+        "message": "AR command was not sent to any agent",
+    }
+    adapter._authenticate = lambda: "tok"
+    adapter._api_json = lambda *a, **k: (200, body_1707)
+    handle = adapter.make_resource_handle("ex-1707", "001", "203.0.113.50")
+    fw.apply_rule(execution_id="ex-1707", rule_handle=handle, target_agent_id="001",
+                  source_ip="203.0.113.50", ttl_seconds=300)
+    res = adapter.cleanup(execution_id="ex-1707", resource_handle=handle, target_agent_id="001", source_ip="203.0.113.50")
+    assert res.ok is False
+    assert res.reason == "wazuh_error_1707"
+    assert "manual_recovery_cmd" in res.details
+
+    adapter._api_json = lambda *a, **k: (500, {"error": 1, "message": "boom"})
+    res500 = adapter.cleanup(execution_id="ex-1707", resource_handle=handle, target_agent_id="001", source_ip="203.0.113.50")
+    assert res500.reason == "wazuh_http_500"
