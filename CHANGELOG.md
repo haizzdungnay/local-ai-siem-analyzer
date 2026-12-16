@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Nhóm `#58` xong 22/22: `OPS-07` đạt (cleanup thất bại → `manual_recovery_cmd` gỡ đúng handle, không `iptables -F`). Plan: 71 ✅, 0 ❌, 1 ⚠️.
+
 - `#65` L17 (Minor): lỗi Wazuh Manager trả HTTP 200 nhưng `error=1` (vd `1707` agent không active) được ghi là `wazuh_error_<code>` thay vì `wazuh_http_200` ở cả dispatch và cleanup; HTTP ≥ 400 vẫn là `wazuh_http_<status>`. Phát hiện ở `OPS-07`. 1 test mới (fail trên code cũ).
 
 - `FLT-07` đạt: đổi inventory `rev-1`→`rev-2` giữa Confirm và lúc thực thi → `paused_for_reapproval` (`inventory_state_drift`), không dispatch. Plan: 70 ✅, 0 ❌, 1 ⚠️.
