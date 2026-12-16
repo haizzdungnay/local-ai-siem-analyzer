@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- `RUN-02`, `RUN-03` đạt (dry-run `simulated=true`, 0 rule trên victim; Step-Up sai bị từ chối, đúng thì xoay phiên/CSRF). `RUN-04` ❌ do L14 (đã sửa, chờ retest). Plan: 42 ✅, 1 ❌, 1 ⚠️.
+
 - `#65` L14 (Major): thẻ duyệt `/approvals` hiển thị **Bằng chứng cho phép (Evidence refs)**: `evidence_snapshot_sha256` và từng receipt (`receipt_id`, `tool_id@version`, `receipt_sha256` rút gọn). `build_plan_view` thêm khối chỉ đọc `evidence` lấy từ `canonical_payload`; asset `?v=approval-20261216-1`. Phát hiện ở `RUN-04` (thẻ chỉ có dòng "Đầy đủ bằng chứng", không có ref). 1 test mới (fail trên code cũ).
 
 - `RUN-01` đạt: không có khối `remediation` → `enabled: false`; confirm trả `403 remediation_disabled`. Plan: 40 ✅, 0 ❌, 1 ⚠️.
