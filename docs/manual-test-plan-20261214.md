@@ -47,13 +47,13 @@ Ngày là đề xuất. Nếu lịch bảo vệ thay đổi thì dời cả đ�
 | 1 | Thông báo Telegram (`TG`) | #55 | 2026-12-15 | 14 (9) | 14 | 0 | 0 | ✅ |
 | 1 | Thông báo Gmail (`GM`) | #56 | 2026-12-16 | 12 (9) | 11 | 0 | 1 | ✅ |
 | 2 | Agent vận hành — điều tra + luồng chính (`INV`, `RUN`) | #57 | 2026-12-16 → 17 | 16 (11) | 16 | 0 | 0 | ✅ |
-| 2 | Agent vận hành — ca lỗi, khẩn cấp, grant/MCP (`FLT`, `OPS`) | #58 | 2026-12-17 → 18 | 22 (11) | 0 | 0 | 0 | ⬜ |
+| 2 | Agent vận hành — ca lỗi, khẩn cấp, grant/MCP (`FLT`, `OPS`) | #58 | 2026-12-17 → 18 | 22 (11) | 8 | 0 | 0 | 🔄 |
 | 3 | Phân tích cửa sổ (`WIN`) | #59 | 2026-12-18 | 14 (6) | 0 | 0 | 0 | ⬜ |
 | 3 | Dashboard: lịch, IP, review, export (`DSH`) | #59 | 2026-12-18 → 19 | 13 (5) | 0 | 0 | 0 | ⬜ |
 | 4 | Security Tests & sinh alert lab (`SEC`) | #60 | 2026-12-19 | 8 (4) | 0 | 0 | 0 | ⬜ |
 | 5 | Runtime, auth/RBAC, bảo mật, bảo trì (`RT`) | #61 | 2026-12-19 → 20 | 16 (9) | 0 | 0 | 0 | ⬜ |
 | 6 | Tổng kết, cập nhật CHANGELOG/HANDOFF, đóng issue | #54 | 2026-12-21 | — | — | — | — | ⬜ |
-| | **Tổng** | | | **123 (72)** | **49** | **0** | **1** | |
+| | **Tổng** | | | **123 (72)** | **57** | **0** | **1** | |
 
 Việc không phải test nhưng cùng đợt: sửa `scripts/freeze_manifest.py` (#62, làm trước `RT-15`), chốt tài liệu bảo vệ và cấu hình cục bộ (#63).
 
@@ -166,15 +166,15 @@ Tham chiếu: [`release-runbook-mvp.md`](release-runbook-mvp.md) Mục 5 mục 3
 
 | Mã ca | Tính năng | Bước chính | Kỳ vọng | Ưu tiên | Trạng thái | Ngày | Bằng chứng / Issue |
 |---|---|---|---|---|---|---|---|
-| FLT-01 | Reject | Reject ở Bước 1 và ở Bước 2 | `plan.status=rejected`, 0 dispatch | P0 | ⬜ | | |
-| FLT-02 | Hết hạn challenge/plan | Để quá `expires_at` rồi Confirm | Bị từ chối, 0 dispatch | P0 | ⬜ | | |
-| FLT-03 | Sai quyền | `viewer`, `analyst`, `reviewer` thử Confirm | `403`, 0 dispatch | P0 | ⬜ | | |
-| FLT-04 | Sai người | `approver-2` dùng challenge của `approver` | `403`, 0 dispatch | P0 | ⬜ | | |
-| FLT-05 | Hash cũ | Confirm với `expected_plan_sha256` của bản cũ | `409 plan_hash_mismatch` | P0 | ⬜ | | |
-| FLT-06 | Trùng phiên bản (`#48`) | Nộp lại `(request_id, plan_version)` đã có | `409 plan_version_conflict`, gợi ý version kế tiếp, plan cũ giữ trạng thái và challenge | P0 | ⬜ | | |
+| FLT-01 | Reject | Reject ở Bước 1 và ở Bước 2 | `plan.status=rejected`, 0 dispatch | P0 | ✅ | 2026-12-16 | Script scratch `lab_flt.py` (API thật, 5 operator `t-*`, evidence thật `query_ssh_failures` từ `<KALI_IP>`), báo cáo `flt-report-20261216T124918Z.json` ở thư mục scratch; 8/8 PASS. Bước 1: `t-reviewer` Reject `plan-441b…` → `200`, `rejected`; Bước 2: `t-approver` Review rồi Reject `plan-af7b…` → `200`/`200`, `rejected`; 0 execution |
+| FLT-02 | Hết hạn challenge/plan | Để quá `expires_at` rồi Confirm | Bị từ chối, 0 dispatch | P0 | ✅ | 2026-12-16 | `lab_flt.py`: `plan-3389…` (`plan_ttl_seconds=60`), Review, chờ 65 s, Step-Up, Confirm → **409 `plan_expired`**; 0 execution |
+| FLT-03 | Sai quyền | `viewer`, `analyst`, `reviewer` thử Confirm | `403`, 0 dispatch | P0 | ✅ | 2026-12-16 | `lab_flt.py`: `plan-4d35…` đã Review bởi approver; `t-viewer`/`t-analyst`/`t-reviewer` Confirm bằng challenge đó → **403 `forbidden_role`** cả ba; plan vẫn `awaiting_confirmation`; 0 execution |
+| FLT-04 | Sai người | `approver-2` dùng challenge của `approver` | `403`, 0 dispatch | P0 | ✅ | 2026-12-16 | `lab_flt.py`: Cùng `plan-4d35…`: `t-approver2` (đã Step-Up) dùng challenge của `t-approver` → **403 `challenge_actor_mismatch`**; 0 execution |
+| FLT-05 | Hash cũ | Confirm với `expected_plan_sha256` của bản cũ | `409 plan_hash_mismatch` | P0 | ✅ | 2026-12-16 | `lab_flt.py`: Nộp v1 (`plan-15c1…`) rồi v2 (`plan-960a…`, TTL khác) → v1 `superseded`; Review v2, Confirm với `expected_plan_sha256` của v1 → **409 `plan_hash_mismatch`**; 0 execution |
+| FLT-06 | Trùng phiên bản (`#48`) | Nộp lại `(request_id, plan_version)` đã có | `409 plan_version_conflict`, gợi ý version kế tiếp, plan cũ giữ trạng thái và challenge | P0 | ✅ | 2026-12-16 | `lab_flt.py`: `plan-9feb…-v1` đã Review → nộp lại `(request_id, 1)` → **409 `plan_version_conflict`** "…đã có plan_version 1 (…, awaiting_confirmation); hãy nộp plan_version 2"; plan cũ vẫn `awaiting_confirmation`, `active_challenge.present=true` |
 | FLT-07 | Đổi scope sau duyệt | Đổi inventory/scope giữa Confirm và thực thi | `paused_for_reapproval` (`inventory_state_drift`), 0 dispatch | P1 | ⬜ | | |
-| FLT-08 | Evidence cũ (`#47`) | Ngưỡng `max_evidence_age_seconds` (ví dụ 120) → Confirm trước và sau ngưỡng | Trước ngưỡng: dispatch; sau ngưỡng: `paused_for_reapproval` (`evidence_stale`), UI báo đỏ | P0 | ⬜ | | |
-| FLT-09 | Confirm trùng / race | Bấm Confirm 2 lần nhanh hoặc 2 tab | Tối đa 1 execution, 1 rule, TTL không bị reset | P1 | ⬜ | | |
+| FLT-08 | Evidence cũ (`#47`) | Ngưỡng `max_evidence_age_seconds` (ví dụ 120) → Confirm trước và sau ngưỡng | Trước ngưỡng: dispatch; sau ngưỡng: `paused_for_reapproval` (`evidence_stale`), UI báo đỏ | P0 | ✅ | 2026-12-16 | `lab_flt.py`: Ngưỡng `max_evidence_age_seconds: 300` (lab). Trước ngưỡng: các execution `RUN-05`/`RUN-08`/`FLT-09` dispatch bình thường. Sau ngưỡng: `plan-441bc…` chờ 305 s → plan view `evidence_freshness.stale=true`, `missing_evidence` có `evidence_stale` (UI đỏ); Review/Step-Up/Confirm `200` → execution **`paused_for_reapproval` (`evidence_stale`)**, không dispatch |
+| FLT-09 | Confirm trùng / race | Bấm Confirm 2 lần nhanh hoặc 2 tab | Tối đa 1 execution, 1 rule, TTL không bị reset | P1 | ✅ | 2026-12-16 | `lab_flt.py`: `plan-ffc1…` (TTL 60 s): 2 Confirm đồng thời cùng challenge → `[200]` và `[409 invalid_state]`; đúng **1** execution `exec-da4c…` `succeeded`; victim `grep -c wazuh-ai-rem` = **1** trong TTL, ~90 s sau = **0** (1 rule, không reset TTL) |
 | FLT-10 | Timeout sau dispatch | Ngắt kết nối Manager ngay sau dispatch | `uncertain` (`uncertain_hold`) → `reconcile` qua `--observe` (không retry mù) → cleanup | P1 | ⬜ | | |
 
 ### 3.6 Agent vận hành — khẩn cấp, khôi phục, grant, MCP (`OPS`) — #58
@@ -370,3 +370,4 @@ Mỗi ca ❌ tạo **một** issue lỗi (`New issue` → mẫu **"Lỗi kiểm 
 | 2026-12-16 | 1 (`TG`) | TG-02…TG-10, TG-13 | Tất cả ✅ — **9/9 ca P0 nhóm TG đạt** | #65 (L9, L10, L11) | Khởi động lại sau đêm: lịch chưa tắt từ tối 15/12 nên chạy bù 24 cửa sổ (job lịch #16–#42, phần lớn 0 alert `not sent` — thêm bằng chứng nhánh rỗng GM-10); tắt lịch bị chặn khi `gmail.local.env` tạm đổi tên → **L9** (Major). TG-05/06 chỉ hiện `telegram_http_401/400` → **L10** (Minor). TG-07 PDF 497 KB thất bại `uncertain · pdf` → chẩn đoán `TimeoutError('The write operation timed out')`, urllib3 ghi body dưới connect timeout 5 s → **L11** (Major). Tất cả đã sửa và retest đạt. Còn `TG-11` (P1), `TG-12`, `TG-14` (P2) |
 | 2026-12-16 | 2 (`INV`) | INV-01…INV-06 | Tất cả ✅ — nhóm INV 6/6 | #65 (L13) | `investigation.enabled: true` (pilot 5715/5760). Job #51: brute-force `root` từ Kali → target 5760 `evidence_complete`, 4 receipt; `timings_ms.investigation` tách khỏi `prompt`. Job #52: `<LAB_USER>` đăng nhập bằng khóa từ Kali → target 5715 `evidence_complete`, 4 receipt, export không lộ raw log; FIM bắt `authorized_keys` đổi → `T1098.004`. Job #53: cửa sổ không có target → `timings_ms.investigation = null`, không khối điều tra. Job #54 (`retention_days: 1`): target 5715 `partial`/`abstain_needs_evidence`, warning `investigation_evidence_incomplete`. Job #55: 3 nhóm ứng viên → 2 target, mỗi target 4/4 truy vấn; phát hiện **L13** (Major: finding cùng rule ngoài ngân sách mượn bằng chứng của target khác IP), sửa `7e7396f`, retest đạt ở job #56 |
 | 2026-12-16 | 2 (`RUN`) | RUN-01…RUN-10 | Tất cả ✅ — **8/8 ca P0 nhóm RUN đạt**, nhóm #57 16/16 | #65 (L14, L15) | Plan nộp qua script scratch `lab_submit_block_plan.py` (`InvestigationService` thật + `POST /api/remediation/plans`), duyệt tay trên `/approvals` (`t-analyst` đề xuất, `t-approver` duyệt). Dry-run: `plan-113d…` (RUN-02…04), `plan-21f2…` (Nguyên tự thêm), `plan-54d3…` (retest L14, Reject). Live `wazuh_active_response`: `exec-af88…` (TTL 120 s, phát hiện **L15**), `exec-9716…` (TTL 300 s, retest L15 + cleanup tay RUN-08). L14 (Major): thẻ duyệt thiếu evidence refs. L15 (Minor): race rule/owner khi verify. Config scratch đang ở chế độ live — tắt `remediation` cuối đợt |
+| 2026-12-16 | 2 (`FLT`) | FLT-01…06, FLT-08, FLT-09 | Tất cả ✅ (8/8) | — | Chạy bằng script scratch `lab_flt.py` (API thật, live `wazuh_active_response`, 5 operator); thử trước trên dashboard cục bộ `fake_dry_run` 8/8. Victim kiểm 1 rule trong TTL FLT-09 rồi 0. Còn `FLT-07`, `FLT-10` (P1, cần thao tác tay đúng thời điểm) và `OPS-01…12` |

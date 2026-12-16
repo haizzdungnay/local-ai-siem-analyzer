@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Nhóm `#58`: `FLT-01`…`FLT-06`, `FLT-08`, `FLT-09` đạt (script scratch `lab_flt.py` gọi API thật; Reject, hết hạn, sai quyền, sai người, hash cũ, trùng version, evidence cũ, confirm đồng thời). Plan: 57 ✅, 0 ❌, 1 ⚠️.
+
 - Nhóm `#57` xong 16/16: `RUN-09` (chặn IP bảo vệ → `422 protected_source_ip`, 0 dispatch) và `RUN-10` (ledger đủ 5 sự kiện) đạt. Plan: 49 ✅, 0 ❌, 1 ⚠️.
 
 - `#65` L15 retest đạt (`RUN-06` ✅: verify trực tiếp `verified=true`, đủ 4 cờ, không qua reconcile); `RUN-08` ✅ (cleanup tay trước TTL). Plan: 47 ✅, 0 ❌, 1 ⚠️.
