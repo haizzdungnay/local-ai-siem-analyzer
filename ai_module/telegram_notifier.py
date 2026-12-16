@@ -512,6 +512,7 @@ class TelegramNotifier:
     def _post_document(self, *, chat_id: str, filename: str, caption: str, content: bytes) -> dict[str, Any]:
         token = self._token()
         url = f"https://api.telegram.org/bot{token}/sendDocument"
+        upload_timeout = _upload_read_timeout(len(content), self.settings.timeout_seconds)
         try:
             response = self.session.post(
                 url,
@@ -520,7 +521,11 @@ class TelegramNotifier:
                 # Uploads can take longer than a small sendMessage request, and the
                 # deadline must scale with the payload: a fixed 45s ceiling aborted
                 # mid-upload on a slow uplink once reports grew past ~350 KiB.
-                timeout=(5, _upload_read_timeout(len(content), self.settings.timeout_seconds)),
+                # urllib3 writes the request body under the *connect* timeout and
+                # only switches to the read timeout for the response, so both must
+                # carry the scaled budget; a 5 s connect timeout failed a 497 KB PDF
+                # with "The write operation timed out" (#65 L11).
+                timeout=(upload_timeout, upload_timeout),
                 allow_redirects=False,
             )
         except requests.Timeout as exc:

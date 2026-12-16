@@ -164,7 +164,7 @@ def test_notifier_sends_only_rendered_text_and_hides_credentials(monkeypatch):
     assert "Key findings" not in caption
     assert "Alert map" not in caption
     assert len(caption) <= 1024
-    assert document_kwargs["timeout"] == (5, 45)
+    assert document_kwargs["timeout"] == (45, 45)
     filename, pdf_content, mime = document_kwargs["files"]["document"]
     assert filename == "siem-ai-report-job-42.pdf"
     assert mime == "application/pdf"
@@ -434,3 +434,24 @@ def test_telegram_http_errors_map_to_actionable_codes(monkeypatch, status, code,
     assert error.value.code == code
     assert error.value.uncertain is False
     assert "TEST_TOKEN" not in str(error.value)
+
+
+def test_pdf_upload_write_phase_gets_the_scaled_timeout(monkeypatch):
+    """#65 L11: urllib3 sends the request body under the *connect* timeout and only
+    switches to the read timeout afterwards. A fixed 5 s connect timeout aborted a
+    497 KB PDF upload with ``TimeoutError('The write operation timed out')`` on the lab
+    uplink (TG-07, job #43), recorded as uncertain telegram_network_error."""
+    monkeypatch.setenv("SIEM_TELEGRAM_BOT_TOKEN", "123456:TEST_TOKEN_SHOULD_NOT_LEAK")
+    monkeypatch.setenv("SIEM_TELEGRAM_CHAT_ID", "123456789")
+    session = Session()
+    notifier = TelegramNotifier(telegram_cfg(), session=session)
+    big_pdf = b"%PDF-1.4\n" + b"0" * 497_842
+    monkeypatch.setattr("telegram_pdf.render_pdf_report", lambda job: big_pdf)
+
+    notifier.send_report(job_detail())
+
+    _, kwargs = session.calls[0]
+    connect_timeout, read_timeout = kwargs["timeout"]
+    expected = len(big_pdf) // (8 * 1024)
+    assert read_timeout >= expected
+    assert connect_timeout >= expected, "body write runs under the connect timeout"

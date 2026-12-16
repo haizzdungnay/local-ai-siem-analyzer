@@ -5,6 +5,9 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Sửa `#65` L11: upload PDF Telegram (`sendDocument`) dùng timeout đã co giãn theo kích thước cho **cả** pha kết nối/ghi body lẫn pha đọc. urllib3 ghi body dưới *connect timeout* rồi mới đổi sang read timeout, nên trước đó `timeout=(5, scaled)` làm PDF 497 KB (job #43, 205 alert) thất bại sau ~7 s với `TimeoutError('The write operation timed out')` → `uncertain · pdf · telegram_network_error`, không tự retry. Bản sửa read timeout trước đây không có tác dụng cho pha ghi.
+  - Test `test_pdf_upload_write_phase_gets_the_scaled_timeout` (fail trên code cũ); test cũ đổi kỳ vọng `(5, 45)` → `(45, 45)`.
+
 - Sửa `#65` L10: lỗi HTTP 4xx của Telegram được đổi sang mã có hướng dẫn — 401/404 → `telegram_auth_failed` (token sai), 400/403 → `telegram_chat_rejected` (chat ID sai, bot không ở trong chat/bị chặn); nút **Gửi test Telegram** hiển thị qua `deliveryMessage` như Gmail. Trước đó UI chỉ hiện mã thô `telegram_http_401`/`telegram_http_400` và câu hướng dẫn `telegram_auth_failed` trong `app.js` không bao giờ được dùng.
   - Test: 10 tổ hợp mã HTTP × `send_test`/`send_report` (8 fail trên code cũ) + 1 test UI (fail trên code cũ).
 
