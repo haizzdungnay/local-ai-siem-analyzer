@@ -92,7 +92,7 @@ Mô-đun Python đọc alert từ Wazuh Indexer/OpenSearch trên cổng `9200`, 
 | Host | Windows, i5 thế hệ 12, RTX 3050 4 GB VRAM, 32 GB RAM. Python và Ollama chạy trực tiếp trên host. |
 | Mạng VM | VMware Workstation, mỗi VM có một card NAT và một card host-only. |
 | SIEM | Ubuntu Server chạy Wazuh Docker all-in-one. |
-| Máy thu log | Ubuntu Server và Windows có Wazuh agent. Agent Windows đã Active, trạng thái Sysmon đang chờ xác nhận. |
+| Máy thu log | Ubuntu Server và Windows có Wazuh agent. Agent Windows (`002`) Active, thu 3 kênh Event Log mặc định (Application, Security, System); **chưa cài Sysmon** (xác nhận 2026-12-16, `SEC-08`). |
 | Máy kiểm thử | Kali, dùng riêng cho kiểm thử lab. |
 
 [Bảng mạng và sơ đồ VM](docs/network.md)

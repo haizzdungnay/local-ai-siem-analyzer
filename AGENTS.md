@@ -2,7 +2,7 @@
 
 - Alert production path: Wazuh Indexer/OpenSearch `:9200`; Manager API `:55000` chỉ quản trị, không lưu alert.
 - `qwen2.5:7b` là model chính cho demo, baseline GĐ4 RAG/no-RAG và phân tích; `qwen2.5:3b` không còn bắt buộc (`#64`).
-- Windows victim `.40` và Wazuh agent đã Active; Sysmon chưa xác nhận.
+- Windows victim `.40` có Wazuh agent `002` Active, gửi alert Application/Security/System; **không có Sysmon** (service không tồn tại, `ossec.conf` không thu kênh Sysmon — `SEC-08`, 2026-12-16).
 - Không ghi credentials, hostname/IP/fingerprint live chưa sanitized vào output tracked.
 - Không chạy `eval/build_dataset.py` nếu không chủ ý rewrite `eval/cases/` và `eval/expected/`.
 - Khi dùng subagent/multi-agent trong project, chỉ dùng model Fable hoặc Opus; ưu tiên Opus.
