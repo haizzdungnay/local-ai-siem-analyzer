@@ -393,6 +393,21 @@ def analysis_sha256(analysis: Any) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+def _http_error_code(status: int) -> str:
+    """Map Telegram 4xx replies to codes the dashboard explains (#65 L10).
+
+    401/404: the bot token is wrong or malformed (Telegram answers 404 when the
+    ``/bot<token>/`` path is not a valid token). 400/403: the token works but the
+    chat is rejected (chat not found, bot removed or blocked). Never include the
+    response body, which may echo request details.
+    """
+    if status in (401, 404):
+        return "telegram_auth_failed"
+    if status in (400, 403):
+        return "telegram_chat_rejected"
+    return f"telegram_http_{status}"
+
+
 class TelegramNotifier:
     """Loopback app adapter for Telegram Bot API; no webhook or inbound listener."""
 
@@ -484,7 +499,7 @@ class TelegramNotifier:
         if status >= 500:
             raise TelegramDeliveryError("telegram_provider_error", uncertain=True)
         if status >= 400:
-            raise TelegramDeliveryError(f"telegram_http_{status}")
+            raise TelegramDeliveryError(_http_error_code(status))
         try:
             body = response.json()
         except (ValueError, TypeError) as exc:
@@ -518,7 +533,7 @@ class TelegramNotifier:
         if status >= 500:
             raise TelegramDeliveryError("telegram_provider_error", uncertain=True)
         if status >= 400:
-            raise TelegramDeliveryError(f"telegram_http_{status}")
+            raise TelegramDeliveryError(_http_error_code(status))
         try:
             body = response.json()
         except (ValueError, TypeError) as exc:

@@ -126,7 +126,8 @@ const deliveryMessages = {
   gmail_tls_error: 'TLS handshake with Gmail failed. Check the system clock and any TLS-intercepting proxy, then retry.',
   gmail_smtp_error: 'Gmail returned an SMTP error. Check the account and message limits, then retry.',
   gmail_recipient_refused: 'Gmail refused the sender or recipient address. Check both addresses in Settings.',
-  telegram_auth_failed: 'Telegram authentication failed. Check Bot Token and Chat ID.',
+  telegram_auth_failed: 'Telegram rejected the Bot Token. Check the token in Telegram settings (from @BotFather), then retry.',
+  telegram_chat_rejected: 'Telegram rejected the Chat ID (chat not found, or the bot is not a member / was blocked). Check the Chat ID and that the bot is in the chat, then retry.',
   telegram_network_error: 'Cannot connect to Telegram. Check network/DNS and try again.',
   telegram_timeout: 'Telegram timed out. Check the network and retry; delivery may be uncertain.',
   telegram_provider_error: 'Telegram could not accept the PDF document. Check the chat before retrying.',
@@ -1951,7 +1952,7 @@ $('telegram-test').addEventListener('click', async () => {
     text(message, 'Đã gửi Telegram connectivity test thành công.');
     await loadNotificationStatus();
   } catch (error) {
-    text(message, `Gửi test Telegram thất bại: ${error.message}`);
+    text(message, `Gửi test Telegram thất bại: ${deliveryMessage(error, 'Telegram')}`);
   } finally {
     delete button.dataset.loading;
     button.removeAttribute('aria-busy');

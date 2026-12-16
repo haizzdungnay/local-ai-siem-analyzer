@@ -5,6 +5,9 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Sửa `#65` L10: lỗi HTTP 4xx của Telegram được đổi sang mã có hướng dẫn — 401/404 → `telegram_auth_failed` (token sai), 400/403 → `telegram_chat_rejected` (chat ID sai, bot không ở trong chat/bị chặn); nút **Gửi test Telegram** hiển thị qua `deliveryMessage` như Gmail. Trước đó UI chỉ hiện mã thô `telegram_http_401`/`telegram_http_400` và câu hướng dẫn `telegram_auth_failed` trong `app.js` không bao giờ được dùng.
+  - Test: 10 tổ hợp mã HTTP × `send_test`/`send_report` (8 fail trên code cũ) + 1 test UI (fail trên code cũ).
+
 - Sửa `#65` L9: `PUT /api/schedule` với `enabled=false` không còn đòi kênh gửi đã cấu hình (`_resolve_delivery_channel(..., require_ready=enabled)`); trước đó khi `gmail.local.env` thiếu, **tắt lịch** bị từ chối "Gmail chưa được cấu hình hoặc chưa bật" và lịch vẫn `ACTIVE`, mỗi cửa sổ tạo một delivery lỗi. Bật lịch vẫn kiểm kênh như cũ.
   - Test `test_schedule_can_be_disabled_when_delivery_channel_is_not_configured` (Gmail/Telegram, fail trên code cũ).
 

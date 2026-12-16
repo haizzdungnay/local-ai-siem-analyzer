@@ -257,3 +257,13 @@ def test_history_does_not_show_queued_for_jobs_that_will_never_send():
     ]
     source = (WEB / "app.js").read_text(encoding="utf-8")
     assert "text(delivery, pendingDeliveryLabel(job))" in source
+
+
+def test_telegram_test_button_uses_actionable_delivery_messages():
+    """#65 L10: the Telegram test button printed error.message (raw code) instead of
+    the mapped guidance used by Gmail and job delivery buttons."""
+    source = (WEB / "app.js").read_text(encoding="utf-8")
+    handler = source[source.index("'/api/notifications/telegram/test'"):]
+    handler = handler[:handler.index("} finally {")]
+    assert "deliveryMessage(error, 'Telegram')" in handler
+    assert "telegram_chat_rejected:" in source

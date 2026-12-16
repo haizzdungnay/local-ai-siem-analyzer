@@ -44,7 +44,7 @@ Ngày là đề xuất. Nếu lịch bảo vệ thay đổi thì dời cả đ�
 | Đợt | Nhóm ca | Issue | Ngày dự kiến | Số ca (P0) | ✅ | ❌ | ⚠️ | Trạng thái |
 |---|---|---|---|---|---|---|---|---|
 | 0 | Chuẩn bị môi trường (`PRE`) | #54 | 2026-12-15 | 8 (8) | 8 | 0 | 0 | ✅ |
-| 1 | Thông báo Telegram (`TG`) | #55 | 2026-12-15 | 14 (9) | 1 | 0 | 0 | 🔄 |
+| 1 | Thông báo Telegram (`TG`) | #55 | 2026-12-15 | 14 (9) | 5 | 1 | 0 | 🔄 |
 | 1 | Thông báo Gmail (`GM`) | #56 | 2026-12-16 | 12 (9) | 10 | 0 | 0 | 🔄 |
 | 2 | Agent vận hành — điều tra + luồng chính (`INV`, `RUN`) | #57 | 2026-12-16 → 17 | 16 (11) | 0 | 0 | 0 | ⬜ |
 | 2 | Agent vận hành — ca lỗi, khẩn cấp, grant/MCP (`FLT`, `OPS`) | #58 | 2026-12-17 → 18 | 22 (11) | 0 | 0 | 0 | ⬜ |
@@ -53,7 +53,7 @@ Ngày là đề xuất. Nếu lịch bảo vệ thay đổi thì dời cả đ�
 | 4 | Security Tests & sinh alert lab (`SEC`) | #60 | 2026-12-19 | 8 (4) | 0 | 0 | 0 | ⬜ |
 | 5 | Runtime, auth/RBAC, bảo mật, bảo trì (`RT`) | #61 | 2026-12-19 → 20 | 16 (9) | 0 | 0 | 0 | ⬜ |
 | 6 | Tổng kết, cập nhật CHANGELOG/HANDOFF, đóng issue | #54 | 2026-12-21 | — | — | — | — | ⬜ |
-| | **Tổng** | | | **123 (72)** | **19** | **0** | **0** | |
+| | **Tổng** | | | **123 (72)** | **23** | **1** | **0** | |
 
 Việc không phải test nhưng cùng đợt: sửa `scripts/freeze_manifest.py` (#62, làm trước `RT-15`), chốt tài liệu bảo vệ và cấu hình cục bộ (#63).
 
@@ -97,11 +97,11 @@ Tham chiếu: [`telegram.md`](telegram.md). Cần bot và chat **riêng cho test
 | Mã ca | Tính năng | Bước chính | Kỳ vọng | Ưu tiên | Trạng thái | Ngày | Bằng chứng / Issue |
 |---|---|---|---|---|---|---|---|
 | TG-01 | Trạng thái kênh khi chưa cấu hình | Xóa/để trống `telegram.local.env`, mở dashboard, `GET /api/notifications/status` | Báo chưa cấu hình (`missing local secret`), không lộ giá trị nào | P0 | ✅ | 2026-12-15 | Không có `telegram.local.env`: `GET /api/notifications/status` → `telegram: {configured: false, enabled: false, max_message_chars: 3500}`, không có token/chat ID; thẻ "Telegram delivery" hiện `enabled off`, `configured missing local secret`, nút "Gửi test Telegram" bị khóa |
-| TG-02 | Lưu cấu hình qua UI | **Cài đặt Telegram** → nhập token + chat ID → Lưu | Ghi vào `ai_module/telegram.local.env`; form không điền lại giá trị; API không trả token/chat ID; không cần restart | P0 | ⬜ | | |
-| TG-03 | Tìm chat ID | `python scripts/telegram_setup.py --discover-chats` | In chat ID gần đây, **không in token** | P1 | ⬜ | | |
-| TG-04 | Gửi test | **Gửi test Telegram** | Chat nhận tin nhắn text cố định; UI báo thành công | P0 | ⬜ | | |
-| TG-05 | Token sai | Lưu token sai → **Gửi test Telegram** | Báo lỗi có mã lỗi an toàn, không lộ token trong UI/log | P0 | ⬜ | | |
-| TG-06 | Chat ID sai | Lưu chat ID không tồn tại → gửi test | Báo lỗi rõ ràng, không treo UI | P1 | ⬜ | | |
+| TG-02 | Lưu cấu hình qua UI | **Cài đặt Telegram** → nhập token + chat ID → Lưu | Ghi vào `ai_module/telegram.local.env`; form không điền lại giá trị; API không trả token/chat ID; không cần restart | P0 | ✅ | 2026-12-16 | `c973e9c`, `operator_auth` bật, `t-admin`: lưu qua UI → `telegram.local.env` ghi 13:36:16, `git check-ignore` khớp `.gitignore:19`, khóa `SIEM_TELEGRAM_ENABLED` (len 4), `SIEM_TELEGRAM_BOT_TOKEN` (len 46), `SIEM_TELEGRAM_CHAT_ID` (len 14). Mở lại **Cài đặt Telegram** → 2 ô trống, form ghi "dashboard không hiển thị lại token hoặc chat ID". `GET /api/notifications/status` → `telegram` = `{channel, configured:true, enabled:true, max_message_chars:3500}`, không có token/chat ID. Gửi test thành công ngay sau khi lưu (TG-04), không khởi động lại dashboard |
+| TG-03 | Tìm chat ID | `python scripts/telegram_setup.py --discover-chats` | In chat ID gần đây, **không in token** | P1 | ✅ | 2026-12-16 | Lần đầu "No chat found" (group bật privacy mode: tin thường không thành update cho bot; script đã hướng dẫn gửi `/start`). Gửi `/start` trong group → in đúng 1 dòng `chat_id=-100… type=supergroup` (14 ký tự, khớp `SIEM_TELEGRAM_CHAT_ID` len=14), **không in token**. Bot chỉ gửi một chiều nên không trả lời `/start` — đúng thiết kế |
+| TG-04 | Gửi test | **Gửi test Telegram** | Chat nhận tin nhắn text cố định; UI báo thành công | P0 | ✅ | 2026-12-16 | `fix/65-manual-test-findings` (`c973e9c`), `operator_auth` bật, `t-admin`: sau khi lưu cấu hình qua UI (không khởi động lại dashboard) → **Gửi test Telegram** → group lab nhận "SIEM AI: Telegram connectivity test passed." lúc 13:36 từ bot |
+| TG-05 | Token sai | Lưu token sai → **Gửi test Telegram** | Báo lỗi có mã lỗi an toàn, không lộ token trong UI/log | P0 | ✅ | 2026-12-16 | 13:54, `t-admin`: lưu token sai có chủ đích (đổi vài ký tự cuối, vẫn 46 ký tự) → **Gửi test Telegram** → UI "Gửi test Telegram thất bại: Telegram test failed: telegram_http_401" (mã an toàn, không có token). Log dashboard sau đó chỉ có `waitress.queue` và `InsecureRequestWarning` của Indexer, không có token hay URL `api.telegram.org`. Quan sát UX: `app.js` có câu hướng dẫn cho `telegram_auth_failed` nhưng notifier trả `telegram_http_401` và nút test Telegram không đi qua `deliveryMessage` → người dùng thấy mã thô (ghi cùng TG-06) |
+| TG-06 | Chat ID sai | Lưu chat ID không tồn tại → gửi test | Báo lỗi rõ ràng, không treo UI | P1 | ❌ | 2026-12-16 | #65 (L10). 14:02, `t-admin`: token đúng + chat ID `-1001111111111` → **Gửi test Telegram** → UI "Telegram test failed: telegram_http_400", nút trở lại bình thường (không treo), không lộ token/chat ID. **Không rõ ràng**: chỉ có mã HTTP thô, không nói chat ID sai. Sửa `L10` (400/403 → `telegram_chat_rejected` có hướng dẫn) — chờ retest. Đã khôi phục chat ID đúng, gửi test lại thành công |
 | TG-07 | Job thủ công gửi Telegram | Tạo job cửa sổ có alert, **Nhận báo cáo** = Telegram bot | Job `succeeded`/`partial` → delivery `pending` → `sent`; chat nhận **1** tin gồm caption + file `siem-ai-report-job-<id>.pdf` | P0 | ⬜ | | |
 | TG-08 | Nội dung caption và PDF | Đọc caption và PDF của TG-07 | Caption ≤ 1.024 ký tự; PDF có severity, tóm tắt, MITRE, next steps, Alert map dạng biểu đồ (≤ 48 cột); **không** có IP nguồn, raw log, email, prompt, secret | P0 | ⬜ | | |
 | TG-09 | Job rỗng/failed/cancelled | Tạo job cửa sổ rỗng; tạo job rồi hủy | Không tạo delivery tự động | P0 | ⬜ | | |

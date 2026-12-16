@@ -407,3 +407,30 @@ def test_safe_text_still_redacts_credential_values(raw, leak):
     out = _safe_text(raw, 200)
     assert leak not in out
     assert "[redacted]" in out
+
+
+@pytest.mark.parametrize(("status", "code"), [
+    (401, "telegram_auth_failed"),   # TG-05: wrong bot token
+    (404, "telegram_auth_failed"),   # malformed token path
+    (400, "telegram_chat_rejected"),  # TG-06: chat not found
+    (403, "telegram_chat_rejected"),  # bot removed from / blocked by the chat
+    (409, "telegram_http_409"),
+])
+@pytest.mark.parametrize("operation", ["send_test", "send_report"])
+def test_telegram_http_errors_map_to_actionable_codes(monkeypatch, status, code, operation):
+    """#65 L10: 401/400 surfaced as raw telegram_http_<status>, so the UI never showed
+    its 'check Bot Token / Chat ID' guidance."""
+    monkeypatch.setenv("SIEM_TELEGRAM_BOT_TOKEN", "123456:TEST_TOKEN_SHOULD_NOT_LEAK")
+    monkeypatch.setenv("SIEM_TELEGRAM_CHAT_ID", "123456789")
+    response = Response({"ok": False, "description": "Unauthorized TEST_TOKEN_SHOULD_NOT_LEAK"})
+    response.status_code = status
+    notifier = TelegramNotifier(telegram_cfg(), session=Session(response=response))
+
+    with pytest.raises(TelegramDeliveryError) as error:
+        if operation == "send_test":
+            notifier.send_test()
+        else:
+            notifier.send_report(job_detail())
+    assert error.value.code == code
+    assert error.value.uncertain is False
+    assert "TEST_TOKEN" not in str(error.value)
