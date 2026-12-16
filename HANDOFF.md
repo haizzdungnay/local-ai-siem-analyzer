@@ -4,13 +4,14 @@ Ngày cập nhật 2026-12-15
 
 ## Giai đoạn 3 — Sửa lỗi kiểm thử tay `#65` (`2026-12-15`)
 
-- **Trạng thái:** đã sửa L1–L12 trên branch `fix/65-manual-test-findings` (tách từ `fix/62-freeze-manifest-files`, PR `#66`), mỗi lỗi một commit, test tái hiện fail trên code cũ; chờ review/merge và retest tay.
+- **Trạng thái:** đã sửa L1–L13 trên branch `fix/65-manual-test-findings` (tách từ `fix/62-freeze-manifest-files`, PR `#66`), mỗi lỗi một commit, test tái hiện fail trên code cũ; chờ review/merge và retest tay.
 - **Đã xong:**
   - L1 CSRF: `api()` trong `app.js`/`test.js` gắn `X-CSRF-Token`, làm mới token một lần khi `csrf_invalid`; `tests/test_dashboard_csrf_js.py` 8 test (4 fail trên code cũ).
   - L2 mã lỗi: `blueprints/notifications.py` trả `{"error", "code"}` cho test Gmail/Telegram lỗi; 4 test API (fail trên code cũ).
   - L3 phân loại SMTP: `except smtplib.SMTPException` trước `OSError`; `SMTPServerDisconnected` lúc `login` → `gmail_auth_failed`; 8 test (5 fail trên code cũ).
   - L4 poll delivery: `jobNeedsRefresh(job)` + `state.activeJobNeedsRefresh` cho `tick()`; 1 test (fail trên code cũ).
   - L5 redact: `_SECRET_RE` bỏ nhánh khoảng trắng trần (giữ `Bearer <token>`); 12 test (5 fail trên code cũ).
+  - L13 (Major, `INV-06` job #55, `2026-12-16`): finding 5715 của nguồn IP không được điều tra mượn `investigation_evidence` của target 5715 khác IP qua fallback theo rule → `attach_investigation_to_findings` chỉ khớp `group_key`; fallback rule khi finding không có `group_key` và rule có đúng 1 target. 2 test (fail trên code cũ); suite `1253 passed, 2 skipped`. **Chờ retest** cửa sổ job #55.
 - **Verification:** full `python -m pytest tests -q -p no:cacheprovider` (clone cloud): `1248 passed, 2 skipped`; `node --check` `app.js`/`test.js` OK. Retest tay L1 (`2026-12-15 18:31`, `operator_auth` bật, `t-analyst`): tạo job #7 thành công (trước khi sửa bị `csrf_invalid`).
 - **Retest tay (`2026-12-15` 18:31–19:28, `d58c977`, `operator_auth` bật):** `PRE-03` ✅ (#64), `GM-02` ✅ (L1, L6), `GM-04` ✅ (L2, L3), `GM-07` ✅ (L5), giao diện `GM-08` ✅ (L4). Còn `TG-08` (L4 phía Telegram) khi có token.
 - **Quyết định (Nguyên, `2026-12-15`):** giữ nguyên hostname victim trong Summary thư/caption và tên máy gửi trong header `Received` (EHLO mặc định của `smtplib`). Lý do: hostname là định danh tài sản nội bộ, cần cho triage và chỉ người trong tổ chức hiểu; IP có thể tra ngược ra ngoài nên vẫn phải che (cùng email, secret). Không coi là lỗi, không sửa code.

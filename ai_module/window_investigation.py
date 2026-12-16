@@ -628,11 +628,21 @@ def attach_investigation_to_findings(
     if not findings or not isinstance(bundle, dict) or not bundle.get("targets"):
         return
     by_group = {t["group_key"]: t for t in bundle["targets"] if t.get("group_key")}
-    by_rule = {t["rule_id"]: t for t in bundle["targets"] if t.get("rule_id")}
+    # #65 L13: fallback theo rule chỉ cho finding không có group_key và khi rule đó có đúng một target;
+    # nhóm cùng rule nằm ngoài ngân sách target không được mượn receipt của nhóm khác (khác IP nguồn).
+    rule_targets: dict[str, list[dict[str, Any]]] = {}
+    for t in bundle["targets"]:
+        if t.get("rule_id"):
+            rule_targets.setdefault(str(t["rule_id"]), []).append(t)
     for finding in findings:
         if not isinstance(finding, dict):
             continue
-        match = by_group.get(str(finding.get("group_key") or "")) or by_rule.get(str(finding.get("rule_id") or ""))
+        group_key = str(finding.get("group_key") or "")
+        if group_key:
+            match = by_group.get(group_key)
+        else:
+            candidates = rule_targets.get(str(finding.get("rule_id") or ""), [])
+            match = candidates[0] if len(candidates) == 1 else None
         if match is None:
             continue
         finding["branch_verified"] = False
