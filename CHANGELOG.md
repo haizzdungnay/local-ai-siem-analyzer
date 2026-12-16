@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Nhóm Gmail (`#56`) xong: `GM-11` đạt sau L12; `GM-05` ⚠️ Blocked (smtp.gmail.com không từ chối RCPT đồng bộ), thêm test `test_refused_recipient_or_sender_maps_to_recipient_refused` che nhánh `gmail_recipient_refused`. Plan: 33 ✅, 0 ❌, 1 ⚠️.
+
 - Sửa `#65` L12 (hồi quy của L3): trong bước đăng nhập SMTP, `SMTPServerDisconnected` có `__context__` là `OSError` (smtplib bọc lỗi socket khi gửi/nhận) giờ báo `gmail_network_error` (uncertain); chỉ khi Gmail đóng kết nối sạch sau AUTH mới báo `gmail_auth_failed`. Trước đó rút dây mạng lúc gửi (GM-11) bị báo `gmail_auth_failed` và UI bảo kiểm App Password.
   - Test `test_login_disconnect_distinguishes_rejected_password_from_network_loss` (ca mất mạng fail trên code cũ).
 

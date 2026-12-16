@@ -305,3 +305,23 @@ def test_login_disconnect_distinguishes_rejected_password_from_network_loss(monk
         notifier.send_test()
     assert error.value.code == code
     assert error.value.uncertain is uncertain
+
+
+@pytest.mark.parametrize("raise_refusal", [
+    lambda: (_ for _ in ()).throw(__import__("smtplib").SMTPRecipientsRefused({"x@example.invalid": (550, b"5.1.1 user unknown")})),
+    lambda: (_ for _ in ()).throw(__import__("smtplib").SMTPSenderRefused(553, b"sender rejected", "s@example.invalid")),
+    lambda: {"x@example.invalid": (550, b"5.1.1 user unknown")},
+])
+def test_refused_recipient_or_sender_maps_to_recipient_refused(monkeypatch, raise_refusal):
+    """GM-05 cannot be reproduced against smtp.gmail.com: Gmail accepts RCPT for any
+    well-formed address and bounces later. Cover the synchronous refusal paths here."""
+
+    class RefusingSMTP(SMTP):
+        def send_message(self, message):
+            return raise_refusal()
+
+    notifier = configured_notifier(monkeypatch, lambda *a, **k: RefusingSMTP())
+    with pytest.raises(GmailDeliveryError) as error:
+        notifier.send_test()
+    assert error.value.code == "gmail_recipient_refused"
+    assert error.value.uncertain is False
