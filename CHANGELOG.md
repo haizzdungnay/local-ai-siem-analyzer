@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Nhóm Telegram (`#55`) hoàn tất 14/14: thêm `TG-11` (lịch: job #49 gửi 1 tin, job #50 rỗng `not sent`), `TG-12` (mất mạng → `uncertain`, không tự retry, **Retry** sau khi kiểm chat gửi được), `TG-14` (job 1.179 alert, PDF 590,5 KB, Alert map 37 cột). Plan: 32 ✅, 0 ❌.
+
 - Kiểm thử tay nhóm Telegram (`#55`, `2026-12-16`): đủ 9/9 ca P0 (`TG-02`…`TG-10`, `TG-13`) sau khi sửa L9–L11; plan tổng 29 ✅, 0 ❌.
 
 - Sửa `#65` L11: upload PDF Telegram (`sendDocument`) dùng timeout đã co giãn theo kích thước cho **cả** pha kết nối/ghi body lẫn pha đọc. urllib3 ghi body dưới *connect timeout* rồi mới đổi sang read timeout, nên trước đó `timeout=(5, scaled)` làm PDF 497 KB (job #43, 205 alert) thất bại sau ~7 s với `TimeoutError('The write operation timed out')` → `uncertain · pdf · telegram_network_error`, không tự retry. Bản sửa read timeout trước đây không có tác dụng cho pha ghi.
