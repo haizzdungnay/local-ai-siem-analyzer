@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Kiểm thử tay `#59` (`2026-12-17`): WIN-01…14 và DSH-01…13 **27/27 ✅** (11/11 P0) bằng script scratch `lab_win.py` (API dashboard test + đối chiếu Indexer) và thao tác UI; cửa sổ H02/H04 (14/12) cho WIN-07/08, noise 01/12 cho WIN-06; config biến thể ngoài repo cho WIN-08 (`trusted_admin_sources`), WIN-12, DSH-11, DSH-06 (Indexer sai cổng). Phát hiện và retest đạt L23, L24. Cập nhật `docs/manual-test-plan-20261214.md` (bảng 3.7/3.8, tiến độ, nhật ký). Plan: 122 ✅, 0 ❌, 1 ⚠️.
+
 - `#65` L24 (Minor, `DSH-06`): khi Indexer sai cổng, `POST /api/ip-analysis` trả `422` ("request sai") cho lỗi upstream vì `IndexerSearchError` kế thừa `ValueError` và rơi vào handler chung; `/api/active-ips` đã trả `502`. Thêm handler `IndexerSearchError → 502` (thông điệp đã sanitize, giữ nguyên); request sai vẫn `422`, UI vẫn báo lỗi, không hiện "không có alert". 1 test API (fail trên code cũ); suite `1268 passed, 2 skipped`.
 
 - `#65` L23 (Major, `DSH-02`): Retry lịch bị chặn chỉ đặt `state='active'`; cửa sổ chặn lịch đã có job lịch `failed` nên scheduler tạo lại job cùng (generation, cửa sổ, model, version) vướng UNIQUE và lỗi bị nuốt → lịch đứng im mãi trong khi UI báo active (lab: job #90 cửa sổ 08:31:34Z, `next_window_start` không tiến sau 60 s). `DashboardStore.unblock_schedule` nay đưa job lịch `failed` của cửa sổ `next_window_start` (cùng generation) về `pending` (`retry_count`+1) trong cùng transaction; hết 3 lượt → `422`, giữ `blocked` để operator chủ ý Skip. 2 test API (fail trên code cũ); suite `1267 passed, 2 skipped`.

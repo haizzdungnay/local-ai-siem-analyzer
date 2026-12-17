@@ -48,12 +48,12 @@ Ngày là đề xuất. Nếu lịch bảo vệ thay đổi thì dời cả đ�
 | 1 | Thông báo Gmail (`GM`) | #56 | 2026-12-16 | 12 (9) | 11 | 0 | 1 | ✅ |
 | 2 | Agent vận hành — điều tra + luồng chính (`INV`, `RUN`) | #57 | 2026-12-16 → 17 | 16 (11) | 16 | 0 | 0 | ✅ |
 | 2 | Agent vận hành — ca lỗi, khẩn cấp, grant/MCP (`FLT`, `OPS`) | #58 | 2026-12-17 → 18 | 22 (11) | 22 | 0 | 0 | ✅ |
-| 3 | Phân tích cửa sổ (`WIN`) | #59 | 2026-12-18 | 14 (6) | 0 | 0 | 0 | ⬜ |
-| 3 | Dashboard: lịch, IP, review, export (`DSH`) | #59 | 2026-12-18 → 19 | 13 (5) | 0 | 0 | 0 | ⬜ |
+| 3 | Phân tích cửa sổ (`WIN`) | #59 | 2026-12-17 | 14 (6) | 14 | 0 | 0 | ✅ |
+| 3 | Dashboard: lịch, IP, review, export (`DSH`) | #59 | 2026-12-17 | 13 (5) | 13 | 0 | 0 | ✅ |
 | 4 | Security Tests & sinh alert lab (`SEC`) | #60 | 2026-12-19 | 8 (4) | 8 | 0 | 0 | ✅ |
 | 5 | Runtime, auth/RBAC, bảo mật, bảo trì (`RT`) | #61 | 2026-12-19 → 20 | 16 (9) | 16 | 0 | 0 | ✅ |
 | 6 | Tổng kết, cập nhật CHANGELOG/HANDOFF, đóng issue | #54 | 2026-12-21 | — | — | — | — | ⬜ |
-| | **Tổng** | | | **123 (72)** | **95** | **0** | **1** | |
+| | **Tổng** | | | **123 (72)** | **122** | **0** | **1** | |
 
 Việc không phải test nhưng cùng đợt: sửa `scripts/freeze_manifest.py` (#62, làm trước `RT-15`), chốt tài liệu bảo vệ và cấu hình cục bộ (#63).
 
@@ -200,38 +200,38 @@ Tham chiếu: [`release-runbook-mvp.md`](release-runbook-mvp.md) Mục 4, [`r4-w
 
 | Mã ca | Tính năng | Bước chính | Kỳ vọng | Ưu tiên | Trạng thái | Ngày | Bằng chứng / Issue |
 |---|---|---|---|---|---|---|---|
-| WIN-01 | Job cửa sổ thủ công | Chọn khoảng nhanh/tùy chỉnh, `qwen2.5:7b`, Tiếng Việt | Tiến độ qua các phase, kết quả có tóm tắt, severity, MITRE, next steps, dấu vết SOC | P0 | ⬜ | | |
-| WIN-02 | Tiếng Anh | Như WIN-01 với English | `language_compliance=full`, nội dung tiếng Anh | P1 | ⬜ | | |
-| WIN-03 | Nạp model trước | **Nạp model trước** rồi chạy job | Lượt đầu nhanh hơn rõ; `model_resident_before_call=true` | P2 | ⬜ | | |
-| WIN-04 | Timeline và batch con | Bấm một cột timeline → tạo batch con | Batch con đúng khoảng thời gian của cột | P1 | ⬜ | | |
-| WIN-05 | Hủy và chạy lại | Hủy job đang chạy; `retry` job failed | Hủy: `cancelled`, không lưu kết quả; retry tạo lượt mới | P0 | ⬜ | | |
-| WIN-06 | Cửa sổ lớn / partial | Cửa sổ ≥ 174 alert (ví dụ noise 01/12) | Job `partial` có cảnh báo coverage nếu cắt; `dropped_groups_for_budget` khớp `num_ctx` đang dùng | P1 | ⬜ | | |
-| WIN-07 | Sàn severity và MITRE do code | Cửa sổ brute-force root (H02) | Sàn `medium` từ `B3_guessing_no_success`; MITRE `T1110.001` | P0 | ⬜ | | |
-| WIN-08 | Nguồn quản trị tin cậy (`#51`) | `playbooks.trusted_admin_sources` = `<ADMIN_IP>`/32, root SSH bằng khóa từ máy đó + `sudo` | `5715` không còn sàn `B2`, provenance có `exempted_branches`; bỏ cấu hình thì sàn `medium` trở lại | P0 | ⬜ | | |
-| WIN-09 | Wrapper `env` (`#51`) | Victim: `sudo /usr/bin/env bash -c true` | `5402`/`5403` → `B2_unusual_sudo_command_or_context`, MITRE `T1548.003`/`T1059.004` | P1 | ⬜ | | |
-| WIN-10 | Trích dẫn và nguồn ngữ cảnh | Mở kết quả WIN-01 | Diễn giải có `[F#]`/`[SEQ#]`; khu "Nguồn ngữ cảnh đã dùng" có RAG, nhánh playbook, MITRE bị chặn kèm lý do | P1 | ⬜ | | |
-| WIN-11 | Bộ kiểm grounding | Xem provenance WIN-01, H04 | `citation_check`/`overclaim_check`/`contradiction_check` không báo dương tính giả đã sửa ở `#50`/`#51` | P1 | ⬜ | | |
-| WIN-12 | RAG tắt | `rag.enabled: false` → job | Job vẫn chạy, `rag.status` phản ánh tắt | P2 | ⬜ | | |
-| WIN-13 | Ollama dừng | Tắt Ollama → tạo job | Job `failed` có lỗi rõ ràng, không treo; bật lại thì retry được | P0 | ⬜ | | |
-| WIN-14 | CLI demo | `python ai_module/main.py --demo --config ai_module/config.example.yaml` | Chạy hết alert mẫu, in kết quả đúng lược đồ | P0 | ⬜ | | |
+| WIN-01 | Job cửa sổ thủ công | Chọn khoảng nhanh/tùy chỉnh, `qwen2.5:7b`, Tiếng Việt | Tiến độ qua các phase, kết quả có tóm tắt, severity, MITRE, next steps, dấu vết SOC | P0 | ✅ | 2026-12-17 | Job #70 (cửa sổ 16/12 12:00–12:30Z, 71 alert/8 nhóm) `partial` (RAG partial): phase fetching→preparing→calling_ollama→saving; `medium`/85, `T1110.001`, 3 phát hiện, 4 next steps, basis 9/2/2/2 (`lab_win.py core`) |
+| WIN-02 | Tiếng Anh | Như WIN-01 với English | `language_compliance=full`, nội dung tiếng Anh | P1 | ✅ | 2026-12-17 | Job #71 EN `language_compliance=full`, `high`/85; `partial` (RAG, `citation_flagged` — quan sát) |
+| WIN-03 | Nạp model trước | **Nạp model trước** rồi chạy job | Lượt đầu nhanh hơn rõ; `model_resident_before_call=true` | P2 | ✅ | 2026-12-17 | Preload `200` (1,9 s) → job #72 `model_resident_before_call=true` 11,0 s so với #70 lạnh `false` 20,8 s |
+| WIN-04 | Timeline và batch con | Bấm một cột timeline → tạo batch con | Batch con đúng khoảng thời gian của cột | P1 | ✅ | 2026-12-17 | UI: #70 bấm cột "12" → batch con #79 đúng 1 cột 30 s, 12 alert; #79 cột "2" → #82 (1 s, 2 alert) |
+| WIN-05 | Hủy và chạy lại | Hủy job đang chạy; `retry` job failed | Hủy: `cancelled`, không lưu kết quả; retry tạo lượt mới | P0 | ✅ | 2026-12-17 | Hủy #73 lúc `calling_ollama` → `cancelled`, 0 result, retry job cancelled `422`; retry job failed #91 → `succeeded`, `retry_count=1` (WIN-13) |
+| WIN-06 | Cửa sổ lớn / partial | Cửa sổ ≥ 174 alert (ví dụ noise 01/12) | Job `partial` có cảnh báo coverage nếu cắt; `dropped_groups_for_budget` khớp `num_ctx` đang dùng | P1 | ✅ | 2026-12-17 | Job #76 noise 01/12: 174 alert/95 nhóm, `num_ctx` 16384 → bỏ 80 nhóm (gửi 15, giống #313) → `partial` + "Prompt coverage bị rút gọn" |
+| WIN-07 | Sàn severity và MITRE do code | Cửa sổ brute-force root (H02) | Sàn `medium` từ `B3_guessing_no_success`; MITRE `T1110.001` | P0 | ✅ | 2026-12-17 | Job #74 H02: sàn `medium` từ `5760` `B3_guessing_no_success`, MITRE `T1110.001` |
+| WIN-08 | Nguồn quản trị tin cậy (`#51`) | `playbooks.trusted_admin_sources` = `<ADMIN_IP>`/32, root SSH bằng khóa từ máy đó + `sudo` | `5715` không còn sàn `B2`, provenance có `exempted_branches`; bỏ cấu hình thì sàn `medium` trở lại | P0 | ✅ | 2026-12-17 | Không cấu hình: #75 `5715`→`B2_sensitive_account`, sàn `medium`. `trusted_admin_sources`=`<ADMIN_IP>/32` (config-variant-a): #88 `5715`→`B_unknown`, `exempted_branches=[B2_sensitive_account]`, không sàn, `low` |
+| WIN-09 | Wrapper `env` (`#51`) | Victim: `sudo /usr/bin/env bash -c true` | `5402`/`5403` → `B2_unusual_sudo_command_or_context`, MITRE `T1548.003`/`T1059.004` | P1 | ✅ | 2026-12-17 | Victim `sudo /usr/bin/env bash -c true` → job #77: `5402`→`B2_unusual_sudo_command_or_context`, sàn `medium`, MITRE `T1059.004`/`T1548.003` |
+| WIN-10 | Trích dẫn và nguồn ngữ cảnh | Mở kết quả WIN-01 | Diễn giải có `[F#]`/`[SEQ#]`; khu "Nguồn ngữ cảnh đã dùng" có RAG, nhánh playbook, MITRE bị chặn kèm lý do | P1 | ✅ | 2026-12-17 | #70: `[F1]`…`[F9]`; RAG 10 chunk; 8 nhánh playbook; 6 MITRE bị chặn có lý do (`generic_fim_change`, `routine_sudo`…) |
+| WIN-11 | Bộ kiểm grounding | Xem provenance WIN-01, H04 | `citation_check`/`overclaim_check`/`contradiction_check` không báo dương tính giả đã sửa ở `#50`/`#51` | P1 | ✅ | 2026-12-17 | #70 và H04 (#75, #88): `citation`/`overclaim`/`contradiction` `clean`, 0 entity mismatch |
+| WIN-12 | RAG tắt | `rag.enabled: false` → job | Job vẫn chạy, `rag.status` phản ánh tắt | P2 | ✅ | 2026-12-17 | config-variant-a `rag.enabled: false`: #88 `succeeded`, `rag.status=disabled`, `/api/status` `rag=disabled` |
+| WIN-13 | Ollama dừng | Tắt Ollama → tạo job | Job `failed` có lỗi rõ ràng, không treo; bật lại thì retry được | P0 | ✅ | 2026-12-17 | Ollama tắt: `/api/models` `503`, job #91 `failed` sau 26 s "Ollama window request failed (ConnectionError)"; bật lại → retry `succeeded` |
+| WIN-14 | CLI demo | `python ai_module/main.py --demo --config ai_module/config.example.yaml` | Chạy hết alert mẫu, in kết quả đúng lược đồ | P0 | ✅ | 2026-12-17 | CLI demo: 10/10 alert mẫu, lược đồ `analysis`+`provenance`, `output_origin=ollama_model`, `done_reason=stop` (quan sát: `language_compliance` partial 5/10) |
 
 ### 3.8 Dashboard: lịch, IP, review, export (`DSH`) — #59
 
 | Mã ca | Tính năng | Bước chính | Kỳ vọng | Ưu tiên | Trạng thái | Ngày | Bằng chứng / Issue |
 |---|---|---|---|---|---|---|---|
-| DSH-01 | Lịch cửa sổ cố định | `PUT /api/schedule` qua UI, chờ 2 cửa sổ | Mỗi cửa sổ tạo đúng 1 job, không trùng, không sót | P0 | ⬜ | | |
-| DSH-02 | Bỏ qua / chạy lại cửa sổ | `POST /api/schedule/skip`, `POST /api/schedule/retry` | Đúng cửa sổ bị bỏ qua/chạy lại | P1 | ⬜ | | |
-| DSH-03 | Khôi phục sau restart | Dừng dashboard qua 1 cửa sổ, khởi động lại | Cửa sổ bị lỡ được xử lý theo thiết kế (`manual-test.md` 13.4) | P1 | ⬜ | | |
-| DSH-04 | Danh sách IP hoạt động | Màn phân tích IP, lookback 24 h | Khớp aggregation `top_source_ips` của Indexer | P1 | ⬜ | | |
-| DSH-05 | Phân tích hành vi IP | Chọn `<KALI_IP>` → phân tích | Kết quả có nhóm rule, severity, MITRE của IP đó | P0 | ⬜ | | |
-| DSH-06 | Cửa sổ rỗng và lỗi nguồn | Lookback không có alert; rồi trỏ Indexer sai cổng | Rỗng: `200`, `ips=[]`; lỗi: UI báo lỗi (`502`), **không** hiện "không có alert" | P0 | ⬜ | | |
-| DSH-07 | Review một job | Đổi trạng thái `new → acknowledged → investigating → resolved`, severity, tag, ghi chú | Lưu và hiển thị đúng; lịch sử review đầy đủ | P0 | ⬜ | | |
-| DSH-08 | Review hàng loạt | Chọn nhiều job → `false_positive` | Tất cả đổi trạng thái, không ảnh hưởng job khác | P1 | ⬜ | | |
-| DSH-09 | Lọc lịch sử | Lọc theo rule, agent, IP | Kết quả đúng bộ lọc | P1 | ⬜ | | |
-| DSH-10 | Export JSON v2 / v1 | Tải export của job WIN-01 ở hai schema | Đúng schema, có `metrics.window_analysis` (timings, context budget, RAG, investigation) | P0 | ⬜ | | |
-| DSH-11 | Chính sách export | `export_ip_policy: mask`, `export_review_notes: false` | IP bị che, không có ghi chú review | P1 | ⬜ | | |
-| DSH-12 | Tình trạng dịch vụ | Trang tình trạng, `GET /api/status`, `GET /api/dependencies`, `GET /api/models` | Trạng thái đúng thực tế (Ollama/Indexer/RAG) | P2 | ⬜ | | |
-| DSH-13 | Giao diện | Chế độ tối/sáng, tải lại trang giữa chừng | Không lỗi console; kết quả còn nguyên sau reload | P2 | ⬜ | | |
+| DSH-01 | Lịch cửa sổ cố định | `PUT /api/schedule` qua UI, chờ 2 cửa sổ | Mỗi cửa sổ tạo đúng 1 job, không trùng, không sót | P0 | ✅ | 2026-12-17 | Lịch 300 s gen 6: #78, #80, #81, #83… liền nhau, không trùng/hở, `gap_windows` 0 |
+| DSH-02 | Bỏ qua / chạy lại cửa sổ | `POST /api/schedule/skip`, `POST /api/schedule/retry` | Đúng cửa sổ bị bỏ qua/chạy lại | P1 | ✅ | 2026-12-17 | Skip: `blocked`→`active`, cửa sổ +300 s, `gap_windows` 1. Retry: ❌ → **#65 L23** (lịch đứng im) → sửa `3b09ef2`, retest đạt: #90 chạy lại, bù #92–#95 |
+| DSH-03 | Khôi phục sau restart | Dừng dashboard qua 1 cửa sổ, khởi động lại | Cửa sổ bị lỡ được xử lý theo thiết kế (`manual-test.md` 13.4) | P1 | ✅ | 2026-12-17 | Tắt app qua cửa sổ tới hạn 08:18:34Z → bật lại chạy bù ngay #85 (08:22:12Z), #86 đúng hạn |
+| DSH-04 | Danh sách IP hoạt động | Màn phân tích IP, lookback 24 h | Khớp aggregation `top_source_ips` của Indexer | P1 | ✅ | 2026-12-17 | `/api/active-ips` 24 h khớp terms agg `data.srcip` trên Indexer (top 2: 197, 27) |
+| DSH-05 | Phân tích hành vi IP | Chọn `<KALI_IP>` → phân tích | Kết quả có nhóm rule, severity, MITRE của IP đó | P0 | ✅ | 2026-12-17 | `<KALI_IP>` 24 h: 197 alert/10 rule, `high`, MITRE `T1021.004`/`T1110`/`T1110.001`/`T1059.007`/`T1078`, kill chain 3 giai đoạn |
+| DSH-06 | Cửa sổ rỗng và lỗi nguồn | Lookback không có alert; rồi trỏ Indexer sai cổng | Rỗng: `200`, `ips=[]`; lỗi: UI báo lỗi (`502`), **không** hiện "không có alert" | P0 | ✅ | 2026-12-17 | Rỗng (5'): `200`, `ips=[]`, IP lạ `total_alerts=0`. Indexer sai cổng: active-ips `502`, UI báo "Indexer request: ConnectionError"; ip-analysis `422` → **#65 L24** → sửa `cc6069b`, retest `502` |
+| DSH-07 | Review một job | Đổi trạng thái `new → acknowledged → investigating → resolved`, severity, tag, ghi chú | Lưu và hiển thị đúng; lịch sử review đầy đủ | P0 | ✅ | 2026-12-17 | #70: new→acknowledged→investigating→resolved, severity `high`, tags, note; 4 mốc còn sau reload |
+| DSH-08 | Review hàng loạt | Chọn nhiều job → `false_positive` | Tất cả đổi trạng thái, không ảnh hưởng job khác | P1 | ✅ | 2026-12-17 | Bulk `false_positive` #71, #72; #70 giữ `resolved` |
+| DSH-09 | Lọc lịch sử | Lọc theo rule, agent, IP | Kết quả đúng bộ lọc | P1 | ✅ | 2026-12-17 | Search rule/agent/IP đều có #70; `review=false_positive` đúng; từ khóa không khớp → 0 |
+| DSH-10 | Export JSON v2 / v1 | Tải export của job WIN-01 ở hai schema | Đúng schema, có `metrics.window_analysis` (timings, context budget, RAG, investigation) | P0 | ✅ | 2026-12-17 | #70 v2/v1: đúng `schema_version`; `metrics.window_analysis` có `timings_ms` (gồm `investigation`), `context_budget`, `rag`, `investigation`, `playbooks` |
+| DSH-11 | Chính sách export | `export_ip_policy: mask`, `export_review_notes: false` | IP bị che, không có ghi chú review | P1 | ✅ | 2026-12-17 | config-variant-a: export v2 #70 — 79 `source_ip` đều che, 0 IPv4 đầy đủ, 0 note, `ip_policy=mask` |
+| DSH-12 | Tình trạng dịch vụ | Trang tình trạng, `GET /api/status`, `GET /api/dependencies`, `GET /api/models` | Trạng thái đúng thực tế (Ollama/Indexer/RAG) | P2 | ✅ | 2026-12-17 | `/api/status`, `/api/dependencies`, `/api/models` `200`, khớp thực tế (RAG ready/disabled; Ollama/Indexer unavailable khi tắt/sai cổng) |
+| DSH-13 | Giao diện | Chế độ tối/sáng, tải lại trang giữa chừng | Không lỗi console; kết quả còn nguyên sau reload | P2 | ✅ | 2026-12-17 | Sáng↔Tối + F5 giữ; F5 khi #82 đang chạy → job vẫn xong; console chỉ lỗi của extension Chrome |
 
 ### 3.9 Security Tests & sinh alert lab (`SEC`) — #60
 
@@ -375,3 +375,4 @@ Mỗi ca ❌ tạo **một** issue lỗi (`New issue` → mẫu **"Lỗi kiểm 
 | 2026-12-16 | 2 (`FLT`, `OPS`) | FLT-07, FLT-10, OPS-07, OPS-12 | Tất cả ✅ — **nhóm #58 22/22** | #65 (L17) | FLT-07: tạm `execution_poll_seconds: 60`, đổi inventory `rev-2` sau Confirm → `inventory_state_drift`. FLT-10 ✅ kèm ghi chú (bằng chứng `exec-af88…` + unit test, Nguyên đồng ý). OPS-07: dừng timer + agent → cleanup `failed` + `manual_recovery_cmd` gỡ tay đúng handle; phát hiện **L17** (nhãn `wazuh_http_200`). OPS-12: restart giữa TTL, cleanup đúng hạn. Config scratch đã trả `rev-1`, poll 2 s |
 | 2026-12-16 | 5 (`RT`) | RT-02…07, RT-09…14, RT-16 | Tất cả ✅ (13/16) | #65 (L18) | Script scratch `lab_rt.py` (5 operator, API thật; thử trước trên dashboard cục bộ). RT-04 phát hiện **L18** (Major: lần đăng nhập khi tài khoản đang khóa bị rollback mất audit), sửa `8a078cf`, retest đạt. RT-11 job #58 qwen2.5:7b không làm theo payload. RT-05/12/13 dùng bằng chứng GM-10, OPS-06, OPS-05. RT-14/16 chạy ở clone sạch. `t-viewer` bị khóa 300 s sau RT-04 (đúng thiết kế). Sau đó `RT-08` ✅ (Kali timeout, chỉ nghe `127.0.0.1`), `RT-15` ✅ (drift đúng file, `--check-services` khớp). `RT-01` ✅ (`Star.py`: `Wazuh Indexer: ok`, UI 8765, `Ctrl+C` `rc=0`). **Nhóm RT 16/16** |
 | 2026-12-16 | 4 (`SEC`) | SEC-01…05 | Tất cả ✅ (5/8) | #65 (L19, L20, L21) | Script scratch `lab_sec.py` trên dashboard test (job vào DB scratch). SEC-02 chạy `file-inclusion` thay `sql-injection` (khóa theo thiết kế, xác nhận `422` ở SEC-04). Lượt 1: 3/3 job AI `partial`, `api` bỏ sót alert → **L19** (cửa sổ chốt trước ingest), **L20** (512 token, `done_reason=length`), **L21** (gate bắt model chép prefix; phát lại 5 báo cáo thật → 5/5 qua). Retest 22:35: 4/4 `detected`. Sau đó `SEC-06` ✅ (8 lần thử = 7 base + 1 rule tương quan mỗi kênh), `SEC-07` ✅ sau **L22** (script FIM xóa marker trước khi FIM thấy). `SEC-08` ✅ (agent Windows `002` Active, gửi alert; không có Sysmon). **Nhóm SEC 8/8** |
+| 2026-12-17 | 3 (`WIN`, `DSH`) | WIN-01…14, DSH-01…13 | Tất cả ✅ — **#59 27/27** (11/11 P0) | #65 (L23, L24) | HEAD `28f9722` → `cc6069b`; `qwen2.5:7b`, `num_ctx` 16384 (config scratch), dashboard test `:8766`. Script scratch `lab_win.py` (API thật + đối chiếu Indexer, thử trước trên harness cục bộ): `core` 14/14, `floor` 3/3, `win09`, `sched`, `variant-a/b` (config biến thể ngoài repo: `trusted_admin_sources` + RAG tắt + export che IP; Indexer sai cổng), `ollama-down`/`retry`. WIN-04, DSH-13 làm tay trên Chrome. WIN-07/08 dùng cửa sổ H02/H04 ngày 14/12 còn trên Indexer, WIN-06 cửa sổ noise 01/12; WIN-09 sinh 1 lệnh `sudo` lành tính trên victim. DSH-02 phát hiện **L23** (Major: Retry không chạy lại cửa sổ, lịch đứng im) và DSH-06 **L24** (Minor: `422` thay `502`); sửa `3b09ef2`, `cc6069b`, retest đạt. Quan sát: WIN-02 job #71 `citation_flagged`; WIN-14 `language_compliance` partial 5/10 (CLI) |
