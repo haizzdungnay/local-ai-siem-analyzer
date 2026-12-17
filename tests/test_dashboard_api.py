@@ -105,6 +105,34 @@ def test_ip_analysis_validates_window_and_returns_localized_empty_result(tmp_pat
     assert ipv6.status_code == 422
 
 
+def test_ip_analysis_reports_indexer_failure_as_bad_gateway(tmp_path, monkeypatch):
+    """#65 L24 (DSH-06): sự cố Indexer là lỗi upstream (502), không phải request sai (422)."""
+    app = dashboard.create_app(cfg=make_cfg(tmp_path), start_runtime=False)
+
+    def down(*args, **kwargs):
+        raise reader.IndexerSearchError("Indexer request: ConnectionError")
+
+    monkeypatch.setattr(dashboard, "fetch_alerts_window", down)
+    monkeypatch.setattr(dashboard, "fetch_active_source_ips", down)
+    client = app.test_client()
+
+    manual = client.post("/api/ip-analysis", json={
+        "source_ip": "192.0.2.10", "lookback_seconds": 86400, "model": "qwen2.5:7b", "language": "vi",
+    })
+    auto = client.post("/api/ip-analysis", json={
+        "auto": True, "lookback_seconds": 86400, "model": "qwen2.5:7b", "language": "vi",
+    })
+
+    for response in (manual, auto):
+        assert response.status_code == 502
+        assert response.get_json()["error"] == "Indexer request: ConnectionError"
+        assert "Không có cảnh báo" not in response.get_data(as_text=True)
+    # Request sai vẫn là 422.
+    assert client.post("/api/ip-analysis", json={
+        "source_ip": "999.1.1.1", "lookback_seconds": 86400, "model": "qwen2.5:7b",
+    }).status_code == 422
+
+
 def test_status_tolerates_sqlite_sidecar_disappearing_during_size_check(tmp_path, monkeypatch):
     app = dashboard.create_app(cfg=make_cfg(tmp_path), start_runtime=False)
     store = app.config["DASHBOARD_STORE"]

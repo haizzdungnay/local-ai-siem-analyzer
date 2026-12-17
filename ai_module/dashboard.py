@@ -32,6 +32,7 @@ from operator_auth import (
 )
 from reader import (
     MODULE_DIR,
+    IndexerSearchError,
     fetch_active_source_ips,
     fetch_alert_document,
     fetch_alerts_window,
@@ -876,6 +877,12 @@ def create_app(config_path=DEFAULT_CONFIG, *, cfg=None, start_runtime=True):
     @app.errorhandler(RemediationPolicyError)
     def remediation_policy_error(exc):
         return jsonify({"error": str(exc), "code": exc.code}), 422
+
+    # #65 L24: IndexerSearchError kế thừa ValueError nhưng là sự cố upstream (mất kết nối,
+    # response hỏng) → 502, không phải request sai 422. Flask chọn handler theo MRO cụ thể nhất.
+    @app.errorhandler(IndexerSearchError)
+    def indexer_search_error(exc):
+        return _error(exc, 502)
 
     @app.errorhandler(ValueError)
     def value_error(exc):
