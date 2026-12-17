@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Hoàn tác lab sau đợt kiểm thử tay (17/12): tắt lịch dashboard test, bỏ `remediation` live và `retention_days` khỏi config scratch, xóa config biến thể, khôi phục `*.local.env`, gỡ khóa Kali khỏi victim, xóa script `/tmp` trên victim/Kali, xóa manifest `20261207T070027Z` chưa track.
+
 - `#63`: commit hình báo cáo đã soát (`docs/images/hinh-1-3-erd.{drawio,png}`, `hinh-2-1-kien-truc.drawio`, `hinh-2-2-luong-xu-ly.drawio`, `hinh-3-5a/5b` job #300, `hinh-3-6` job #309, `ma_tran_nham_lan.{png,svg}`, `docs/ma_tran_{co,khong}_rag.{png,svg}`) và script vẽ `docs/confusion_matrix.py`, `docs/ve_ma_tran_tach.py`. Soát: ảnh chụp đã che `[user]`/`[host]`, không IP lab; sơ đồ chỉ có `127.0.0.1`/`localhost`; ma trận khớp `eval/ab-rag-20261207.csv` (21/33) và `ab-norag` (19/33); số trên sơ đồ (29 playbook, 19 trường, 40 fact, 4.473 rule/607 technique) khớp code. Quyết định cấu hình cục bộ (Nguyên, 17/12): giữ `ollama.analysis.num_ctx: 16384`, `playbooks.trusted_admin_sources` để rỗng (giữ config như vòng đo); xóa `eval/manifests/manifest-20261207T070027Z.json` (không tài liệu nào tham chiếu).
 
 - Kiểm thử tay `#59` (`2026-12-17`): WIN-01…14 và DSH-01…13 **27/27 ✅** (11/11 P0) bằng script scratch `lab_win.py` (API dashboard test + đối chiếu Indexer) và thao tác UI; cửa sổ H02/H04 (14/12) cho WIN-07/08, noise 01/12 cho WIN-06; config biến thể ngoài repo cho WIN-08 (`trusted_admin_sources`), WIN-12, DSH-11, DSH-06 (Indexer sai cổng). Phát hiện và retest đạt L23, L24. Cập nhật `docs/manual-test-plan-20261214.md` (bảng 3.7/3.8, tiến độ, nhật ký). Plan: 122 ✅, 0 ❌, 1 ⚠️.
