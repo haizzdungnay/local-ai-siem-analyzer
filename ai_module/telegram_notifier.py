@@ -34,9 +34,13 @@ TELEGRAM_MAX_CAPTION_CHARS = 1024
 DEFAULT_MAX_REPORT_CHARS = 20_000
 
 _KEY_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,127}$")
+# A credential keyword only counts as "key + value" with an explicit separator
+# (":", "=", " is ") or, for "Bearer", a following token. A bare space is not
+# enough: "Password Guessing", "Token Impersonation" and "Session Cookie" are
+# MITRE technique names, not secrets (#65 L5).
 _SECRET_RE = re.compile(
     r"(?i)\b(api[_ -]?key|authorization|bearer|password|passwd|secret|token|cookie|session(?:[_ -]?id)?)\b"
-    r"(?:\s*[:=]\s*|\s+(?:is\s+)?)(?:bearer\s+)?[^,\s;]+"
+    r"(?:\s*[:=]\s*|\s+is\s+|(?<=bearer)\s+)(?:bearer\s+)?[^,\s;]+"
 )
 _IPV4_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 _IPV6_CANDIDATE_RE = re.compile(
@@ -389,6 +393,21 @@ def analysis_sha256(analysis: Any) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+def _http_error_code(status: int) -> str:
+    """Map Telegram 4xx replies to codes the dashboard explains (#65 L10).
+
+    401/404: the bot token is wrong or malformed (Telegram answers 404 when the
+    ``/bot<token>/`` path is not a valid token). 400/403: the token works but the
+    chat is rejected (chat not found, bot removed or blocked). Never include the
+    response body, which may echo request details.
+    """
+    if status in (401, 404):
+        return "telegram_auth_failed"
+    if status in (400, 403):
+        return "telegram_chat_rejected"
+    return f"telegram_http_{status}"
+
+
 class TelegramNotifier:
     """Loopback app adapter for Telegram Bot API; no webhook or inbound listener."""
 
@@ -480,7 +499,7 @@ class TelegramNotifier:
         if status >= 500:
             raise TelegramDeliveryError("telegram_provider_error", uncertain=True)
         if status >= 400:
-            raise TelegramDeliveryError(f"telegram_http_{status}")
+            raise TelegramDeliveryError(_http_error_code(status))
         try:
             body = response.json()
         except (ValueError, TypeError) as exc:
@@ -493,6 +512,7 @@ class TelegramNotifier:
     def _post_document(self, *, chat_id: str, filename: str, caption: str, content: bytes) -> dict[str, Any]:
         token = self._token()
         url = f"https://api.telegram.org/bot{token}/sendDocument"
+        upload_timeout = _upload_read_timeout(len(content), self.settings.timeout_seconds)
         try:
             response = self.session.post(
                 url,
@@ -501,7 +521,11 @@ class TelegramNotifier:
                 # Uploads can take longer than a small sendMessage request, and the
                 # deadline must scale with the payload: a fixed 45s ceiling aborted
                 # mid-upload on a slow uplink once reports grew past ~350 KiB.
-                timeout=(5, _upload_read_timeout(len(content), self.settings.timeout_seconds)),
+                # urllib3 writes the request body under the *connect* timeout and
+                # only switches to the read timeout for the response, so both must
+                # carry the scaled budget; a 5 s connect timeout failed a 497 KB PDF
+                # with "The write operation timed out" (#65 L11).
+                timeout=(upload_timeout, upload_timeout),
                 allow_redirects=False,
             )
         except requests.Timeout as exc:
@@ -514,7 +538,7 @@ class TelegramNotifier:
         if status >= 500:
             raise TelegramDeliveryError("telegram_provider_error", uncertain=True)
         if status >= 400:
-            raise TelegramDeliveryError(f"telegram_http_{status}")
+            raise TelegramDeliveryError(_http_error_code(status))
         try:
             body = response.json()
         except (ValueError, TypeError) as exc:

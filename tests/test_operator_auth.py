@@ -292,3 +292,33 @@ def test_disabled_auth_keeps_loopback_compatibility(tmp_path):
     assert client.get("/api/jobs").status_code == 200
     assert client.post("/api/jobs", json={"preset_seconds": 300, "model": "qwen2.5:3b"}).status_code == 202
     assert client.post("/api/auth/login", json={"username": "soc-admin", "password": "Strong-Operator-Pass!2026"}).status_code == 403
+
+
+def test_login_attempts_against_locked_or_disabled_accounts_are_audited(tmp_path):
+    """RT-04 (#65 L18): a 429/403 rejection must leave an audit row; it used to roll back."""
+    now = [datetime(2026, 12, 16, 14, 0, 0, tzinfo=timezone.utc)]
+    store = DashboardStore(tmp_path / "dashboard.db")
+    svc = OperatorAuthService(store, _auth_cfg(tmp_path), clock=lambda: now[0])
+
+    for _ in range(3):
+        with pytest.raises(OperatorAuthError):
+            svc.authenticate("soc-admin", "wrong-password")
+    before = len(svc.list_audit_events(limit=200))
+
+    for _ in range(2):  # brute force continues during the lockout window
+        with pytest.raises(OperatorAuthError) as locked:
+            svc.authenticate("soc-admin", "Strong-Operator-Pass!2026")
+        assert locked.value.code == "account_locked"
+    events = svc.list_audit_events(limit=200)
+    assert len(events) == before + 2
+    assert [(e["event_type"], e["reason"], e["outcome"]) for e in events[:2]] == [
+        ("login_failed", "account_locked", "denied")] * 2
+
+    with store.transaction() as connection:
+        connection.execute("UPDATE operator_identities SET disabled=1 WHERE username='soc-admin'")
+    with pytest.raises(OperatorAuthError) as disabled:
+        svc.authenticate("soc-admin", "Strong-Operator-Pass!2026")
+    assert disabled.value.code == "account_disabled"
+    latest = svc.list_audit_events(limit=1)[0]
+    assert (latest["event_type"], latest["reason"], latest["outcome"]) == (
+        "login_failed", "account_disabled", "denied")

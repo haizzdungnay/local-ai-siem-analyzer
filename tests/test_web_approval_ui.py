@@ -617,3 +617,42 @@ def test_duplicate_plan_version_returns_409_conflict_not_500(tmp_path, monkeypat
 
     plans = client.get("/api/remediation/plans?request_id=req-dup-api").get_json()["plans"]
     assert [(p["plan_id"], p["status"]) for p in plans] == [(first_plan["plan_id"], "awaiting_review")]
+
+
+def test_plan_view_and_card_expose_evidence_refs_for_the_approver(tmp_path, monkeypatch):
+    """#65 L14 (RUN-04): the approval card must show which verified evidence authorizes the plan
+    (snapshot SHA-256 + receipt refs), not only a "no gaps" note."""
+    now = [datetime(2026, 12, 12, 10, 0, 0, tzinfo=timezone.utc)]
+    app = _create_approval_app(tmp_path, clock=lambda: now[0])
+    snapshot = _make_evidence(monkeypatch, now=now[0], request_id="req-evref-1")
+    client, csrf = _login_client(app, "soc-approver-1", "Approver1-Pass!2026")
+    created = client.post(
+        "/api/remediation/plans",
+        json={
+            "request_id": "req-evref-1",
+            "target_agent_id": "001",
+            "expected_inventory_revision": "rev-1",
+            "steps": [{"action_id": "block_source_ip_temporary", "parameters": {"source_ip": "203.0.113.50", "ttl_seconds": 180}}],
+            "evidence_snapshot": snapshot,
+        },
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert created.status_code == 201
+    plan_id = created.get_json()["plan"]["plan_id"]
+
+    view = client.get(f"/api/remediation/plans/{plan_id}").get_json()["plan"]
+    evidence = view["evidence"]
+    assert evidence["snapshot_sha256"] == snapshot["snapshot_sha256"]
+    assert [r["receipt_id"] for r in evidence["refs"]] == sorted(snapshot["receipt_ids"])
+    for ref in evidence["refs"]:
+        assert ref["tool_id"] == "query_ssh_failures"
+        assert len(ref["receipt_sha256"]) == 64
+        assert set(ref) == {"receipt_id", "receipt_sha256", "tool_id", "tool_version"}
+
+    html = APPROVALS_HTML.read_text(encoding="utf-8")
+    js = APPROVALS_JS.read_text(encoding="utf-8")
+    assert 'id="detail-evidence-refs"' in html
+    assert "$('detail-evidence-refs')" in js
+    assert "plan.evidence" in js
+    assert js.count("evidenceRefsTitle:") == 2  # vi + en
+    assert js.count("evidenceSnapshotLabel:") == 2

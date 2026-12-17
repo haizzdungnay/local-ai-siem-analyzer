@@ -925,6 +925,20 @@ class ApprovalService:
             "steps": rollback_steps,
             "execution_cleanup": execution_cleanup,
         }
+        # #65 L14: người duyệt phải thấy bằng chứng nào cho phép plan (snapshot + receipt), chỉ đọc.
+        enriched["evidence"] = {
+            "snapshot_sha256": canon.get("evidence_snapshot_sha256") or "",
+            "refs": [
+                {
+                    "receipt_id": str(ref.get("receipt_id") or ""),
+                    "receipt_sha256": str(ref.get("receipt_sha256") or ""),
+                    "tool_id": str(ref.get("tool_id") or ""),
+                    "tool_version": str(ref.get("tool_version") or ""),
+                }
+                for ref in (canon.get("evidence_refs") or [])
+                if isinstance(ref, dict)
+            ],
+        }
         enriched["missing_evidence"] = missing_evidence
         enriched["evidence_freshness"] = evidence_freshness
         enriched["reapproval_conditions"] = reapproval_conditions

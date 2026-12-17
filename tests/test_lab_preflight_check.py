@@ -168,3 +168,21 @@ def test_run_preflight_and_formatting(tmp_path: Path):
         text = lpc.format_report_text(report)
         assert "KẾT QUẢ LAB PREFLIGHT CHECK: [PASS]" in text
         assert "Wazuh Indexer :9200" in text
+
+
+def test_check_ollama_pass_without_qwen25_3b_issue64():
+    """#64: máy chỉ có qwen2.5:7b + nomic-embed-text phải PASS (3b không còn bắt buộc)."""
+    with patch.object(lpc, "check_tcp_port", return_value={"reachable": True, "error": None}):
+        fake_resp = MagicMock()
+        fake_resp.json.return_value = {
+            "models": [{"name": "qwen2.5:7b"}, {"name": "nomic-embed-text:latest"}]
+        }
+        with patch("requests.get", return_value=fake_resp):
+            res = lpc.check_ollama("http://127.0.0.1:11434")
+            assert res["status"] == "PASS"
+            assert res["missing_recommended"] == []
+
+
+def test_recommended_models_do_not_require_qwen25_3b_issue64():
+    assert "qwen2.5:3b" not in lpc.RECOMMENDED_MODELS
+    assert {"qwen2.5:7b", "nomic-embed-text"} <= set(lpc.RECOMMENDED_MODELS)

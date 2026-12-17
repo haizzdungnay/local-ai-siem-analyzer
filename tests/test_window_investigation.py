@@ -330,3 +330,105 @@ def test_worker_warning_and_sanitized_reports_for_investigation(monkeypatch, tmp
     assert v2["audit"]["playbooks"][0]["rule_id"] == "5715"
     assert "SECRET_ALERT_LOG" not in json.dumps(v1)
     assert "SECRET_ALERT_LOG" not in json.dumps(v2)
+
+
+@pytest.mark.parametrize(("srcip", "dstuser"), [("", "root"), ("203.0.113.50", ""), ("", "")])
+def test_window_investigation_target_without_source_ip_or_username_does_not_fail_job(
+    monkeypatch, tmp_path, srcip, dstuser,
+):
+    """#65 L7: a pilot target lacking srcip/username must not crash the whole window analysis.
+
+    Seen in manual test GM-10: a scheduled window failed with
+    ``InvestigationError: allowed_source_ips must be a sequence of IPv4 strings`` and the
+    schedule stopped advancing until the operator retried or skipped the window.
+    """
+    monkeypatch.setattr(investigation_service, "_indexer_json", lambda *a, **k: _search_body([]))
+    prompts = []
+    _stub_ollama(monkeypatch, prompts, language="en")
+
+    hit = _ssh_hit("5760", 10, srcip=srcip, dstuser=dstuser,
+                   log="sshd[12]: Failed password for root port 2223 ssh2")
+    agg = analysis_service.aggregate_alerts([hit])
+    out = analysis_service.AnalysisService(_cfg(tmp_path, enabled=True, retention_days=30)).analyze_aggregate(
+        agg, "qwen2.5:7b", language="en",
+    )
+
+    inv = out["analysis"]["investigation_evidence"]
+    assert inv["target_count"] == 1
+    target = inv["targets"][0]
+    assert target["agent_id"] == "001"
+    assert target["receipt_ids"], "queries that do not need srcip/username still run"
+    assert any("missing_source_ip_or_username" in reason for reason in target["missing_evidence_reasons"])
+
+
+def test_window_investigation_scope_error_becomes_unanswered_target(monkeypatch, tmp_path):
+    """Defense in depth (#65 L7): any InvestigationError while opening a target's scope
+    is recorded on that target instead of failing the job."""
+    monkeypatch.setattr(investigation_service, "_indexer_json", lambda *a, **k: _search_body([]))
+
+    def broken_create_request(self, **kwargs):
+        raise investigation_service.InvestigationError("scope_violation", "boom")
+
+    monkeypatch.setattr(investigation_service.InvestigationService, "create_request", broken_create_request)
+    prompts = []
+    _stub_ollama(monkeypatch, prompts, language="en")
+
+    agg = analysis_service.aggregate_alerts([_ssh_hit("5760", 10, dstuser="root")])
+    out = analysis_service.AnalysisService(_cfg(tmp_path, enabled=True, retention_days=30)).analyze_aggregate(
+        agg, "qwen2.5:7b", language="en",
+    )
+
+    target = out["analysis"]["investigation_evidence"]["targets"][0]
+    assert target["overall_status"] == "unanswered"
+    assert target["decision"] == "abstain_needs_evidence"
+    assert "scope_violation" in target["missing_evidence_reasons"]
+
+
+def _target(rule_id, group_key, request_id):
+    return {
+        "rule_id": rule_id,
+        "group_key": group_key,
+        "request_id": request_id,
+        "snapshot_sha256": "0" * 64,
+        "overall_status": "complete",
+        "decision": "evidence_complete",
+        "evidence_origin": "code_evaluated_from_receipts",
+        "receipt_ids": [f"rcpt-{request_id}"],
+        "unanswered_signals": [],
+        "missing_evidence_reasons": [],
+        "signals": {"Q_prior_failures_24h": {"answer": "yes", "reason": "positive_hits_observed"}},
+        "summary_text": f"rule {rule_id}: complete",
+    }
+
+
+def test_evidence_is_not_attached_to_an_uninvestigated_group_of_the_same_rule():
+    """#65 L13 (INV-06, job #55): three 5715/5760 groups, budget 2 targets. The 5715 group from a
+    second source IP was not investigated but showed the other 5715 group's receipts."""
+    bundle = {"targets": [
+        _target("5760", "g-5760-kali", "req-5760"),
+        _target("5715", "g-5715-kali", "req-5715"),
+    ]}
+    findings = [
+        {"rule_id": "5760", "group_key": "g-5760-kali"},
+        {"rule_id": "5715", "group_key": "g-5715-kali"},
+        {"rule_id": "5715", "group_key": "g-5715-other-ip"},
+        {"rule_id": "5501", "group_key": "g-5501"},
+    ]
+
+    window_investigation.attach_investigation_to_findings(findings, bundle)
+
+    assert findings[0]["investigation_evidence"]["request_id"] == "req-5760"
+    assert findings[1]["investigation_evidence"]["request_id"] == "req-5715"
+    assert "investigation_evidence" not in findings[2], "group outside the target budget must stay uninvestigated"
+    assert "investigation_evidence" not in findings[3]
+
+
+def test_rule_fallback_only_for_findings_without_group_key_and_a_single_target():
+    bundle = {"targets": [_target("5715", "g-a", "req-a"), _target("5715", "g-b", "req-b"),
+                          _target("5760", "g-c", "req-c")]}
+    findings = [{"rule_id": "5715"}, {"rule_id": "5760"}]
+
+    window_investigation.attach_investigation_to_findings(findings, bundle)
+
+    assert "investigation_evidence" not in findings[0], "ambiguous: two 5715 targets"
+    assert findings[1]["investigation_evidence"]["request_id"] == "req-c"

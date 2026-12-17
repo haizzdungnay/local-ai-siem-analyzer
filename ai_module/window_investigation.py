@@ -340,16 +340,37 @@ def _execute_pilot_queries(
     )
     source_ip = target.get("source_ip") or ""
     username = target.get("username") or ""
-    req = service.create_request(
-        agent_id=target["agent_id"],
-        start_utc=format_utc(scope_start),
-        end_utc=format_utc(scope_end),
-        allowed_source_ips=[source_ip] if source_ip else None,
-        allowed_usernames=[username] if username else None,
-        retention_earliest_utc=retention_earliest,
-        max_queries=max_queries,
-        per_query_timeout_seconds=timeout_s,
-    )
+    # Không có srcip/username thì để danh sách rỗng (không giới hạn thêm); None bị
+    # InvestigationScope từ chối và trước đây làm hỏng cả job cửa sổ (#65 L7).
+    try:
+        req = service.create_request(
+            agent_id=target["agent_id"],
+            start_utc=format_utc(scope_start),
+            end_utc=format_utc(scope_end),
+            allowed_source_ips=[source_ip] if source_ip else [],
+            allowed_usernames=[username] if username else [],
+            retention_earliest_utc=retention_earliest,
+            max_queries=max_queries,
+            per_query_timeout_seconds=timeout_s,
+        )
+    except InvestigationError as exc:
+        # Điều tra chỉ là bằng chứng bổ sung: lỗi mở scope của một target được ghi
+        # vào target đó (unanswered), không được làm thất bại phân tích cửa sổ.
+        return _sanitize_target_record({
+            "rule_id": target["rule_id"],
+            "group_key": target["group_key"],
+            "agent_id": target.get("agent_id", ""),
+            "request_id": "",
+            "snapshot_sha256": "",
+            "policy_version": INVESTIGATION_POLICY_VERSION,
+            "overall_status": "unanswered",
+            "decision": "abstain_needs_evidence",
+            "evidence_origin": "unanswered_scope_error",
+            "receipt_ids": [],
+            "signals": {},
+            "missing_evidence_reasons": [exc.code],
+            "budget": {"max_queries": max_queries, "queries_used": 0, "remaining_queries": max_queries},
+        }, language=language)
 
     post_start = min(anchor_start, scope_end - timedelta(minutes=1))
     fail_end = min(scope_end, anchor_end)
@@ -607,11 +628,21 @@ def attach_investigation_to_findings(
     if not findings or not isinstance(bundle, dict) or not bundle.get("targets"):
         return
     by_group = {t["group_key"]: t for t in bundle["targets"] if t.get("group_key")}
-    by_rule = {t["rule_id"]: t for t in bundle["targets"] if t.get("rule_id")}
+    # #65 L13: fallback theo rule chỉ cho finding không có group_key và khi rule đó có đúng một target;
+    # nhóm cùng rule nằm ngoài ngân sách target không được mượn receipt của nhóm khác (khác IP nguồn).
+    rule_targets: dict[str, list[dict[str, Any]]] = {}
+    for t in bundle["targets"]:
+        if t.get("rule_id"):
+            rule_targets.setdefault(str(t["rule_id"]), []).append(t)
     for finding in findings:
         if not isinstance(finding, dict):
             continue
-        match = by_group.get(str(finding.get("group_key") or "")) or by_rule.get(str(finding.get("rule_id") or ""))
+        group_key = str(finding.get("group_key") or "")
+        if group_key:
+            match = by_group.get(group_key)
+        else:
+            candidates = rule_targets.get(str(finding.get("rule_id") or ""), [])
+            match = candidates[0] if len(candidates) == 1 else None
         if match is None:
             continue
         finding["branch_verified"] = False

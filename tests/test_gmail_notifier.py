@@ -228,3 +228,100 @@ def test_auth_failure_is_safe_and_network_failure_is_uncertain(monkeypatch):
         network_notifier.send_test()
     assert network_error.value.code == "gmail_network_error"
     assert network_error.value.uncertain is True
+
+
+@pytest.mark.parametrize(("phase", "exc_factory", "code", "uncertain"), [
+    # Gmail closes the socket after AUTH with a wrong App Password (no 535):
+    # observed in GM-04, previously reported as gmail_network_error.
+    ("login", lambda: __import__("smtplib").SMTPServerDisconnected("Connection unexpectedly closed"), "gmail_auth_failed", False),
+    ("login", lambda: __import__("smtplib").SMTPHeloError(501, b"bad helo"), "gmail_smtp_error", False),
+    ("login", lambda: __import__("smtplib").SMTPNotSupportedError("AUTH not supported"), "gmail_smtp_error", False),
+    ("login", lambda: ConnectionResetError("reset"), "gmail_network_error", True),
+    ("connect", lambda: __import__("smtplib").SMTPConnectError(554, b"no service"), "gmail_smtp_error", False),
+    ("connect", lambda: OSError("unreachable"), "gmail_network_error", True),
+    ("send", lambda: __import__("smtplib").SMTPDataError(552, b"message too large"), "gmail_smtp_error", True),
+    ("send", lambda: __import__("smtplib").SMTPServerDisconnected("closed"), "gmail_network_error", True),
+])
+def test_smtp_errors_are_classified_before_generic_os_errors(monkeypatch, phase, exc_factory, code, uncertain):
+    """#65 L3: smtplib.SMTPException subclasses OSError, so its branch must come first."""
+
+    class FailingSMTP(SMTP):
+        def login(self, sender, password):
+            if phase == "login":
+                raise exc_factory()
+            super().login(sender, password)
+
+        def send_message(self, message):
+            if phase == "send":
+                raise exc_factory()
+            return super().send_message(message)
+
+    def factory(*args, **kwargs):
+        if phase == "connect":
+            raise exc_factory()
+        return FailingSMTP()
+
+    notifier = configured_notifier(monkeypatch, factory)
+    with pytest.raises(GmailDeliveryError) as error:
+        notifier.send_test()
+    assert error.value.code == code
+    assert error.value.uncertain is uncertain
+
+
+def _disconnect_after_os_error():
+    """Mimic smtplib.SMTP.send/getreply: an OSError on the socket is re-raised as
+    SMTPServerDisconnected inside the ``except OSError`` block (so __context__ is set)."""
+    import smtplib
+    try:
+        raise ConnectionResetError(10054, "An existing connection was forcibly closed")
+    except OSError:
+        raise smtplib.SMTPServerDisconnected("Server not connected")
+
+
+def _clean_disconnect():
+    import smtplib
+    raise smtplib.SMTPServerDisconnected("Connection unexpectedly closed")
+
+
+@pytest.mark.parametrize(("raise_disconnect", "code", "uncertain"), [
+    # GM-04: Gmail closes cleanly after AUTH with a wrong App Password.
+    (_clean_disconnect, "gmail_auth_failed", False),
+    # GM-11 (2026-12-16): network cable pulled during login -> smtplib wraps the OSError.
+    (_disconnect_after_os_error, "gmail_network_error", True),
+])
+def test_login_disconnect_distinguishes_rejected_password_from_network_loss(monkeypatch, raise_disconnect, code, uncertain):
+    """#65 L12: after L3 every login-phase SMTPServerDisconnected became gmail_auth_failed,
+    so losing the network during login told the operator to check the App Password."""
+
+    class FailingSMTP(SMTP):
+        def login(self, sender, password):
+            raise_disconnect()
+
+    def factory(*args, **kwargs):
+        return FailingSMTP()
+
+    notifier = configured_notifier(monkeypatch, factory)
+    with pytest.raises(GmailDeliveryError) as error:
+        notifier.send_test()
+    assert error.value.code == code
+    assert error.value.uncertain is uncertain
+
+
+@pytest.mark.parametrize("raise_refusal", [
+    lambda: (_ for _ in ()).throw(__import__("smtplib").SMTPRecipientsRefused({"x@example.invalid": (550, b"5.1.1 user unknown")})),
+    lambda: (_ for _ in ()).throw(__import__("smtplib").SMTPSenderRefused(553, b"sender rejected", "s@example.invalid")),
+    lambda: {"x@example.invalid": (550, b"5.1.1 user unknown")},
+])
+def test_refused_recipient_or_sender_maps_to_recipient_refused(monkeypatch, raise_refusal):
+    """GM-05 cannot be reproduced against smtp.gmail.com: Gmail accepts RCPT for any
+    well-formed address and bounces later. Cover the synchronous refusal paths here."""
+
+    class RefusingSMTP(SMTP):
+        def send_message(self, message):
+            return raise_refusal()
+
+    notifier = configured_notifier(monkeypatch, lambda *a, **k: RefusingSMTP())
+    with pytest.raises(GmailDeliveryError) as error:
+        notifier.send_test()
+    assert error.value.code == "gmail_recipient_refused"
+    assert error.value.uncertain is False

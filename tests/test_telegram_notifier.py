@@ -164,7 +164,7 @@ def test_notifier_sends_only_rendered_text_and_hides_credentials(monkeypatch):
     assert "Key findings" not in caption
     assert "Alert map" not in caption
     assert len(caption) <= 1024
-    assert document_kwargs["timeout"] == (5, 45)
+    assert document_kwargs["timeout"] == (45, 45)
     filename, pdf_content, mime = document_kwargs["files"]["document"]
     assert filename == "siem-ai-report-job-42.pdf"
     assert mime == "application/pdf"
@@ -376,3 +376,82 @@ def test_restrict_file_permissions_restricts_local_env(tmp_path):
     _restrict_file_permissions(test_file)
     assert test_file.exists()
     assert test_file.read_text(encoding="utf-8") == "SECRET=12345\n"
+
+
+@pytest.mark.parametrize(("raw", "expected"), [
+    # #65 L5: MITRE technique names must survive redaction unchanged.
+    ("T1110.001 Password Guessing", "T1110.001 Password Guessing"),
+    ("T1110.003 Password Spraying", "T1110.003 Password Spraying"),
+    ("T1134.001 Token Impersonation/Theft", "T1134.001 Token Impersonation/Theft"),
+    ("T1539 Steal Web Session Cookie", "T1539 Steal Web Session Cookie"),
+    ("T1552.004 Private Keys and secret stores", "T1552.004 Private Keys and secret stores"),
+])
+def test_safe_text_keeps_mitre_technique_names(raw, expected):
+    from telegram_notifier import _safe_text
+
+    assert _safe_text(raw, 200) == expected
+
+
+@pytest.mark.parametrize(("raw", "leak"), [
+    ("password=hunter2 failed", "hunter2"),
+    ("token: abc.def.ghi", "abc.def.ghi"),
+    ("Authorization: Bearer SECRET_VALUE", "SECRET_VALUE"),
+    ("sent Bearer SECRET_VALUE upstream", "SECRET_VALUE"),
+    ("the password is hunter2", "hunter2"),
+    ("api_key = K-123", "K-123"),
+    ("session_id=s1", "s1"),
+])
+def test_safe_text_still_redacts_credential_values(raw, leak):
+    from telegram_notifier import _safe_text
+
+    out = _safe_text(raw, 200)
+    assert leak not in out
+    assert "[redacted]" in out
+
+
+@pytest.mark.parametrize(("status", "code"), [
+    (401, "telegram_auth_failed"),   # TG-05: wrong bot token
+    (404, "telegram_auth_failed"),   # malformed token path
+    (400, "telegram_chat_rejected"),  # TG-06: chat not found
+    (403, "telegram_chat_rejected"),  # bot removed from / blocked by the chat
+    (409, "telegram_http_409"),
+])
+@pytest.mark.parametrize("operation", ["send_test", "send_report"])
+def test_telegram_http_errors_map_to_actionable_codes(monkeypatch, status, code, operation):
+    """#65 L10: 401/400 surfaced as raw telegram_http_<status>, so the UI never showed
+    its 'check Bot Token / Chat ID' guidance."""
+    monkeypatch.setenv("SIEM_TELEGRAM_BOT_TOKEN", "123456:TEST_TOKEN_SHOULD_NOT_LEAK")
+    monkeypatch.setenv("SIEM_TELEGRAM_CHAT_ID", "123456789")
+    response = Response({"ok": False, "description": "Unauthorized TEST_TOKEN_SHOULD_NOT_LEAK"})
+    response.status_code = status
+    notifier = TelegramNotifier(telegram_cfg(), session=Session(response=response))
+
+    with pytest.raises(TelegramDeliveryError) as error:
+        if operation == "send_test":
+            notifier.send_test()
+        else:
+            notifier.send_report(job_detail())
+    assert error.value.code == code
+    assert error.value.uncertain is False
+    assert "TEST_TOKEN" not in str(error.value)
+
+
+def test_pdf_upload_write_phase_gets_the_scaled_timeout(monkeypatch):
+    """#65 L11: urllib3 sends the request body under the *connect* timeout and only
+    switches to the read timeout afterwards. A fixed 5 s connect timeout aborted a
+    497 KB PDF upload with ``TimeoutError('The write operation timed out')`` on the lab
+    uplink (TG-07, job #43), recorded as uncertain telegram_network_error."""
+    monkeypatch.setenv("SIEM_TELEGRAM_BOT_TOKEN", "123456:TEST_TOKEN_SHOULD_NOT_LEAK")
+    monkeypatch.setenv("SIEM_TELEGRAM_CHAT_ID", "123456789")
+    session = Session()
+    notifier = TelegramNotifier(telegram_cfg(), session=session)
+    big_pdf = b"%PDF-1.4\n" + b"0" * 497_842
+    monkeypatch.setattr("telegram_pdf.render_pdf_report", lambda job: big_pdf)
+
+    notifier.send_report(job_detail())
+
+    _, kwargs = session.calls[0]
+    connect_timeout, read_timeout = kwargs["timeout"]
+    expected = len(big_pdf) // (8 * 1024)
+    assert read_timeout >= expected
+    assert connect_timeout >= expected, "body write runs under the connect timeout"

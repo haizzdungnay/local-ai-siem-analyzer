@@ -46,9 +46,9 @@ sudo cp DVWA/config/config.inc.php.dist DVWA/config/config.inc.php
 ## 3. FIM (File Integrity Monitoring)
 **Script:** `scripts/attacks/fim-trigger.sh`
 **Chạy trên:** Victim (.20) — KHÔNG phải từ Kali
-**Rule Wazuh dự kiến:** 550/554 theo thao tác modify/add.
+**Rule Wazuh dự kiến:** 554 (added) → 550 (modified) → 553 (deleted), cùng đường dẫn marker.
 
-Script chỉ tạo và sửa `/opt/wazuh-fim-lab/controlled-marker.txt`; không sửa `/etc/shadow`, `/etc/hosts` hoặc tài khoản hệ thống.
+Script chỉ tạo, sửa rồi xóa `/opt/wazuh-fim-lab/controlled-marker.txt`; không sửa `/etc/shadow`, `/etc/hosts` hoặc tài khoản hệ thống. Giữa mỗi bước chờ `FIM_WAIT_SECONDS` (mặc định 20 s, cho phép 15..120) để realtime FIM kịp đọc file — tạo/sửa/xóa liền nhau thì syscheckd không thấy file và không ra alert (#65 L22). Cả lượt mất khoảng 40 s.
 
 Thêm directory riêng vào block `<syscheck>` trong `/var/ossec/etc/ossec.conf`:
 ```xml

@@ -1398,3 +1398,61 @@ def test_store_never_persists_playbook_samples_or_syscheck_diff(tmp_path):
     assert group["rule_id"] == "5710" and group["count"] == 2
     assert group["syscheck_path"] == "/etc/x" and group["syscheck_diff_truncated"] is False
     assert "playbook_samples" not in group and "syscheck_diff" not in group
+
+
+@pytest.mark.parametrize("job_type", ["manual_window", "scheduled_window"])
+@pytest.mark.parametrize("channel", ["gmail", "telegram"])
+def test_worker_empty_window_never_queues_delivery(monkeypatch, tmp_path, job_type, channel):
+    """GM-09/GM-10, TG-09/TG-11: an empty window with a delivery channel sends nothing,
+    for manual and scheduled jobs alike (the lab Windows agent emits background alerts,
+    so the scheduled empty branch is hard to reproduce by hand)."""
+    store = DashboardStore(tmp_path / "dashboard.db")
+    job_id = store.create_job(
+        job_type, "2026-07-30T11:00:00.000Z", "2026-07-30T11:05:00.000Z",
+        "qwen2.5:7b", "dashboard-v3", delivery_channel=channel,
+    )
+    monkeypatch.setattr(
+        dashboard_worker, "fetch_alerts_range",
+        lambda *args, **kwargs: {"total": 0, "alerts": []},
+    )
+
+    class Service:
+        def analyze_aggregate(self, *args, **kwargs):
+            raise AssertionError("Empty window không được gọi LLM")
+
+    runtime = dashboard_worker.DashboardRuntime(
+        store, {"dashboard": {}, "wazuh_indexer": {}, "ollama": {}}, Service(),
+    )
+    runtime._run_job(store.claim_next_job())
+
+    detail = store.get_job_detail(job_id)
+    assert detail["status"] == "succeeded"
+    assert detail["delivery_channel"] == channel
+    assert detail["deliveries"] == []
+    assert store.claim_next_delivery() is None
+
+
+def test_backup_then_prune_in_the_same_second_does_not_collide(tmp_path, monkeypatch):
+    """#65 L16 (OPS-05/06): a manual backup followed by prune within the same second failed with
+    'backup da ton tai' (422) because both snapshots used a second-resolution filename."""
+    frozen = datetime(2026, 12, 16, 12, 56, 47, 123456, tzinfo=timezone.utc)
+
+    class _FrozenDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return frozen if tz else frozen.replace(tzinfo=None)
+
+    monkeypatch.setattr(dashboard_store, "datetime", _FrozenDatetime)
+    store = DashboardStore(tmp_path / "dashboard.db")
+    job = store.create_job("manual_window", "2026-01-01T00:00:00.000Z", "2026-01-01T01:00:00.000Z",
+                           "qwen2.5:7b", "dashboard-v4")
+    store.complete_job(job, "succeeded")
+    with store.transaction() as connection:
+        connection.execute("UPDATE jobs SET finished_at=? WHERE id=?", ("2020-01-01T00:00:00.000Z", job))
+
+    manual = store.create_retention_backup()
+    pruned = store.prune_terminal_jobs(retention_days=1, keep_latest=0)
+
+    assert pruned["deleted_jobs"] == 1
+    assert pruned["backup"]["filename"] != manual["filename"]
+    assert {b["filename"] for b in store.list_retention_backups()} >= {manual["filename"], pruned["backup"]["filename"]}

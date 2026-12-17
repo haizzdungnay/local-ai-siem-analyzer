@@ -910,3 +910,93 @@ def test_ar_script_preserves_stdin_line_across_heredoc_and_executes_on_posix(tmp
     assert proc_del.returncode == 0, proc_del.stderr
     proc_obs2 = subprocess.run(["bash", str(SCRIPT_PATH), "--observe", handle], capture_output=True, text=True, env=env, check=False)
     assert json.loads(proc_obs2.stdout)["state"] == "absent"
+
+
+def test_verify_waits_for_owner_metadata_after_rule_appears():
+    """#65 L15 (RUN-05/06): the AR script inserts the iptables rule before writing the owner state file,
+    and --observe reads the state file before checking iptables. A verify that lands in that window sees
+    state=applied with owner_execution_id="" and used to stop retrying -> ownership_mismatch -> uncertain
+    -> reconcile (verify details lost). Verify must keep observing until the owner is recorded."""
+    observe_outputs = iter([
+        {"state": "applied", "rule_handle": "wazuh-ai-rem:ex-r:abc", "owner_execution_id": "", "source_ip": "203.0.113.50"},
+        {"state": "applied", "rule_handle": "wazuh-ai-rem:ex-r:abc", "owner_execution_id": "ex-r", "source_ip": "203.0.113.50"},
+    ])
+    sleeps = []
+
+    class _P:
+        def __init__(self, rc, out):
+            self.returncode = rc
+            self.stdout = out
+
+    def fake_runner(cmd, **kwargs):
+        if "--observe" in cmd:
+            return _P(0, json.dumps(next(observe_outputs)))
+        return _P(0, "DROP_TIMEOUT\n")
+
+    probe = SshEndpointProbe(
+        ssh_host="198.51.100.20",
+        ssh_user="soc-probe",
+        ssh_identity_path="/tmp/probe.key",
+        traffic_probe_host="203.0.113.50",
+        traffic_probe_user="kali",
+        traffic_probe_identity_path="/tmp/kali.key",
+        runner=fake_runner,
+        verify_attempts=4,
+        sleep=sleeps.append,
+    )
+    ver = probe(action="verify", execution_id="ex-r", resource_handle="wazuh-ai-rem:ex-r:abc",
+                target_agent_id="001", source_ip="203.0.113.50")
+    assert ver["owner_execution_id"] == "ex-r"
+    assert ver["rule_present"] is True
+    assert ver["blocked_traffic"] is True
+    assert sleeps == [1.0]
+
+
+def test_verify_still_fails_closed_when_owner_never_appears():
+    class _P:
+        def __init__(self, rc, out):
+            self.returncode = rc
+            self.stdout = out
+
+    calls = []
+
+    def fake_runner(cmd, **kwargs):
+        calls.append(cmd)
+        if "--observe" in cmd:
+            return _P(0, json.dumps({"state": "applied", "rule_handle": "wazuh-ai-rem:ex-r:abc", "owner_execution_id": ""}))
+        return _P(0, "DROP_TIMEOUT\n")
+
+    probe = SshEndpointProbe(
+        ssh_host="198.51.100.20", ssh_user="soc-probe", ssh_identity_path="/tmp/probe.key",
+        runner=fake_runner, verify_attempts=3, sleep=lambda _s: None,
+    )
+    ver = probe(action="verify", execution_id="ex-r", resource_handle="wazuh-ai-rem:ex-r:abc",
+                target_agent_id="001", source_ip="203.0.113.50")
+    assert ver["owner_execution_id"] == ""
+    assert sum(1 for c in calls if "--observe" in c) == 3
+
+
+def test_wazuh_api_body_errors_report_the_wazuh_error_code_not_http_200(tmp_path):
+    """#65 L17 (OPS-07): Manager answered HTTP 200 with error=1 and failed_items[0].error.code=1707
+    ("agent is not active"); the cleanup reason said `wazuh_http_200`, which hides the real cause."""
+    _, _, _, _, _, adapter, _, fw, _ = _setup_wazuh_worker(tmp_path)
+    body_1707 = {
+        "data": {"affected_items": [], "total_affected_items": 0, "total_failed_items": 1,
+                 "failed_items": [{"error": {"code": 1707, "message": "Cannot send request, agent is not active"},
+                                   "id": ["001"]}]},
+        "error": 1,
+        "message": "AR command was not sent to any agent",
+    }
+    adapter._authenticate = lambda: "tok"
+    adapter._api_json = lambda *a, **k: (200, body_1707)
+    handle = adapter.make_resource_handle("ex-1707", "001", "203.0.113.50")
+    fw.apply_rule(execution_id="ex-1707", rule_handle=handle, target_agent_id="001",
+                  source_ip="203.0.113.50", ttl_seconds=300)
+    res = adapter.cleanup(execution_id="ex-1707", resource_handle=handle, target_agent_id="001", source_ip="203.0.113.50")
+    assert res.ok is False
+    assert res.reason == "wazuh_error_1707"
+    assert "manual_recovery_cmd" in res.details
+
+    adapter._api_json = lambda *a, **k: (500, {"error": 1, "message": "boom"})
+    res500 = adapter.cleanup(execution_id="ex-1707", resource_handle=handle, target_agent_id="001", source_ip="203.0.113.50")
+    assert res500.reason == "wazuh_http_500"

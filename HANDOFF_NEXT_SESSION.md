@@ -56,7 +56,7 @@ Nếu chuyển sang nghiệm thu lab: dùng nguyên checklist #32, chưa cần v
 - Nhãn/cảnh báo trong `summary/root_cause` không xác minh nội dung model; model vẫn có thể suy luận sai/đề nghị đóng. `B_unknown` có thể giữ low/unknown để xếp hàng, không cấp phép đóng.
 - Search hoàn chỉnh không chứng minh retention đủ hoặc snapshot chung giữa nhiều query. PIT/receipt/evaluator thuộc #14/#15.
 - Hermes điều phối qua SIEM MCP là thiết kế đã chốt, **chưa có runtime**. Backend giữ scope/identity/policy/evidence/grant/approval/execution; #14 chỉ tool đọc cố định, grant động sau #18. Không thêm generic shell/plugin tự cài để né quyền.
-- Đọc alert từ Indexer/OpenSearch `:9200`; Manager API `:55000` chỉ quản trị. Baseline GĐ4 `qwen2.5:7b`; `qwen2.5:3b` chỉ demo nhẹ.
+- Đọc alert từ Indexer/OpenSearch `:9200`; Manager API `:55000` chỉ quản trị. Baseline GĐ4 và demo dùng `qwen2.5:7b`; `qwen2.5:3b` không còn bắt buộc (`#64`).
 - Không đưa credentials hoặc IP/host/fingerprint live chưa sanitize vào tracked artifact/GitHub. Không chạy `eval/build_dataset.py`, không rewrite `eval/cases/`/`eval/expected/`, không lấy held-out để chỉnh playbook.
 - Không tự vận hành lab/notifier/executor hoặc cấp quyền ghi chỉ vì các issue code đã đóng. Subagent trong project chỉ Fable/Opus, ưu tiên Opus; nếu không có model phù hợp thì làm trực tiếp.
 

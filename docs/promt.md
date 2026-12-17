@@ -77,7 +77,7 @@ bat buoc, khong phai goi y:
 | Script attack | giu cap hien co: toi da 20 giay |
 | Cho Wazuh ingest | toi da 12-15 giay, polling doc-only co gioi han |
 | Moi Indexer request | timeout ngan, khong vuot qua 5 giay |
-| AI local | chi 1 lan goi, `qwen2.5:7b`, temperature 0, toi da 512 token, timeout toi da 45 giay |
+| AI local | chi 1 lan goi, `qwen2.5:7b`, temperature 0, toi da 2048 token (1024..2048; 512 cat cut bao cao, #65 L20), timeout toi da 45 giay |
 | Retry attack/AI | cam; chi duoc retry query trang thai/doc-only trong cap ingest |
 | Toan bo mot scenario | muc tieu <= 90 giay; khi het cap phai ket thuc minh bach |
 
@@ -123,7 +123,7 @@ worker dung dung cua so va filters. Cach lam duoc khuyen nghi:
   `fetch_alerts_window()` va detail fetch. Duy tri contract cu cho manual va
   scheduled job khong co filters.
 - Security-test job dung `qwen2.5:7b`, language `vi`, `delivery_channel=none`,
-  va LLM parameters deterministic: temperature 0, top_p 1, max_tokens 512.
+  va LLM parameters deterministic: temperature 0, top_p 1, max_tokens 2048 (#65 L20).
   Them per-job/per-security-test analysis timeout da cap neu can, thay vi de
   timeout chung 120 giay cua Ollama vuot contract.
 - Khong tao AI job khi Wazuh alert count bang 0. Day la cach tiet kiem token va
@@ -176,7 +176,7 @@ ingest_wait_seconds: 12
 ingest_poll_seconds: 2
 indexer_timeout_seconds: 5
 analysis_timeout_seconds: 45
-analysis_max_tokens: 512
+analysis_max_tokens: 2048
 ```
 
 Cap nhat `_security_tests_cfg()` de allowlist va validate type/range. Gia tri

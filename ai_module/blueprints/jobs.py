@@ -251,7 +251,8 @@ def put_schedule():
         raise ValueError("interval_seconds không hợp lệ")
     if model not in dashboard._allowed_models(cfg):
         raise ValueError("Model không thuộc dashboard.allowed_models")
-    delivery_channel = dashboard._resolve_delivery_channel(body, runtime)
+    # Tắt lịch luôn phải lưu được, kể cả khi kênh gửi đang chưa cấu hình (#65 L9).
+    delivery_channel = dashboard._resolve_delivery_channel(body, runtime, require_ready=enabled)
     current_schedule = store.get_schedule(include_llm_parameters=True)
     try:
         llm_parameters = dashboard._resolve_llm_parameters(

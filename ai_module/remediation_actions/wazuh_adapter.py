@@ -231,6 +231,18 @@ def normalize_remediation_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
     }
 
 
+def _wazuh_failure_code(status_code: int, body: dict[str, Any]) -> str:
+    """#65 L17: HTTP 200 kèm `error != 0` mang mã lỗi Wazuh trong failed_items (vd 1707 agent không active)."""
+    if status_code >= 400:
+        return f"wazuh_http_{status_code}"
+    failed = ((body.get("data") or {}).get("failed_items") or []) if isinstance(body, dict) else []
+    for item in failed:
+        code = (item.get("error") or {}).get("code") if isinstance(item, dict) else None
+        if isinstance(code, int) and not isinstance(code, bool):
+            return f"wazuh_error_{code}"
+    return f"wazuh_http_{status_code}"
+
+
 class SshEndpointProbe:
     """Opt-in SSH probe calling packaged --observe on victim and optional TCP drop test from probe host."""
 
@@ -250,6 +262,8 @@ class SshEndpointProbe:
         traffic_probe_target_port: int = 22,
         inventory: AssetInventory | None = None,
         runner: Callable[..., Any] | None = None,
+        verify_attempts: int | None = None,
+        sleep: Callable[[float], Any] | None = None,
     ):
         self.ssh_host = ssh_host.strip()
         self.ssh_port = int(ssh_port)
@@ -264,6 +278,9 @@ class SshEndpointProbe:
         self.traffic_probe_target_port = int(traffic_probe_target_port)
         self.inventory = inventory
         self._runner = runner or subprocess.run
+        # Lab thật: thử lại tối đa 4 lần; runner giả trong test: 1 lần trừ khi chỉ định.
+        self._verify_attempts = int(verify_attempts) if verify_attempts else (4 if runner is None else 1)
+        self._sleep = sleep or time.sleep
 
     @classmethod
     def from_config(
@@ -415,13 +432,16 @@ class SshEndpointProbe:
         if action == "observe":
             return self._run_remote_observe(target_host, resource_handle)
         if action == "verify":
-            attempts = 4 if self._runner is subprocess.run else 1
+            attempts = self._verify_attempts
             obs = {}
             for attempt in range(attempts):
                 obs = self._run_remote_observe(target_host, resource_handle)
-                if obs.get("state") == "applied" or attempt + 1 >= attempts:
+                # #65 L15: script AR chèn rule iptables trước rồi mới ghi file state (owner); --observe
+                # có thể thấy rule mà chưa thấy owner. Chỉ dừng khi đã có cả rule lẫn owner.
+                settled = obs.get("state") == "applied" and bool(obs.get("owner_execution_id"))
+                if settled or attempt + 1 >= attempts:
                     break
-                time.sleep(1.0)
+                self._sleep(1.0)
             admin_reachable = bool(obs.get("admin_reachable"))
             rule_present = obs.get("state") == "applied"
             owner_execution_id = str(obs.get("owner_execution_id") or "")
@@ -806,7 +826,7 @@ class WazuhBlockIpAdapter:
             return DispatchResult(
                 outcome="failed_definite",
                 idempotency_key=idempotency_key,
-                error_code=f"wazuh_http_{status_code}",
+                error_code=_wazuh_failure_code(status_code, body),
                 details={"response": body},
             )
         affected = int(((body.get("data") or {}).get("total_affected_items")) or 0)
@@ -1006,7 +1026,7 @@ class WazuhBlockIpAdapter:
             return CleanupResult(
                 ok=False,
                 removed_handle="",
-                reason=f"wazuh_http_{status_code}",
+                reason=_wazuh_failure_code(status_code, body),
                 details={"manual_recovery_cmd": manual_cmd, "resource_handle": resource_handle, "response": body},
             )
 

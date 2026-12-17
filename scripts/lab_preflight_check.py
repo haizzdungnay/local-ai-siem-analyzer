@@ -3,7 +3,7 @@
 Kiểm tra tiền trạm (preflight check) cho môi trường lab SOC:
 - Wazuh Indexer :9200 (OpenSearch cluster health, lưu trữ alert thật)
 - Wazuh Manager API :55000 (quản trị, JWT authentication, quản lý agent)
-- Ollama :11434 (LLM tags, qwen2.5:7b, qwen2.5:3b, nomic-embed-text)
+- Ollama :11434 (LLM tags, qwen2.5:7b, nomic-embed-text)
 - Victim agents (.20 Ubuntu, .40 Windows — ghi nhận trạng thái Active / Sysmon chưa xác nhận)
 """
 
@@ -28,7 +28,8 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
 
-RECOMMENDED_MODELS = ("qwen2.5:7b", "qwen2.5:3b", "nomic-embed-text")
+# qwen2.5:3b không còn bắt buộc (#64): demo, phân tích và đối chứng đều dùng qwen2.5:7b.
+RECOMMENDED_MODELS = ("qwen2.5:7b", "nomic-embed-text")
 
 
 def load_lab_config(path: Path | str) -> dict[str, Any]:

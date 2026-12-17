@@ -10,6 +10,17 @@ import dashboard
 notifications_bp = Blueprint("notifications", __name__)
 
 
+def _delivery_error(channel, exc):
+    """Return the provider's safe error code so the UI can show an actionable message.
+
+    ``exc.code`` is a fixed identifier (``gmail_auth_failed``…), never provider text,
+    credentials or addresses.
+    """
+    return jsonify({"error": f"{channel} test failed: {exc.code}", "code": exc.code}), (
+        503 if exc.uncertain else 422
+    )
+
+
 @notifications_bp.get("/api/notifications/status")
 def notification_status():
     runtime = current_app.config["DASHBOARD_RUNTIME"]
@@ -47,7 +58,7 @@ def telegram_test():
     except TelegramConfigurationError as exc:
         raise ValueError(str(exc)) from exc
     except TelegramDeliveryError as exc:
-        return dashboard._error(f"Telegram test failed: {exc.code}", 503 if exc.uncertain else 422)
+        return _delivery_error("Telegram", exc)
     return jsonify({"status": "sent", **result}), 202
 
 
@@ -81,5 +92,5 @@ def gmail_test():
     except GmailConfigurationError as exc:
         raise ValueError(str(exc)) from exc
     except GmailDeliveryError as exc:
-        return dashboard._error(f"Gmail test failed: {exc.code}", 503 if exc.uncertain else 422)
+        return _delivery_error("Gmail", exc)
     return jsonify({"status": "sent", **result}), 202

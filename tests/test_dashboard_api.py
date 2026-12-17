@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 from threading import Event
 from time import monotonic, sleep
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -9,6 +10,7 @@ import pytest
 import dashboard
 import dashboard_store
 import reader
+from dashboard_time import format_utc
 
 
 def make_cfg(tmp_path):
@@ -101,6 +103,34 @@ def test_ip_analysis_validates_window_and_returns_localized_empty_result(tmp_pat
     )
     assert too_long.status_code == 422
     assert ipv6.status_code == 422
+
+
+def test_ip_analysis_reports_indexer_failure_as_bad_gateway(tmp_path, monkeypatch):
+    """#65 L24 (DSH-06): sự cố Indexer là lỗi upstream (502), không phải request sai (422)."""
+    app = dashboard.create_app(cfg=make_cfg(tmp_path), start_runtime=False)
+
+    def down(*args, **kwargs):
+        raise reader.IndexerSearchError("Indexer request: ConnectionError")
+
+    monkeypatch.setattr(dashboard, "fetch_alerts_window", down)
+    monkeypatch.setattr(dashboard, "fetch_active_source_ips", down)
+    client = app.test_client()
+
+    manual = client.post("/api/ip-analysis", json={
+        "source_ip": "192.0.2.10", "lookback_seconds": 86400, "model": "qwen2.5:7b", "language": "vi",
+    })
+    auto = client.post("/api/ip-analysis", json={
+        "auto": True, "lookback_seconds": 86400, "model": "qwen2.5:7b", "language": "vi",
+    })
+
+    for response in (manual, auto):
+        assert response.status_code == 502
+        assert response.get_json()["error"] == "Indexer request: ConnectionError"
+        assert "Không có cảnh báo" not in response.get_data(as_text=True)
+    # Request sai vẫn là 422.
+    assert client.post("/api/ip-analysis", json={
+        "source_ip": "999.1.1.1", "lookback_seconds": 86400, "model": "qwen2.5:7b",
+    }).status_code == 422
 
 
 def test_status_tolerates_sqlite_sidecar_disappearing_during_size_check(tmp_path, monkeypatch):
@@ -1128,6 +1158,56 @@ def test_blocked_schedule_retry_and_skip_routes(tmp_path):
     assert skipped.json["next_window_start"] != before["next_window_start"]
 
 
+def test_schedule_retry_requeues_failed_job_of_blocked_window(tmp_path):
+    """#65 L23 (DSH-02): Retry phải chạy lại cửa sổ bị chặn, không chỉ đổi state.
+
+    Trước đây Retry chỉ đặt state='active'; scheduler tạo lại job cùng cửa sổ thì vướng
+    UNIQUE (job failed cũ) và lỗi bị nuốt → lịch đứng im mãi trong khi UI báo active."""
+    app = dashboard.create_app(cfg=make_cfg(tmp_path), start_runtime=False)
+    store = app.config["DASHBOARD_STORE"]
+    runtime = app.config["DASHBOARD_RUNTIME"]
+    client = app.test_client()
+    start = format_utc(datetime.now(timezone.utc) - timedelta(minutes=20))
+    store.configure_schedule(enabled=True, interval_seconds=300, model="qwen2.5:3b", next_window_start=start)
+    runtime._scheduler_tick()
+    failed = store.list_jobs(10)[0]["id"]
+    store.complete_job(failed, "failed", error="IndexerSearchError: Indexer request: ConnectionError")
+    store.block_schedule("IndexerSearchError: Indexer request: ConnectionError")
+
+    retried = client.post("/api/schedule/retry", json={})
+
+    assert retried.status_code == 200
+    assert retried.json["state"] == "active"
+    job = store.get_job(failed)
+    assert job["status"] == "pending" and job["retry_count"] == 1
+    runtime._scheduler_tick()  # cửa sổ đã có job pending: không tạo trùng, không block lại
+    assert [j["id"] for j in store.list_jobs(10) if j["job_type"] == "scheduled_window"] == [failed]
+    assert store.get_schedule()["state"] == "active"
+
+
+def test_schedule_retry_refuses_exhausted_window_and_keeps_block(tmp_path):
+    app = dashboard.create_app(cfg=make_cfg(tmp_path), start_runtime=False)
+    store = app.config["DASHBOARD_STORE"]
+    runtime = app.config["DASHBOARD_RUNTIME"]
+    client = app.test_client()
+    start = format_utc(datetime.now(timezone.utc) - timedelta(minutes=20))
+    store.configure_schedule(enabled=True, interval_seconds=300, model="qwen2.5:3b", next_window_start=start)
+    runtime._scheduler_tick()
+    failed = store.list_jobs(10)[0]["id"]
+    for _ in range(3):
+        store.complete_job(failed, "failed", error="controlled failure")
+        store.retry_job(failed)
+    store.complete_job(failed, "failed", error="controlled failure")
+    store.block_schedule("controlled failure")
+
+    retried = client.post("/api/schedule/retry", json={})
+
+    assert retried.status_code == 422
+    assert "Skip" in retried.json["error"]
+    assert store.get_schedule()["state"] == "blocked"
+    assert store.get_job(failed)["status"] == "failed"
+
+
 def test_job_export_downloads_reusable_json_with_recorded_ollama_provenance(tmp_path):
     app = dashboard.create_app(cfg=make_cfg(tmp_path), start_runtime=False)
     store = app.config["DASHBOARD_STORE"]
@@ -1826,3 +1906,57 @@ def test_operator_auth_enabled_cors_and_mutation_guards(tmp_path):
         headers={"Host": "dashboard.example.test", "Origin": tunnel_origin, "X-CSRF-Token": csrf},
     )
     assert blocked_schedule.status_code == 403
+
+
+@pytest.mark.parametrize(("channel", "error_cls", "code", "uncertain", "status"), [
+    ("gmail", "GmailDeliveryError", "gmail_auth_failed", False, 422),
+    ("gmail", "GmailDeliveryError", "gmail_network_error", True, 503),
+    ("telegram", "TelegramDeliveryError", "telegram_auth_failed", False, 422),
+    ("telegram", "TelegramDeliveryError", "telegram_timeout", True, 503),
+])
+def test_notification_test_failure_returns_safe_error_code(tmp_path, monkeypatch, channel, error_cls, code, uncertain, status):
+    """#65 L2: the UI maps ``code`` to an actionable message; without it only a generic text shows."""
+    import gmail_notifier
+    import telegram_notifier
+
+    cfg = make_cfg(tmp_path)
+    cfg["notifications"] = {channel: {"enabled": True}}
+    app = dashboard.create_app(cfg=cfg, start_runtime=False)
+    runtime = app.config["DASHBOARD_RUNTIME"]
+    module = gmail_notifier if channel == "gmail" else telegram_notifier
+    error = getattr(module, error_cls)(code, uncertain=uncertain)
+
+    def fail():
+        raise error
+
+    monkeypatch.setattr(getattr(runtime, f"{channel}_notifier"), "send_test", fail)
+    response = app.test_client().post(f"/api/notifications/{channel}/test", json={"confirm": True})
+
+    assert response.status_code == status
+    assert response.json["code"] == code
+    assert code in response.json["error"]
+
+
+@pytest.mark.parametrize("channel", ["gmail", "telegram"])
+def test_schedule_can_be_disabled_when_delivery_channel_is_not_configured(tmp_path, channel):
+    """#65 L9: stopping the schedule must never depend on the delivery channel being ready.
+
+    Seen in manual test 2026-12-16: with gmail.local.env missing, saving the schedule with
+    "Bật tự động" unticked was rejected ("Gmail chưa được cấu hình hoặc chưa bật") and the
+    schedule stayed ACTIVE, creating a failing delivery every window.
+    """
+    app = dashboard.create_app(cfg=make_cfg(tmp_path), start_runtime=False)
+    client = app.test_client()
+    base = {"interval_seconds": 300, "model": "qwen2.5:7b", "delivery_channel": channel}
+
+    enabling = client.put("/api/schedule", json={**base, "enabled": True})
+    assert enabling.status_code == 422
+    assert "chưa được cấu hình" in enabling.json["error"]
+
+    disabling = client.put("/api/schedule", json={**base, "enabled": False})
+    assert disabling.status_code == 200
+    assert not disabling.json["enabled"]
+    assert disabling.json["state"] == "idle"
+
+    invalid = client.put("/api/schedule", json={**base, "enabled": False, "delivery_channel": "sms"})
+    assert invalid.status_code == 422

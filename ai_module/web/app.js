@@ -2,6 +2,7 @@ const $ = id => document.getElementById(id);
 const state = {
   activeJob: null,
   activeJobStatus: null,
+  activeJobNeedsRefresh: false,
   activeJobData: null,
   timelineSelection: null,
   jobs: [],
@@ -52,11 +53,42 @@ function loadTheme() {
   applyTheme(saved);
 }
 
-async function api(path, options = {}) {
-  const response = await fetch(path, {headers: {'Content-Type': 'application/json'}, ...options});
+// operator_auth: mọi POST/PUT/PATCH/DELETE phải kèm X-CSRF-Token của phiên
+// (server kiểm trong _enforce_operator_auth). Token lấy từ /api/auth/status,
+// cache trong bộ nhớ trang (không lưu storage); khi server báo csrf_invalid
+// (token đã xoay vòng sau reauth/đăng nhập lại) thì lấy lại một lần rồi gửi lại.
+// Gửi lại an toàn vì request bị chặn trước handler, chưa tạo tác dụng phụ.
+const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const csrfState = {checked: false, token: null};
+async function loadCsrfToken(force = false) {
+  if (csrfState.checked && !force) return csrfState.token;
+  csrfState.checked = true;
+  csrfState.token = null;
+  try {
+    const response = await fetch('/api/auth/status', {headers: {'Accept': 'application/json'}});
+    const body = await response.json();
+    if (body && body.enabled && body.authenticated && typeof body.csrf_token === 'string' && body.csrf_token) {
+      csrfState.token = body.csrf_token;
+    }
+  } catch (_) { csrfState.token = null; }
+  return csrfState.token;
+}
+
+async function api(path, options = {}, csrfRetried = false) {
+  const method = String(options.method || 'GET').toUpperCase();
+  const mutating = MUTATING_METHODS.has(method);
+  const headers = {'Content-Type': 'application/json', ...(options.headers || {})};
+  if (mutating) {
+    const token = await loadCsrfToken();
+    if (token) headers['X-CSRF-Token'] = token;
+  }
+  const response = await fetch(path, {...options, headers});
   let body = {};
   try { body = await response.json(); } catch (_) { body = {}; }
   if (!response.ok) {
+    if (mutating && !csrfRetried && response.status === 403 && body.code === 'csrf_invalid' && await loadCsrfToken(true)) {
+      return api(path, options, true);
+    }
     const error = new Error(body.error || `HTTP ${response.status}`);
     error.code = typeof body.code === 'string' ? body.code : (typeof body.error_code === 'string' ? body.error_code : 'http_error');
     error.status = response.status;
@@ -65,11 +97,37 @@ async function api(path, options = {}) {
   return body;
 }
 
+// Job đang mở cần tải lại định kỳ khi job còn chạy HOẶC có delivery đang
+// pending/sending: job đã xong nhưng vừa bấm Gửi/Gửi lại vẫn phải cập nhật tới
+// khi delivery sang sent/failed/uncertain, nếu không UI kẹt `sending` và ẩn
+// nút Gửi lại (#65 L4).
+const IN_FLIGHT_DELIVERY = new Set(['pending', 'sending']);
+function jobNeedsRefresh(job) {
+  if (!job) return false;
+  if (['pending', 'running'].includes(job.status)) return true;
+  const deliveries = Array.isArray(job.deliveries) && job.deliveries.length
+    ? job.deliveries
+    : (job.delivery ? [job.delivery] : []);
+  return deliveries.some(delivery => IN_FLIGHT_DELIVERY.has(delivery?.status));
+}
+
+// Nhãn cột Delivery khi job chưa có bản ghi delivery: chỉ "queued" khi job còn
+// chạy; job đã kết thúc (hủy, lỗi, cửa sổ rỗng) sẽ không bao giờ tự gửi nên ghi
+// "not sent" để người vận hành không chờ một thư không tới (#65 L8).
+function pendingDeliveryLabel(job) {
+  if (!job || !job.delivery_channel || job.delivery_channel === 'none') return '—';
+  return ['pending', 'running'].includes(job.status) ? 'queued' : 'not sent';
+}
+
 const deliveryMessages = {
-  gmail_auth_failed: 'Gmail authentication failed. Check the App Password and SMTP settings.',
+  gmail_auth_failed: 'Gmail rejected the login (or closed the connection during login). Check the sender address and App Password, then retry.',
   gmail_network_error: 'Cannot connect to Gmail. Check network/DNS and try again.',
   gmail_timeout: 'Gmail timed out. Check the network and retry; delivery may be uncertain.',
-  telegram_auth_failed: 'Telegram authentication failed. Check Bot Token and Chat ID.',
+  gmail_tls_error: 'TLS handshake with Gmail failed. Check the system clock and any TLS-intercepting proxy, then retry.',
+  gmail_smtp_error: 'Gmail returned an SMTP error. Check the account and message limits, then retry.',
+  gmail_recipient_refused: 'Gmail refused the sender or recipient address. Check both addresses in Settings.',
+  telegram_auth_failed: 'Telegram rejected the Bot Token. Check the token in Telegram settings (from @BotFather), then retry.',
+  telegram_chat_rejected: 'Telegram rejected the Chat ID (chat not found, or the bot is not a member / was blocked). Check the Chat ID and that the bot is in the chat, then retry.',
   telegram_network_error: 'Cannot connect to Telegram. Check network/DNS and try again.',
   telegram_timeout: 'Telegram timed out. Check the network and retry; delivery may be uncertain.',
   telegram_provider_error: 'Telegram could not accept the PDF document. Check the chat before retrying.',
@@ -78,7 +136,15 @@ const deliveryMessages = {
   configuration: 'This channel is not fully configured. Open Settings and save valid values.',
   unsupported_channel: 'This delivery channel is not supported.',
 };
+// Lỗi phiên/quyền (operator_auth) không phải lỗi kênh gửi: hiện lý do của
+// server (vd. "Role analyst không có quyền admin_settings") thay vì câu chung
+// về cấu hình/kết nối, để người vận hành không đi kiểm tra sai chỗ (#65 L6).
+const AUTH_ERROR_CODES = new Set([
+  'unauthenticated', 'session_expired', 'session_revoked', 'role_changed',
+  'forbidden_role', 'csrf_invalid', 'account_locked', 'account_disabled',
+]);
 const deliveryMessage = (error, channel) => deliveryMessages[error?.code]
+  || (AUTH_ERROR_CODES.has(error?.code) && error?.message ? `${channel}: ${error.message}` : '')
   || `${channel} delivery failed. Check configuration and connectivity, then retry.`;
 // Compatibility markers retained for the existing UI contract tests.
 // Chi tiết alert đã lọc · Gửi lại ${label} · Xuất JSON v2 · Lọc source IP · Gửi test Telegram thất bại
@@ -600,7 +666,7 @@ function renderJobs() {
 
     const delivery = document.createElement('td');
     const deliveries = Array.isArray(job.deliveries) ? job.deliveries : (job.delivery ? [job.delivery] : []);
-    if (!deliveries.length) text(delivery, job.delivery_channel && job.delivery_channel !== 'none' ? 'queued' : '—');
+    if (!deliveries.length) text(delivery, pendingDeliveryLabel(job));
     deliveries.forEach(item => {
       const line = document.createElement('small');
       const label = item.channel === 'gmail' ? 'Gmail' : 'Telegram';
@@ -1677,6 +1743,7 @@ async function loadJob(id, reveal = false) {
   if (state.activeJob !== id) state.timelineSelection = null;
   state.activeJob = id;
   state.activeJobStatus = job.status;
+  state.activeJobNeedsRefresh = jobNeedsRefresh(job);
   state.activeJobData = job;
   $('result').classList.remove('hidden');
   text($('result-title'), `Job #${id} · ${localIso(job.window_start)} – ${localIso(job.window_end)}`);
@@ -1885,7 +1952,7 @@ $('telegram-test').addEventListener('click', async () => {
     text(message, 'Đã gửi Telegram connectivity test thành công.');
     await loadNotificationStatus();
   } catch (error) {
-    text(message, `Gửi test Telegram thất bại: ${error.message}`);
+    text(message, `Gửi test Telegram thất bại: ${deliveryMessage(error, 'Telegram')}`);
   } finally {
     delete button.dataset.loading;
     button.removeAttribute('aria-busy');
@@ -2012,7 +2079,7 @@ $('timeline-analyze').addEventListener('click', async () => {
 
 async function tick() {
   await Promise.allSettled([loadJobs(), loadSchedule(), loadStatus(), loadNotificationStatus()]);
-  if (state.activeJob && ['pending', 'running'].includes(state.activeJobStatus)) {
+  if (state.activeJob && state.activeJobNeedsRefresh) {
     await loadJob(state.activeJob).catch(() => {});
   }
 }

@@ -5,6 +5,153 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Hoàn tác lab sau đợt kiểm thử tay (17/12): tắt lịch dashboard test, bỏ `remediation` live và `retention_days` khỏi config scratch, xóa config biến thể, khôi phục `*.local.env`, gỡ khóa Kali khỏi victim, xóa script `/tmp` trên victim/Kali, xóa manifest `20261207T070027Z` chưa track.
+
+- `#63`: commit hình báo cáo đã soát (`docs/images/hinh-1-3-erd.{drawio,png}`, `hinh-2-1-kien-truc.drawio`, `hinh-2-2-luong-xu-ly.drawio`, `hinh-3-5a/5b` job #300, `hinh-3-6` job #309, `ma_tran_nham_lan.{png,svg}`, `docs/ma_tran_{co,khong}_rag.{png,svg}`) và script vẽ `docs/confusion_matrix.py`, `docs/ve_ma_tran_tach.py`. Soát: ảnh chụp đã che `[user]`/`[host]`, không IP lab; sơ đồ chỉ có `127.0.0.1`/`localhost`; ma trận khớp `eval/ab-rag-20261207.csv` (21/33) và `ab-norag` (19/33); số trên sơ đồ (29 playbook, 19 trường, 40 fact, 4.473 rule/607 technique) khớp code. Quyết định cấu hình cục bộ (Nguyên, 17/12): giữ `ollama.analysis.num_ctx: 16384`, `playbooks.trusted_admin_sources` để rỗng (giữ config như vòng đo); xóa `eval/manifests/manifest-20261207T070027Z.json` (không tài liệu nào tham chiếu).
+
+- Kiểm thử tay `#59` (`2026-12-17`): WIN-01…14 và DSH-01…13 **27/27 ✅** (11/11 P0) bằng script scratch `lab_win.py` (API dashboard test + đối chiếu Indexer) và thao tác UI; cửa sổ H02/H04 (14/12) cho WIN-07/08, noise 01/12 cho WIN-06; config biến thể ngoài repo cho WIN-08 (`trusted_admin_sources`), WIN-12, DSH-11, DSH-06 (Indexer sai cổng). Phát hiện và retest đạt L23, L24. Cập nhật `docs/manual-test-plan-20261214.md` (bảng 3.7/3.8, tiến độ, nhật ký). Plan: 122 ✅, 0 ❌, 1 ⚠️.
+
+- `#65` L24 (Minor, `DSH-06`): khi Indexer sai cổng, `POST /api/ip-analysis` trả `422` ("request sai") cho lỗi upstream vì `IndexerSearchError` kế thừa `ValueError` và rơi vào handler chung; `/api/active-ips` đã trả `502`. Thêm handler `IndexerSearchError → 502` (thông điệp đã sanitize, giữ nguyên); request sai vẫn `422`, UI vẫn báo lỗi, không hiện "không có alert". 1 test API (fail trên code cũ); suite `1268 passed, 2 skipped`.
+
+- `#65` L23 (Major, `DSH-02`): Retry lịch bị chặn chỉ đặt `state='active'`; cửa sổ chặn lịch đã có job lịch `failed` nên scheduler tạo lại job cùng (generation, cửa sổ, model, version) vướng UNIQUE và lỗi bị nuốt → lịch đứng im mãi trong khi UI báo active (lab: job #90 cửa sổ 08:31:34Z, `next_window_start` không tiến sau 60 s). `DashboardStore.unblock_schedule` nay đưa job lịch `failed` của cửa sổ `next_window_start` (cùng generation) về `pending` (`retry_count`+1) trong cùng transaction; hết 3 lượt → `422`, giữ `blocked` để operator chủ ý Skip. 2 test API (fail trên code cũ); suite `1267 passed, 2 skipped`.
+
+- Đóng issue `#60` (SEC 8/8) và `#61` (RT 16/16); đổi tiêu đề PR `#67` thành "L1–L22". Còn `#59`, `#63`, `#54`.
+
+- `SEC-08` ✅: Windows victim `.40` agent `002` Active, gửi alert (13/60 phút); **không có Sysmon** (không có service, `ossec.conf` chỉ thu Application/Security/System). Đồng bộ README, `CLAUDE.md`, `AGENTS.md` từ "Sysmon chưa xác nhận". **Nhóm SEC (#60) 8/8.** Plan: 95 ✅, 0 ❌, 1 ⚠️.
+
+- `SEC-06` ✅ (8 lần SSH sai → `5760`×7+`5763`×1, `5503`×7+`5551`×1), `SEC-07` ✅ sau L22 (`554`→`550`→`553` đúng marker, cách 20 s). Nhóm SEC 7/8, còn `SEC-08` (P2). Plan: 94 ✅, 0 ❌, 1 ⚠️.
+
+- `#65` L22 (Minor): `scripts/attacks/fim-trigger.sh` tạo, sửa rồi để `trap EXIT` xóa marker trong vài mili-giây; realtime FIM không kịp đọc file nên **không có alert nào** cho `/opt/wazuh-fim-lab/controlled-marker.txt` (`SEC-07`, 15 phút chỉ có nhiễu CUPS), dù script in "File giữ tới khi alert được thu". Nay chờ `FIM_WAIT_SECONDS` (mặc định 20 s, 15..120) sau khi tạo và sau khi sửa → 554, 550, rồi 553 khi xóa; cập nhật `docs/attacks.md`. Test mới `tests/test_attack_scripts.py` chạy script thật với `sleep`/`id` giả (fail trên script cũ); suite `1265 passed, 2 skipped`.
+
+- Nhóm `SEC` (#60) `SEC-01`…`05` ✅: catalog 18 (4 có telemetry contract), không nhận input tùy ý, chạy tuần tự, 4/4 kịch bản `detected` sau L19–L21 (job #66–#69). Còn `SEC-06`…`08`. Plan: 92 ✅, 0 ❌, 1 ⚠️.
+
+- `#65` L21 (Major): quality gate Security Tests chưa từng cho `detected` với model thật — sau L19/L20 cả 4 kịch bản có alert đúng rule và báo cáo đầy đủ nhưng vẫn `analysis_partial` vì qwen2.5:7b chép sai prefix `WAZUH_EVIDENCE` (vd `2026-18:12.978Z`) và không nhắc lại count + rule + cửa sổ ở mọi mục. Nay `analysis_service.ground_security_report` do **server** viết prefix và một observed fact chuẩn từ aggregate Indexer (`security-grounding-v1`, ghi `provenance.security_evidence_grounding`; không áp cho `local_fallback`); gate vẫn kiểm phần model viết: narrative không chung chung, findings/facts/inferences của model phải nêu ít nhất một rule ID quan sát được, **mới:** không được trích rule ID ngoài evidence, inferences/uncertainties/limitations không rỗng/placeholder, MITRE chỉ trong evidence. Phát lại trên 5 báo cáo thật (job #59, #62–#65): 5/5 qua gate. Prompt không đổi. 3 test mới (2 fail trên code cũ); suite `1264 passed, 2 skipped`.
+
+- `#65` L20 (Major): đường AI của Security Tests bị khóa `analysis_max_tokens = 512`; qwen2.5:7b viết báo cáo JSON tiếng Việt vượt 512 token → `done_reason=length`, `eval_count=512`, JSON cụt → fallback "Không thể tạo báo cáo hợp lệ" (job `brute-force`, `xss-reflected` ở `SEC-05`). Nay mặc định 2048, cho phép 1024..2048; giá trị 512 trong config bị từ chối khi khởi động với thông báo rõ (fail-loud thay vì cắt im lặng). Cập nhật `config.example.yaml`, `docs/promt.md`. **Config cục bộ đang ghi `analysis_max_tokens: 512` phải đổi sang 2048, nếu không dashboard/`Star.py` không khởi động.** 1 test mới (fail trên code cũ); suite `1261 passed, 2 skipped`.
+
+- `#65` L19 (Major): Security Tests đóng băng cận phải cửa sổ tương quan `min(END_UTC+10s, now)` trước lần poll đầu, trong khi Wazuh gắn `timestamp` lúc Manager ingest (sau khi script trả về) → alert đến trễ ~0,5 s nằm ngoài cửa sổ ở mọi lần poll, run kết thúc `no_matching_alert` dù Indexer có alert (`api`/`31101`, `SEC-05`). Nay tính lại cận phải theo đồng hồ ở mỗi lần poll (vẫn chặn ở `END_UTC+10s`) và cập nhật `analysis_window_end`. 1 test mới (fail trên code cũ); suite `1260 passed, 2 skipped`.
+
+- `RT-01` ✅ (`Star.py` trên config/DB chính đã sao lưu: `Wazuh Indexer: ok`, UI 8765, `Ctrl+C` thoát sạch `rc=0`). **Nhóm RT (#61) 16/16**. Plan: 87 ✅, 0 ❌, 1 ⚠️.
+
+- `RT-08` ✅ (dashboard chỉ nghe loopback, Kali timeout), `RT-15` ✅ (freeze manifest tạo được, báo drift đúng `window_facts.py`, `--check-services` khớp digest). Nhóm RT 15/16, còn `RT-01`. Plan: 86 ✅, 0 ❌, 1 ⚠️.
+
+- Nhóm `RT` (#61) 13/16 ✅: `RT-02`…`07`, `RT-09`…`14`, `RT-16` (script scratch `lab_rt.py`; RT-05/12/13 từ bằng chứng GM-10/OPS-06/OPS-05). RT-04 phát hiện L18, retest đạt; RT-11 job #58 qwen2.5:7b không làm theo payload injection. Còn `RT-01`, `RT-08`, `RT-15`. Plan: 84 ✅, 0 ❌, 1 ⚠️.
+
+- `#65` L18 (Major): `operator_auth.authenticate` ghi audit `login_failed` cho tài khoản đang khóa (`account_locked`, 429) hoặc bị vô hiệu (`account_disabled`, 403) rồi `raise` mà không `commit`, nên `store.transaction()` rollback mất dòng audit — brute-force tiếp diễn trong thời gian khóa không để dấu vết. Nay commit trước khi raise. Phát hiện ở `RT-04`. 1 test mới (fail trên code cũ); suite `1259 passed, 2 skipped`.
+
+- `#63`: chốt nguồn demo — mở job `#292`/`#300` của DB chính, live chỉ từ tag `bcbv-20261208`; giữ bằng chứng cũ, bảng kiểm thử tay chỉ là bằng chứng nghiệm thu.
+
+- Đóng issue `#55`, `#56`, `#57`, `#58` (tick đủ ca, comment tổng kết kết quả và lỗi #65 liên quan).
+
+- Nhóm `#58` xong 22/22: `OPS-07` đạt (cleanup thất bại → `manual_recovery_cmd` gỡ đúng handle, không `iptables -F`). Plan: 71 ✅, 0 ❌, 1 ⚠️.
+
+- `#65` L17 (Minor): lỗi Wazuh Manager trả HTTP 200 nhưng `error=1` (vd `1707` agent không active) được ghi là `wazuh_error_<code>` thay vì `wazuh_http_200` ở cả dispatch và cleanup; HTTP ≥ 400 vẫn là `wazuh_http_<status>`. Phát hiện ở `OPS-07`. 1 test mới (fail trên code cũ).
+
+- `FLT-07` đạt: đổi inventory `rev-1`→`rev-2` giữa Confirm và lúc thực thi → `paused_for_reapproval` (`inventory_state_drift`), không dispatch. Plan: 70 ✅, 0 ❌, 1 ⚠️.
+
+- `FLT-10` ✅ kèm ghi chú: bằng chứng live `exec-af88…` (uncertain → reconcile qua `--observe` → cleanup, không retry mù) + unit test nhánh timeout; Nguyên đồng ý. Plan: 69 ✅, 0 ❌, 1 ⚠️.
+
+- `OPS-12` đạt: restart dashboard giữa TTL, execution live vẫn cleanup đúng hạn. Plan: 68 ✅, 0 ❌, 1 ⚠️.
+
+- Nhóm `#58`: `OPS-01`…`06`, `OPS-08`…`11` đạt (kill switch, revoke-all, hạ quyền, backup/prune/restore + recovery, grant, MCP chỉ đọc và đề xuất plan); L16 retest đạt. Plan: 67 ✅, 0 ❌, 1 ⚠️.
+
+- `#65` L16 (Minor): backup tự đặt tên (`retention-<giây>.db`) không còn trùng khi tạo hai bản trong cùng một giây (backup tay rồi prune ngay → `422 backup da ton tai`); thêm hậu tố `-2`, `-3`… Tên do người dùng chỉ định vẫn từ chối nếu trùng. Phát hiện khi chạy thử `OPS-05`/`OPS-06`. 1 test mới (fail trên code cũ).
+
+- Nhóm `#58`: `FLT-01`…`FLT-06`, `FLT-08`, `FLT-09` đạt (script scratch `lab_flt.py` gọi API thật; Reject, hết hạn, sai quyền, sai người, hash cũ, trùng version, evidence cũ, confirm đồng thời). Plan: 57 ✅, 0 ❌, 1 ⚠️.
+
+- Nhóm `#57` xong 16/16: `RUN-09` (chặn IP bảo vệ → `422 protected_source_ip`, 0 dispatch) và `RUN-10` (ledger đủ 5 sự kiện) đạt. Plan: 49 ✅, 0 ❌, 1 ⚠️.
+
+- `#65` L15 retest đạt (`RUN-06` ✅: verify trực tiếp `verified=true`, đủ 4 cờ, không qua reconcile); `RUN-08` ✅ (cleanup tay trước TTL). Plan: 47 ✅, 0 ❌, 1 ⚠️.
+
+- `RUN-05` (chặn live: Kali timeout, đường quản trị thông, 1 rule DROP) và `RUN-07` (cleanup TTL, rule gỡ, `--observe` absent) đạt; `RUN-06` ❌ do L15 (đã sửa, chờ retest). Ghi lượt dry-run thứ hai `plan-21f2…` do Nguyên tự nộp/duyệt. Plan: 45 ✅, 1 ❌, 1 ⚠️.
+
+- `#65` L15 (Minor): `SshEndpointProbe` verify chờ đủ cả rule lẫn `owner_execution_id` trước khi kết luận. Script AR chèn rule iptables trước rồi mới ghi file state, `--observe` có thể thấy rule mà owner rỗng → verify trả `ownership_mismatch` → `uncertain` → reconcile (`execution.result` mất `verify.details`). Thêm tham số `verify_attempts`/`sleep` để test; vẫn fail-closed nếu owner không xuất hiện. Phát hiện ở `RUN-05`/`RUN-06`. 2 test mới (fail trên code cũ).
+
+- `#65` L14 retest đạt; `RUN-04` ✅ (thẻ hiện Snapshot SHA-256 và receipt `query_ssh_failures@1.1.0`). Plan: 43 ✅, 0 ❌, 1 ⚠️.
+
+- `RUN-02`, `RUN-03` đạt (dry-run `simulated=true`, 0 rule trên victim; Step-Up sai bị từ chối, đúng thì xoay phiên/CSRF). `RUN-04` ❌ do L14 (đã sửa, chờ retest). Plan: 42 ✅, 1 ❌, 1 ⚠️.
+
+- `#65` L14 (Major): thẻ duyệt `/approvals` hiển thị **Bằng chứng cho phép (Evidence refs)**: `evidence_snapshot_sha256` và từng receipt (`receipt_id`, `tool_id@version`, `receipt_sha256` rút gọn). `build_plan_view` thêm khối chỉ đọc `evidence` lấy từ `canonical_payload`; asset `?v=approval-20261216-1`. Phát hiện ở `RUN-04` (thẻ chỉ có dòng "Đầy đủ bằng chứng", không có ref). 1 test mới (fail trên code cũ).
+
+- `RUN-01` đạt: không có khối `remediation` → `enabled: false`; confirm trả `403 remediation_disabled`. Plan: 40 ✅, 0 ❌, 1 ⚠️.
+
+- `#65` L13 retest đạt (job #56: nhóm 5715 ngoài ngân sách không còn `investigation_evidence`; 2 target giữ nguyên).
+
+- `INV-06` đạt (job #55: 3 nhóm ứng viên → 2 target, mỗi target 4/4 truy vấn); nhóm INV 6/6. Ghi phát hiện L13. Plan: 39 ✅, 0 ❌, 1 ⚠️.
+
+- `#65` L13 (Major): bằng chứng điều tra không còn gắn sang nhóm cùng rule nằm ngoài ngân sách target. `attach_investigation_to_findings` chỉ khớp theo `group_key`; fallback theo rule chỉ khi finding không có `group_key` và rule đó có đúng một target. Phát hiện ở `INV-06` (job #55: nhóm 5715 từ IP thứ hai hiện receipt của nhóm 5715 từ Kali). 2 test mới (fail trên code cũ).
+
+- `INV-05` đạt: `retention_days: 1` → job #54 target 5715 `partial`/`abstain_needs_evidence`, warning `investigation_evidence_incomplete`; vế Indexer lỗi che bằng unit test (không tách được khi chạy tay). Plan: 38 ✅, 0 ❌, 1 ⚠️.
+
+- `INV-04` đạt (job #53: cửa sổ có alert nhưng không có 5715/5760 → `timings_ms.investigation = null`, không có khối điều tra). Plan: 37 ✅, 0 ❌, 1 ⚠️.
+
+- Nhóm điều tra (`#57`): `INV-01`, `INV-02`, `INV-03` đạt (3/3 P0). Job #51 target 5760 và job #52 target 5715 đều `evidence_complete`, 4 receipt; export job #52 không chứa raw log; `timings_ms.investigation` đo riêng khỏi `prompt`. Plan: 36 ✅, 0 ❌, 1 ⚠️.
+
+- `GM-05`: ghi chú đề xuất sửa kỳ vọng cho đúng hành vi Gmail (chưa sửa, giữ ⚠️ theo quyết định của Nguyên).
+
+- `GM-05`: ghi bằng chứng bounce bất đồng bộ (thư "Address not found", `550 5.1.1`) vào plan.
+
+- Nhóm Gmail (`#56`) xong: `GM-11` đạt sau L12; `GM-05` ⚠️ Blocked (smtp.gmail.com không từ chối RCPT đồng bộ), thêm test `test_refused_recipient_or_sender_maps_to_recipient_refused` che nhánh `gmail_recipient_refused`. Plan: 33 ✅, 0 ❌, 1 ⚠️.
+
+- Sửa `#65` L12 (hồi quy của L3): trong bước đăng nhập SMTP, `SMTPServerDisconnected` có `__context__` là `OSError` (smtplib bọc lỗi socket khi gửi/nhận) giờ báo `gmail_network_error` (uncertain); chỉ khi Gmail đóng kết nối sạch sau AUTH mới báo `gmail_auth_failed`. Trước đó rút dây mạng lúc gửi (GM-11) bị báo `gmail_auth_failed` và UI bảo kiểm App Password.
+  - Test `test_login_disconnect_distinguishes_rejected_password_from_network_loss` (ca mất mạng fail trên code cũ).
+
+- Nhóm Telegram (`#55`) hoàn tất 14/14: thêm `TG-11` (lịch: job #49 gửi 1 tin, job #50 rỗng `not sent`), `TG-12` (mất mạng → `uncertain`, không tự retry, **Retry** sau khi kiểm chat gửi được), `TG-14` (job 1.179 alert, PDF 590,5 KB, Alert map 37 cột). Plan: 32 ✅, 0 ❌.
+
+- Kiểm thử tay nhóm Telegram (`#55`, `2026-12-16`): đủ 9/9 ca P0 (`TG-02`…`TG-10`, `TG-13`) sau khi sửa L9–L11; plan tổng 29 ✅, 0 ❌.
+
+- Sửa `#65` L11: upload PDF Telegram (`sendDocument`) dùng timeout đã co giãn theo kích thước cho **cả** pha kết nối/ghi body lẫn pha đọc. urllib3 ghi body dưới *connect timeout* rồi mới đổi sang read timeout, nên trước đó `timeout=(5, scaled)` làm PDF 497 KB (job #43, 205 alert) thất bại sau ~7 s với `TimeoutError('The write operation timed out')` → `uncertain · pdf · telegram_network_error`, không tự retry. Bản sửa read timeout trước đây không có tác dụng cho pha ghi.
+  - Test `test_pdf_upload_write_phase_gets_the_scaled_timeout` (fail trên code cũ); test cũ đổi kỳ vọng `(5, 45)` → `(45, 45)`.
+
+- Sửa `#65` L10: lỗi HTTP 4xx của Telegram được đổi sang mã có hướng dẫn — 401/404 → `telegram_auth_failed` (token sai), 400/403 → `telegram_chat_rejected` (chat ID sai, bot không ở trong chat/bị chặn); nút **Gửi test Telegram** hiển thị qua `deliveryMessage` như Gmail. Trước đó UI chỉ hiện mã thô `telegram_http_401`/`telegram_http_400` và câu hướng dẫn `telegram_auth_failed` trong `app.js` không bao giờ được dùng.
+  - Test: 10 tổ hợp mã HTTP × `send_test`/`send_report` (8 fail trên code cũ) + 1 test UI (fail trên code cũ).
+
+- Sửa `#65` L9: `PUT /api/schedule` với `enabled=false` không còn đòi kênh gửi đã cấu hình (`_resolve_delivery_channel(..., require_ready=enabled)`); trước đó khi `gmail.local.env` thiếu, **tắt lịch** bị từ chối "Gmail chưa được cấu hình hoặc chưa bật" và lịch vẫn `ACTIVE`, mỗi cửa sổ tạo một delivery lỗi. Bật lịch vẫn kiểm kênh như cũ.
+  - Test `test_schedule_can_be_disabled_when_delivery_channel_is_not_configured` (Gmail/Telegram, fail trên code cũ).
+
+- `HANDOFF.md`: ghi điểm dừng đợt kiểm thử tay `2026-12-15` và các bước tiếp tục `2026-12-16`.
+
+- `GM-10` (gửi theo lịch) đạt trên code mới sau khi sửa L7/L8; thêm test `test_worker_empty_window_never_queues_delivery` (job thủ công và theo lịch, Gmail/Telegram, cửa sổ rỗng không tạo delivery). Plan: 19 ✅, 0 ❌.
+
+- Sửa `#65` L8: cột **Delivery** trong lịch sử job chỉ ghi `queued` khi job còn `pending`/`running`; job đã kết thúc mà không có delivery (bị hủy, lỗi, cửa sổ rỗng) ghi `not sent` thay vì `queued` mãi mãi (`pendingDeliveryLabel` trong `web/app.js`). Test 7 trạng thái (fail trên code cũ).
+
+- Sửa `#65` L7: `window_investigation._execute_pilot_queries` truyền danh sách rỗng thay vì `None` khi target điều tra (rule 5715/5760) thiếu srcip hoặc username, và bắt `InvestigationError` khi mở scope để ghi target `unanswered` thay vì làm thất bại cả job. Trước đó job cửa sổ (kể cả theo lịch) `failed` với `InvestigationError: allowed_source_ips must be a sequence of IPv4 strings` và lịch dừng chờ **Thử lại**/**Bỏ qua**. Tag `bcbv-20261208` chưa có module này nên không bị ảnh hưởng.
+  - Test: 3 tổ hợp thiếu srcip/username + 1 test lỗi scope giả lập (4 test, đều fail trên code cũ).
+
+- Kiểm thử tay nhóm Gmail (`#56`): đủ 9/9 ca P0 đạt (`GM-01`, `GM-09` job bị hủy, `GM-12` DB/WAL/export không lưu nội dung thư); tổng plan 18 ✅, 0 ❌.
+
+- Retest tay sau `#64`/`#65` (`2026-12-15`): `PRE-03`, `GM-02`, `GM-04`, `GM-07`, giao diện `GM-08` đạt trên `fix/65-manual-test-findings` với `operator_auth` bật; plan ghi tổng 15 ✅, 0 ❌.
+
+- Sửa `#65` L6: khi request thông báo bị chặn vì phiên/quyền (`forbidden_role`, `session_expired`, `csrf_invalid`…), UI hiện lý do của server (vd. "Role analyst không có quyền admin_settings") thay vì câu chung "check configuration and connectivity". Test `test_delivery_errors_from_auth_show_the_server_reason_not_connectivity` (fail trên code cũ).
+
+- Ghi quyết định dữ liệu thông báo (`#54`/`GM-07`): báo cáo Gmail/Telegram giữ hostname tài sản (định danh nội bộ cần cho triage), chỉ che IP, email và secret; tên máy gửi trong header `Received` cũng giữ nguyên.
+
+- Sửa `#65` L5: `_SECRET_RE` (`telegram_notifier.py`, dùng chung cho Gmail/Telegram) chỉ coi từ khóa credential là cặp khóa/giá trị khi có `:`, `=`, ` is ` hoặc `Bearer <token>`; một khoảng trắng trần không còn đủ. Trước đó `T1110.001 Password Guessing` thành `Password=[redacted]` trong thư/caption (cả `Password Spraying`, `Token Impersonation`, `Session Cookie`).
+  - Test: 5 tên kỹ thuật giữ nguyên (fail trên code cũ), 7 mẫu credential vẫn bị che.
+
+- Sửa `#65` L4: dashboard tiếp tục tải lại job đang mở khi job còn chạy **hoặc** có delivery `pending`/`sending` (`jobNeedsRefresh` trong `web/app.js`, `tick()` mỗi 2 giây). Trước đó sau **Gửi Gmail/Telegram** hoặc **Gửi lại** trên job đã xong, UI kẹt `sending`/`pending` và ẩn nút **Gửi lại** tới khi mở lại job.
+  - Test `test_open_job_keeps_refreshing_while_a_delivery_is_in_flight` (8 trạng thái, fail trên code cũ).
+
+- Sửa `#65` L3: `gmail_notifier._send_message` xếp các nhánh `smtplib.SMTPException` trước `(TimeoutError, OSError)` ở cả 3 bước kết nối/đăng nhập/gửi (vì `SMTPException` là lớp con của `OSError`, trước đây mọi lỗi SMTP bị gắn `gmail_network_error`). Gmail đóng kết nối sau AUTH khi App Password sai (`SMTPServerDisconnected` trong `login`) nay báo `gmail_auth_failed`, không `uncertain`. UI thêm thông báo cho `gmail_tls_error`, `gmail_smtp_error`, `gmail_recipient_refused`.
+  - Test `test_smtp_errors_are_classified_before_generic_os_errors` (8 trường hợp; 5 fail trên code cũ, 3 giữ hành vi mạng).
+
+- Sửa `#65` L2: `POST /api/notifications/gmail/test` và `/telegram/test` khi lỗi trả thêm trường `code` (mã an toàn như `gmail_auth_failed`), để UI hiện thông báo đúng nguyên nhân thay vì câu chung "delivery failed". Test `test_notification_test_failure_returns_safe_error_code` (4 trường hợp, fail trên code cũ).
+
+- Sửa `#65` L1: `ai_module/web/app.js` và `test.js` gắn `X-CSRF-Token` cho mọi POST/PUT/PATCH/DELETE khi `operator_auth` bật (token lấy từ `/api/auth/status`, cache trong bộ nhớ trang; gặp `csrf_invalid` thì lấy lại token một lần rồi gửi lại). Trước đó dashboard chính và trang Security Tests bị chặn mọi thao tác ghi khi bật đăng nhập.
+  - Test hành vi `tests/test_dashboard_csrf_js.py` chạy đúng hàm `api()` trong Node với `fetch` giả (8 test; 4 test tái hiện fail trên code cũ).
+
+- Ghi kết quả kiểm thử tay đợt `2026-12-15` (`#54`) vào `docs/manual-test-plan-20261214.md`: bảng phiên bản, `PRE-01`…`08`, `TG-01`, `GM-03`/`04`/`06`/`07`/`08`/`09`, bảng tiến độ và nhật ký. Tổng 11 ✅, 3 ❌ (`PRE-03` → `#64`; `GM-04`, `GM-07` → `#65`). Lỗi phát hiện gom vào `#65` (L1–L5).
+
+- Sửa `#64`: model chính là `qwen2.5:7b`; `qwen2.5:3b` không còn bắt buộc. `scripts/lab_preflight_check.py` đổi `RECOMMENDED_MODELS` thành `("qwen2.5:7b", "nomic-embed-text")` nên preflight không còn WARN khi máy không có 3b; `ai_module/config.example.yaml` mặc định `qwen2.5:7b`; đồng bộ `README.md`, `docs/setup.md`, `CLAUDE.md`, `AGENTS.md`, `HANDOFF_NEXT_SESSION.md`, `KE_HOACH.md` (dòng LLM, ước tính RAM).
+  - Test `tests/test_lab_preflight_check.py` thêm 2 test (fail trên code cũ).
+
+- `#63` (phần làm được trên repo): `.gitignore` thêm `eval/tmp-timing.csv`, `eval/local-backup-*/`, `.venv-train/`, `Claude outputs/`; `KE_HOACH.md` đồng bộ cấu hình máy (i7-12700, RTX 5070 Ti 16 GB, 32 GB RAM, Windows 11 theo Bảng 1.5 báo cáo BCBV), giữ ghi chú cấu hình ban đầu. Các mục còn lại của `#63` chờ quyết định (xem `HANDOFF.md`).
+
+- Sửa `#62`: `scripts/freeze_manifest.py` băm thêm các file quyết định kết quả cửa sổ, kết quả lưu/xuất và hiển thị (`RESULT_FILES`): `ai_module/window_facts.py`, `auth_attempts.py`, `window_investigation.py`, `investigation_service.py`, `dashboard_time.py`, `dashboard_worker.py`, `dashboard_reports.py`, `main.py`, `web/app.js`. Lý do chọn/không chọn từng module ghi ngay trong comment của script.
+  - `--verify` trên manifest cũ (thiếu các entry mới) không crash: mỗi file mới được theo dõi chỉ sinh `NOTE ... manifest không có entry`, không tính là drift.
+  - Ghi chú phạm vi: các vòng đo trước vẫn được `git.head` và `git.dirty` bảo vệ (sửa file đã track nào cũng làm đổi HEAD hoặc dirty); `#62` bổ sung drift theo từng file cho nhóm file trên.
+  - Test hồi quy `tests/test_freeze_manifest.py` (10 test mới, đều fail trên code cũ).
+
 - Thêm kế hoạch kiểm thử tay toàn bộ tính năng sau `#47`–`#52`: `docs/manual-test-plan-20261214.md` (123 ca, 72 ca P0, nhóm `PRE`/`TG`/`GM`/`INV`/`RUN`/`FLT`/`OPS`/`WIN`/`DSH`/`SEC`/`RT`). Mỗi ca có bước làm, kỳ vọng, ưu tiên, cột trạng thái/bằng chứng/issue; kèm bảng tiến độ theo đợt, tiêu chí hoàn thành và nhật ký từng ngày. Ưu tiên thông báo Telegram/Gmail và agent vận hành (điều tra → duyệt 2 bước → Active Response → rollback, ca lỗi, khẩn cấp, grant, MCP).
   - Mẫu báo cáo lỗi bắt buộc (Mục 4): tiêu đề `[Test][<MÃ-CA>]`, thang mức độ `Blocker`…`Trivial`, trường bắt buộc, checklist che dữ liệu, quy trình xử lý lỗi. Thêm issue template GitHub `.github/ISSUE_TEMPLATE/manual-test-bug.md` cùng nội dung (nhãn `bug`).
   - Issue theo dõi `#54`, issue con `#55` (Telegram), `#56` (Gmail), `#57` (agent: điều tra + luồng chính), `#58` (agent: ca lỗi, khẩn cấp, grant, MCP), `#59` (phân tích cửa sổ + dashboard), `#60` (Security Tests), `#61` (runtime, auth/RBAC, bảo mật, bảo trì), `#62` (`freeze_manifest.py` thiếu file theo dõi, nhãn `bug`), `#63` (chốt tài liệu bảo vệ và cấu hình cục bộ, nhãn `documentation`); tất cả gán `Trnguyn`.

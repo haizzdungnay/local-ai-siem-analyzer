@@ -581,6 +581,50 @@ def security_test_summary_prefix(aggregate: dict) -> str:
     return trusted_wazuh_summary_prefix(evidence) if evidence else ""
 
 
+# A model-written copy of the trusted prefix (possibly with a mangled timestamp) at the start of the summary.
+_MODEL_EVIDENCE_PREFIX_RE = re.compile(r"^\s*WAZUH_EVIDENCE\b.*?window_utc=\S*?\.(?=\s|$)", re.S)
+
+
+def security_trusted_fact(evidence: dict, language: str = "vi") -> str:
+    """One canonical observed fact, written by the server from the bounded Wazuh aggregate."""
+    rules = ",".join(evidence["rule_ids"])
+    window = f"{evidence['window_start']}..{evidence['window_end']}"
+    if language == "en":
+        return (f"Wazuh recorded {evidence['total_alerts']} alert(s), rule_ids={rules}, "
+                f"in UTC window {window} (server-verified).")
+    return (f"Wazuh ghi nhận {evidence['total_alerts']} alert, rule_ids={rules}, "
+            f"trong cửa sổ UTC {window} (dữ kiện do server xác minh).")
+
+
+def ground_security_report(result: dict, evidence: dict, language: str = "vi") -> tuple[dict, dict]:
+    """Write trusted Wazuh metadata with code instead of asking the model to copy it (#65 L21).
+
+    qwen2.5:7b copied the long UTC timestamps of the required prefix wrongly (e.g. dropping the date),
+    so reports failed the evidence gate even when the narrative was grounded. The prefix and one
+    observed fact now come from the server; the model's own narrative is kept verbatim after them and
+    the quality gate still checks it.
+    """
+    prefix = trusted_wazuh_summary_prefix(evidence)
+    summary = result.get("summary") if isinstance(result.get("summary"), str) else ""
+    model_prefix_exact = summary.startswith(prefix)
+    narrative = summary[len(prefix):] if model_prefix_exact else _MODEL_EVIDENCE_PREFIX_RE.sub("", summary, count=1)
+    narrative = narrative.strip()
+    grounded = dict(result)
+    grounded["summary"] = f"{prefix} {narrative}".strip()
+    basis = dict(result.get("assessment_basis") or {})
+    fact = security_trusted_fact(evidence, language)
+    observed = [item for item in basis.get("observed_facts") or [] if isinstance(item, str) and item != fact]
+    basis["observed_facts"] = [fact, *observed]
+    grounded["assessment_basis"] = basis
+    return grounded, {
+        "version": "security-grounding-v1",
+        "prefix_source": "server",
+        "model_prefix_exact": model_prefix_exact,
+        "model_prefix_replaced": (not model_prefix_exact) and narrative != summary.strip(),
+        "observed_fact_source": "server",
+    }
+
+
 def format_window_for_llm(
     aggregate: dict,
     *,
@@ -1560,6 +1604,9 @@ class AnalysisService:
             result, _sample_log_redactors(aggregate),
         )
         provenance = dict(provenance)
+        if trusted_evidence is not None and provenance.get("output_origin") != "local_fallback":
+            result, provenance["security_evidence_grounding"] = ground_security_report(
+                result, trusted_evidence, language)
         budget = provenance.get("context_budget", {})
         budget_status = budget.get("status")
         submitted = budget_status != "blocked"

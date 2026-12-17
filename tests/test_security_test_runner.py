@@ -25,7 +25,7 @@ def _runner_config(tmp_path, *, enabled=True):
             "ingest_poll_seconds": 1,
             "indexer_timeout_seconds": 5,
             "analysis_timeout_seconds": 45,
-            "analysis_max_tokens": 512,
+            "analysis_max_tokens": 2048,
         }
     }
 
@@ -455,3 +455,84 @@ def test_ingest_poll_uses_bounded_15_second_default_and_last_in_budget_read(tmp_
     assert sleeps == [2, 2, 2, 2, 2, 2, 2]
     assert len(queued) == 1
     assert run["phase"] != "no_alert"
+
+
+def test_window_end_follows_the_wall_clock_so_late_ingested_alerts_are_found(tmp_path, monkeypatch):
+    """SEC-05 (#65 L19): Wazuh stamps `timestamp` at manager ingest, after the script returns.
+
+    The window end used to be frozen at min(END_UTC + 10 s, now) before the first poll, so an alert
+    ingested 0.5 s later stayed outside the window for every poll and the run ended `no_alert`.
+    """
+    from datetime import timedelta
+
+    runner = runner_module.SecurityTestRunner(_runner_config(tmp_path), store=object(), runtime=object())
+    attack_end = datetime(2026, 12, 16, 14, 57, 8, tzinfo=timezone.utc)
+    alert_ts = attack_end + timedelta(seconds=2, milliseconds=784)   # manager ingest time
+    clock = {"mono": 0.0}
+    wall = lambda: attack_end + timedelta(seconds=2.245 + clock["mono"])  # noqa: E731
+    ends, queued = [], []
+
+    def sleep(seconds):
+        clock["mono"] += seconds
+
+    def fetch(_start, end, _rules, *, request_timeout_seconds=None):
+        ends.append(end)
+        return {"total": 1, "rule_buckets": [{"rule_id": "31101"}]} if end >= alert_ts else {"total": 0}
+
+    monkeypatch.setattr(runner_module.time, "monotonic", lambda: clock["mono"])
+    monkeypatch.setattr(runner_module.time, "sleep", sleep)
+    monkeypatch.setattr(runner_module, "datetime", type("FrozenDT", (datetime,), {
+        "now": classmethod(lambda cls, tz=None: wall())}))
+    monkeypatch.setattr(runner, "_fetch_evidence", fetch)
+    monkeypatch.setattr(runner, "_queue_ai_job", lambda run, fetched: queued.append(run["analysis_window_end"]))
+    run = {
+        "id": "d" * 32, "scenario_id": "api", "status": "running", "phase": "running_script",
+        "analysis_window_start": None, "analysis_window_end": None, "finished_at": None,
+    }
+
+    runner._correlate_and_queue(run, attack_end)
+
+    assert run["phase"] != "no_alert"
+    assert len(queued) == 1
+    assert ends[0] < alert_ts <= ends[-1] <= attack_end + timedelta(seconds=10)
+    assert queued[0] == runner_module.format_utc(ends[-1])
+
+
+def test_security_test_output_budget_fits_a_full_qwen7b_report(tmp_path):
+    """SEC-02/05 (#65 L20): 512 output tokens cut qwen2.5:7b reports (done_reason=length, eval_count=512).
+
+    The truncated JSON fell back to "Không thể tạo báo cáo hợp lệ". A 512 budget must now be refused
+    loudly, and both the validated default and the runner default must leave room for a full report.
+    """
+    import pytest
+    import dashboard
+
+    base = {k: v for k, v in _runner_config(tmp_path)["security_tests"].items() if k != "analysis_max_tokens"}
+    assert dashboard._security_tests_cfg({"security_tests": dict(base)})["analysis_max_tokens"] == 2048
+    assert dashboard._security_tests_cfg({"security_tests": dict(base, analysis_max_tokens=1024)})[
+        "analysis_max_tokens"] == 1024
+    for too_small in (512, 64, 1023):
+        with pytest.raises(ValueError, match="analysis_max_tokens"):
+            dashboard._security_tests_cfg({"security_tests": dict(base, analysis_max_tokens=too_small)})
+    with pytest.raises(ValueError, match="analysis_max_tokens"):
+        dashboard._security_tests_cfg({"security_tests": dict(base, analysis_max_tokens=4096)})
+
+    created = []
+
+    class Store:
+        def create_job(self, *args, **kwargs):
+            created.append(kwargs)
+            return 1
+
+    class Runtime:
+        def notify(self):
+            return None
+
+    runner = runner_module.SecurityTestRunner({"security_tests": dict(base)}, store=Store(), runtime=Runtime())
+    runner._wait_for_ai_job = lambda run, job_id: None
+    runner._queue_ai_job({
+        "id": "e" * 32, "scenario_id": "brute-force", "analysis_window_start": "2026-12-16T14:57:00.000Z",
+        "analysis_window_end": "2026-12-16T14:57:31.997Z", "status": "running", "phase": "querying_wazuh",
+        "analysis_model": "qwen2.5:7b",
+    }, {"total": 1, "rule_buckets": [{"rule_id": "100121"}]})
+    assert created[0]["llm_parameters"]["max_tokens"] == 2048

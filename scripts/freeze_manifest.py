@@ -56,6 +56,24 @@ SOURCE_FILES = (
     "ai_module/overclaim.py", "ai_module/context_budget.py", "ai_module/analysis_service.py",
     "ai_module/reader.py", "ai_module/mitre_mapper.py", "ai_module/config.example.yaml",
 )
+# File quyết định kết quả phân tích cửa sổ, kết quả lưu/xuất hoặc cách hiển thị (#62).
+# - window_facts.py: CODE_FACTS, chuỗi SEQ, citation_check.
+# - auth_attempts.py: đếm lần thử xác thực, đưa vào dữ kiện.
+# - window_investigation.py, investigation_service.py: điều tra cửa sổ, bằng chứng vào prompt.
+# - dashboard_time.py: biên cửa sổ thời gian (cùng mốc nhưng khác alert nếu đổi).
+# - dashboard_worker.py: trạng thái job, quality gate, timings_ms lưu vào kết quả.
+# - dashboard_reports.py: nội dung export v1/v2 dùng làm bằng chứng số liệu.
+# - main.py: đường phân tích một cảnh báo qua CLI.
+# - web/app.js: hiển thị kết quả, provenance, cờ kiểm tra.
+# Không theo dõi (không đổi nội dung phân tích): dashboard.py (route HTTP), dashboard_store.py
+# (lưu trữ), notifier Telegram/Gmail và telegram_pdf.py (kênh gửi), approval/remediation/
+# operator_auth (agent vận hành, tách khỏi phân tích), siem_mcp.py, security_test_runner.py,
+# cloud_context.py (chỉ eval/window_context_eval.py dùng), build_*_kb.py (đầu ra KB đã được hash).
+RESULT_FILES = (
+    "ai_module/window_facts.py", "ai_module/auth_attempts.py", "ai_module/window_investigation.py",
+    "ai_module/investigation_service.py", "ai_module/dashboard_time.py", "ai_module/dashboard_worker.py",
+    "ai_module/dashboard_reports.py", "ai_module/main.py", "ai_module/web/app.js",
+)
 KB_GLOBS = ("ai_module/rag_data/*.json", "ai_module/rag_data_full/*.json")
 PLAYBOOK_FILE = "ai_module/rag_data/playbooks.yaml"
 GENERATED_IGNORED_FILES = {"ai_module/rag_data/elastic_playbooks.json"}
@@ -235,7 +253,7 @@ def _hash_entry(root: Path, rel: str) -> dict:
 
 def collect_files(root: Path, config_path: Path | None = None) -> dict:
     """Hash từng file theo đường dẫn tương đối (key sắp xếp)."""
-    rels: set[str] = {PLAYBOOK_FILE, *SOURCE_FILES, *EVAL_FILES}
+    rels: set[str] = {PLAYBOOK_FILE, *SOURCE_FILES, *RESULT_FILES, *EVAL_FILES}
     for pattern in (RULE_GLOB, *KB_GLOBS):
         rels.update(
             rel
@@ -545,6 +563,9 @@ def verify_manifest(manifest: dict, root: Path = ROOT, *, check_services: bool =
         have = sha256_file(path)
         if have != want:
             drift.append(f"{rel}: sha256 {want[:12]} -> {have[:12]}")
+    # Manifest cũ (trước #62) không có entry cho file mới được theo dõi: ghi chú, không coi là drift.
+    for rel in sorted(set(collect_files(root)) - set(entries)):
+        notes.append(f"{rel}: manifest không có entry (ghi trước khi theo dõi file này), không kiểm drift")
     for spec, want in sorted(((manifest.get("files") or {}).get("git_trees") or {}).items()):
         have = _git(root, "rev-parse", f"HEAD:{spec}")
         if have != want:
