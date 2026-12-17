@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- `#65` L23 (Major, `DSH-02`): Retry lịch bị chặn chỉ đặt `state='active'`; cửa sổ chặn lịch đã có job lịch `failed` nên scheduler tạo lại job cùng (generation, cửa sổ, model, version) vướng UNIQUE và lỗi bị nuốt → lịch đứng im mãi trong khi UI báo active (lab: job #90 cửa sổ 08:31:34Z, `next_window_start` không tiến sau 60 s). `DashboardStore.unblock_schedule` nay đưa job lịch `failed` của cửa sổ `next_window_start` (cùng generation) về `pending` (`retry_count`+1) trong cùng transaction; hết 3 lượt → `422`, giữ `blocked` để operator chủ ý Skip. 2 test API (fail trên code cũ); suite `1267 passed, 2 skipped`.
+
 - Đóng issue `#60` (SEC 8/8) và `#61` (RT 16/16); đổi tiêu đề PR `#67` thành "L1–L22". Còn `#59`, `#63`, `#54`.
 
 - `SEC-08` ✅: Windows victim `.40` agent `002` Active, gửi alert (13/60 phút); **không có Sysmon** (không có service, `ossec.conf` chỉ thu Application/Security/System). Đồng bộ README, `CLAUDE.md`, `AGENTS.md` từ "Sysmon chưa xác nhận". **Nhóm SEC (#60) 8/8.** Plan: 95 ✅, 0 ❌, 1 ⚠️.

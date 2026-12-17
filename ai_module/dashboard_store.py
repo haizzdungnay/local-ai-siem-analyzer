@@ -2226,7 +2226,33 @@ class DashboardStore:
             )
 
     def unblock_schedule(self):
+        """Mở lại lịch bị chặn và chạy lại cửa sổ đang chặn nó (#65 L23).
+
+        Job lịch failed của cửa sổ `next_window_start` (cùng generation) được đưa lại hàng đợi;
+        nếu chỉ đổi state, scheduler tạo lại job cùng cửa sổ sẽ vướng UNIQUE và lịch đứng im.
+        Hết lượt retry → từ chối, giữ `blocked` để operator chủ ý dùng Skip.
+        """
         with self.transaction() as connection:
+            schedule = connection.execute(
+                "SELECT generation,next_window_start FROM schedule WHERE singleton=1"
+            ).fetchone()
+            blocking = connection.execute(
+                """SELECT id,status,retry_count FROM jobs
+                   WHERE job_type='scheduled_window' AND schedule_generation=? AND window_start=?
+                   ORDER BY id DESC LIMIT 1""",
+                (schedule["generation"], schedule["next_window_start"]),
+            ).fetchone() if schedule and schedule["next_window_start"] else None
+            if blocking and blocking["status"] == "failed":
+                if blocking["retry_count"] >= 3:
+                    raise ValueError(
+                        f"Job #{blocking['id']} của cửa sổ bị chặn đã retry tối đa 3 lần; "
+                        "dùng Skip nếu chấp nhận bỏ cửa sổ này"
+                    )
+                connection.execute(
+                    """UPDATE jobs SET status='pending',phase='queued',retry_count=retry_count+1,error='',
+                       cancel_requested=0,started_at=NULL,finished_at=NULL WHERE id=?""",
+                    (blocking["id"],),
+                )
             connection.execute(
                 "UPDATE schedule SET state='active',error='',updated_at=? WHERE singleton=1",
                 (utc_now(),),

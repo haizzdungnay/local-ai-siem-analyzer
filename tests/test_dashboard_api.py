@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 from threading import Event
 from time import monotonic, sleep
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -9,6 +10,7 @@ import pytest
 import dashboard
 import dashboard_store
 import reader
+from dashboard_time import format_utc
 
 
 def make_cfg(tmp_path):
@@ -1126,6 +1128,56 @@ def test_blocked_schedule_retry_and_skip_routes(tmp_path):
     assert skipped.json["state"] == "active"
     assert skipped.json["gap_windows"] == before["gap_windows"] + 1
     assert skipped.json["next_window_start"] != before["next_window_start"]
+
+
+def test_schedule_retry_requeues_failed_job_of_blocked_window(tmp_path):
+    """#65 L23 (DSH-02): Retry phải chạy lại cửa sổ bị chặn, không chỉ đổi state.
+
+    Trước đây Retry chỉ đặt state='active'; scheduler tạo lại job cùng cửa sổ thì vướng
+    UNIQUE (job failed cũ) và lỗi bị nuốt → lịch đứng im mãi trong khi UI báo active."""
+    app = dashboard.create_app(cfg=make_cfg(tmp_path), start_runtime=False)
+    store = app.config["DASHBOARD_STORE"]
+    runtime = app.config["DASHBOARD_RUNTIME"]
+    client = app.test_client()
+    start = format_utc(datetime.now(timezone.utc) - timedelta(minutes=20))
+    store.configure_schedule(enabled=True, interval_seconds=300, model="qwen2.5:3b", next_window_start=start)
+    runtime._scheduler_tick()
+    failed = store.list_jobs(10)[0]["id"]
+    store.complete_job(failed, "failed", error="IndexerSearchError: Indexer request: ConnectionError")
+    store.block_schedule("IndexerSearchError: Indexer request: ConnectionError")
+
+    retried = client.post("/api/schedule/retry", json={})
+
+    assert retried.status_code == 200
+    assert retried.json["state"] == "active"
+    job = store.get_job(failed)
+    assert job["status"] == "pending" and job["retry_count"] == 1
+    runtime._scheduler_tick()  # cửa sổ đã có job pending: không tạo trùng, không block lại
+    assert [j["id"] for j in store.list_jobs(10) if j["job_type"] == "scheduled_window"] == [failed]
+    assert store.get_schedule()["state"] == "active"
+
+
+def test_schedule_retry_refuses_exhausted_window_and_keeps_block(tmp_path):
+    app = dashboard.create_app(cfg=make_cfg(tmp_path), start_runtime=False)
+    store = app.config["DASHBOARD_STORE"]
+    runtime = app.config["DASHBOARD_RUNTIME"]
+    client = app.test_client()
+    start = format_utc(datetime.now(timezone.utc) - timedelta(minutes=20))
+    store.configure_schedule(enabled=True, interval_seconds=300, model="qwen2.5:3b", next_window_start=start)
+    runtime._scheduler_tick()
+    failed = store.list_jobs(10)[0]["id"]
+    for _ in range(3):
+        store.complete_job(failed, "failed", error="controlled failure")
+        store.retry_job(failed)
+    store.complete_job(failed, "failed", error="controlled failure")
+    store.block_schedule("controlled failure")
+
+    retried = client.post("/api/schedule/retry", json={})
+
+    assert retried.status_code == 422
+    assert "Skip" in retried.json["error"]
+    assert store.get_schedule()["state"] == "blocked"
+    assert store.get_job(failed)["status"] == "failed"
 
 
 def test_job_export_downloads_reusable_json_with_recorded_ollama_provenance(tmp_path):
