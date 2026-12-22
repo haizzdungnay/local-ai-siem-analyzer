@@ -42,8 +42,12 @@ _GENERIC_BASIS_PHRASES = {
 }
 
 
+# Later list items must not swallow counts ("rule 31105, 104 alert"), dates or IPs.
+# ponytail: a spaced 3-digit item ("rule 5710, 550") is skipped as ambiguous; parse structured IDs if that matters.
 _RULE_CITATION_LIST_RE = re.compile(
-    r"(?i)(?:\brule(?:_ids?)?|quy tắc|\bluật)\s*(?:id)?\s*[:=#]?\s*(\d{3,6}(?:\s*,\s*\d{3,6})*)\b"
+    r"(?i)(?:\brules?(?:_ids?)?|quy tắc|\bluật)\s*(?:ids?)?\s*[:=#]?\s*"
+    r"(\d{3,6}\b(?:(?:,(?=\d)|\s*(?:,|\bvà\b|\band\b)\s*(?=\d{4}))\d{3,6}\b"
+    r"(?![-:/.]\d|\s*(?:alert|event|cảnh báo|sự kiện|lần|times?\b)))*)"
 )
 
 

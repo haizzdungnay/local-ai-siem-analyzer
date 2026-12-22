@@ -1151,6 +1151,18 @@ def test_security_gate_still_rejects_ungrounded_or_foreign_rule_reports_after_gr
     foreign_list["key_findings"].append("Phát hiện rule_ids=31105,31106 trong log.")
     assert "AI report cites Wazuh rule IDs not present in evidence" in gate(foreign_list)
 
+    for text in ("Rules 31105 và 31106 được kích hoạt.", "Rule IDs: 31105, 31106.", "rule 31105 and 5716"):
+        listed = _qwen7b_xss_report()
+        listed["key_findings"].append(text)
+        assert "AI report cites Wazuh rule IDs not present in evidence" in gate(listed), text
+
+    # Counts, dates and IPs after a comma are not rule IDs.
+    for text in ("Rule 31105, 104 alert trong cửa sổ.", "Rule 31105, 1040 cảnh báo.", "Rule 31105,104 alerts.",
+                 "rule 31105, 2026-12-16T15:17:46Z", "rule 31105, 192.0.2.10"):
+        counted = _qwen7b_xss_report()
+        counted["key_findings"].append(text)
+        assert gate(counted) == [], text
+
     # Mangled model prefix without trailing period must still be stripped cleanly.
     no_dot = _qwen7b_xss_report()
     no_dot["summary"] = (

@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Sửa `_RULE_CITATION_LIST_RE` (`ai_module/dashboard_worker.py`, lỗi từ `ca7da93`): số đếm, ngày và IP sau dấu phẩy (`Rule 31105, 104 alert`, `rule 31105, 2026-12-16T…`) không còn bị coi là rule ID lạ làm báo cáo Security Tests đúng trượt gate; bắt thêm `rules`, `rule IDs` và danh sách nối bằng `và`/`and`. Mở rộng test gate trong `tests/test_dashboard_core.py` (fail trên code cũ); suite Windows `1269 passed, 3 skipped`.
+
 - Thêm ngoại lệ có thời hạn `CVE-2026-137940` (hết hạn `2027-01-31`) cho `pillow` trong `ai_module/pip-audit-allowlist.json` để khôi phục bước `Audit Python dependencies` trên CI `ubuntu-latest / Python 3.11`: `Pillow==13.0.0` hiện là bản mới nhất trên PyPI (chưa có bản vá upstream), lỗ hổng chỉ ảnh hưởng `PIL.ImageMath` với ảnh TIFF mode `I` không tin cậy mà repo không sử dụng (chỉ dùng `Image`, `ImageDraw`, `ImageFont` trong `ai_module/telegram_pdf.py`).
 
 - Hợp nhất PR `#66` (`#62`, `#64`, vệ sinh `#63`, kết quả test `2026-12-15`) và PR `#67` (`#65` L1–L24, 15 file hình/script `#63`, kết quả kiểm thử tay `#54`: 122 ✅ / 0 ❌ / 1 ⚠️) vào `main`, đồng thời sửa CI/CD và các edge-case hậu review:

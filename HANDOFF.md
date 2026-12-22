@@ -2,6 +2,14 @@
 
 Ngày cập nhật 2026-12-22
 
+## Sửa gate rule ID của Security Tests (`2026-12-22`)
+
+- **Trạng thái:** đã sửa, kiểm thử offline và commit lên `main`; chưa retest live.
+- **Đã xong:** `_RULE_CITATION_LIST_RE` (`ai_module/dashboard_worker.py`) không coi số đếm/ngày/IP sau dấu phẩy là rule ID; nhận `rules`, `rule IDs`, `và`/`and`. Test trong `tests/test_dashboard_core.py`.
+- **Verification:** test gate fail trên code cũ, pass trên code mới; full suite Windows `1269 passed, 3 skipped`; `check_tracked_secrets.py` PASS, `compileall` OK.
+- **Giới hạn:** rule ID 3 chữ số đứng sau dấu phẩy kèm khoảng trắng (`rule 5710, 550`) bị bỏ qua vì dễ nhầm với số đếm.
+- **Next:** xác nhận CI 4/4, rồi tạo freeze manifest mới (`dashboard_worker.py` thuộc `RESULT_FILES`).
+
 ## Giai đoạn 3 — Hợp nhất PR `#66`/`#67`, sửa CI/CD và hậu review (`2026-12-22`)
 
 - **Trạng thái:** đã fast-forward `main` qua toàn bộ commit của PR `#66` (`9a491e5`: `#62`, `#64`, `#63` hygiene, kết quả test `2026-12-15`) và PR `#67` (`900187c`: `#65` L1–L24, 15 file hình/script `#63`, kết quả test `#54` 122 ✅ / 0 ❌ / 1 ⚠️), sửa dứt điểm các blocker CI/CD và edge-case hậu review để đẩy `main` với CI 4/4 xanh.
