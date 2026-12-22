@@ -42,8 +42,8 @@ _GENERIC_BASIS_PHRASES = {
 }
 
 
-_RULE_CITATION_RE = re.compile(
-    r"(?i)(?:\brule(?:_ids?)?|quy tắc|\bluật)\s*(?:id)?\s*[:=#]?\s*(\d{3,6})\b"
+_RULE_CITATION_LIST_RE = re.compile(
+    r"(?i)(?:\brule(?:_ids?)?|quy tắc|\bluật)\s*(?:id)?\s*[:=#]?\s*(\d{3,6}(?:\s*,\s*\d{3,6})*)\b"
 )
 
 
@@ -134,7 +134,11 @@ def _security_analysis_quality(aggregate: dict, analysis: dict) -> list[str]:
     for values in (basis or {}).values():
         if isinstance(values, list):
             narrative_all.extend(values)
-    cited_rules = set(_RULE_CITATION_RE.findall(" ".join(v for v in narrative_all if isinstance(v, str))))
+    cited_rules = {
+        rule_id
+        for match in _RULE_CITATION_LIST_RE.findall(" ".join(v for v in narrative_all if isinstance(v, str)))
+        for rule_id in re.findall(r"\d{3,6}", match)
+    }
     if cited_rules - set(rule_ids):
         failures.append("AI report cites Wazuh rule IDs not present in evidence")
     observed_mitre = set(evidence["observed_mitre_ids"])

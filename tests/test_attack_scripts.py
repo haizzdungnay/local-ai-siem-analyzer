@@ -1,6 +1,7 @@
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -8,7 +9,10 @@ import pytest
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "attacks" / "fim-trigger.sh"
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash required")
+@pytest.mark.skipif(
+    sys.platform == "win32" or shutil.which("bash") is None,
+    reason="POSIX bash required (fim-trigger.sh targets Linux victim)",
+)
 def test_fim_marker_lives_long_enough_for_realtime_fim_to_see_add_and_modify(tmp_path):
     """SEC-07 (#65 L22): the marker was created, appended and deleted by the EXIT trap within
     milliseconds, so syscheckd found no file to baseline and Wazuh raised no 554/550 for it.

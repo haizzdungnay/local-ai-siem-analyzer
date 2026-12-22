@@ -16,19 +16,28 @@ function setText(node, value) { node.textContent = String(value ?? ''); }
 // (token đã xoay vòng sau reauth/đăng nhập lại) thì lấy lại một lần rồi gửi lại.
 // Gửi lại an toàn vì request bị chặn trước handler, chưa tạo tác dụng phụ.
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-const csrfState = {checked: false, token: null};
+const csrfState = {checked: false, token: null, pending: null};
 async function loadCsrfToken(force = false) {
   if (csrfState.checked && !force) return csrfState.token;
-  csrfState.checked = true;
-  csrfState.token = null;
-  try {
-    const response = await fetch('/api/auth/status', {headers: {'Accept': 'application/json'}});
-    const body = await response.json();
-    if (body && body.enabled && body.authenticated && typeof body.csrf_token === 'string' && body.csrf_token) {
-      csrfState.token = body.csrf_token;
+  if (csrfState.pending && !force) return csrfState.pending;
+  const request = (async () => {
+    try {
+      const response = await fetch('/api/auth/status', {headers: {'Accept': 'application/json'}});
+      if (!response.ok) return null;
+      const body = await response.json();
+      csrfState.token = (body && body.enabled && body.authenticated && typeof body.csrf_token === 'string' && body.csrf_token)
+        ? body.csrf_token
+        : null;
+      csrfState.checked = true;
+      return csrfState.token;
+    } catch (_) {
+      return null;
+    } finally {
+      if (csrfState.pending === request) csrfState.pending = null;
     }
-  } catch (_) { csrfState.token = null; }
-  return csrfState.token;
+  })();
+  csrfState.pending = request;
+  return request;
 }
 
 async function api(path, options = {}, csrfRetried = false) {

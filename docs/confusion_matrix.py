@@ -3,7 +3,7 @@
 Hàng = nhãn kỳ vọng, cột = mức mô hình đưa ra.
 Số liệu lấy từ Bảng 4.8 (cấu hình A, có RAG) và Bảng 4.9 (cấu hình B, không RAG).
 
-Chạy:  python ve_ma_tran_nham_lan.py
+Chạy:  python docs/confusion_matrix.py
 Xuất:  ma_tran_nham_lan.png (300 dpi, chèn Word) và ma_tran_nham_lan.svg
 """
 import matplotlib.pyplot as plt

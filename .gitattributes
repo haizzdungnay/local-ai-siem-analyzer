@@ -2,3 +2,5 @@
 *.sh text eol=lf
 # Lưu Python bằng LF trong Git để kiểm tra whitespace nhất quán trên mọi hệ điều hành.
 *.py text eol=lf
+# Hình SVG xuất trên Windows (Matplotlib): luôn lưu LF để git diff --check pass trên Linux.
+*.svg text eol=lf

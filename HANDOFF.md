@@ -1,6 +1,16 @@
 # Handoff — local-ai-siem-analyzer
 
-Ngày cập nhật 2026-12-16
+Ngày cập nhật 2026-12-22
+
+## Giai đoạn 3 — Hợp nhất PR `#66`/`#67`, sửa CI/CD và hậu review (`2026-12-22`)
+
+- **Trạng thái:** đã fast-forward `main` qua toàn bộ commit của PR `#66` (`9a491e5`: `#62`, `#64`, `#63` hygiene, kết quả test `2026-12-15`) và PR `#67` (`900187c`: `#65` L1–L24, 15 file hình/script `#63`, kết quả test `#54` 122 ✅ / 0 ❌ / 1 ⚠️), sửa dứt điểm các blocker CI/CD và edge-case hậu review để đẩy `main` với CI 4/4 xanh.
+- **Đã sửa:**
+  - CI/CD: chuyển 3 SVG (`docs/images/ma_tran_nham_lan.svg`, `docs/ma_tran_co_rag.svg`, `docs/ma_tran_khong_rag.svg`) sang LF, xóa trailing whitespace cuối dòng Matplotlib + thêm `*.svg text eol=lf` vào `.gitattributes`; skip `tests/test_attack_scripts.py` trên `win32`; thêm `encoding="utf-8"` cho 4 `subprocess.run` trong `tests/test_dashboard_csrf_js.py`; thêm `node --check ai_module/web/test.js` vào `.github/workflows/python-tests.yml`.
+  - Hậu review: `loadCsrfToken` (`app.js`, `test.js`) dùng chung `csrfState.pending` và chỉ cache `checked = true` khi fetch OK; `dashboard_worker.py` (`_RULE_CITATION_LIST_RE`) bắt rule ID lạ trong danh sách dấu phẩy (`rule_ids=31105,31106`); `analysis_service.py` (`_MODEL_EVIDENCE_PREFIX_RE`) bóc prefix `WAZUH_EVIDENCE` lỗi kể cả khi thiếu dấu chấm cuối; sửa docstring `docs/confusion_matrix.py`.
+  - Verification cục bộ Windows: `1269 passed, 3 skipped`, `compileall`, `check_tracked_secrets.py`, `node --check` (`app.js`, `approvals.js`, `test.js`), `git diff --check` đều PASS.
+  - Cấu hình cục bộ máy Dương (`ai_module/config.yaml`, gitignored): cập nhật `security_tests.analysis_max_tokens: 512 → 2048` theo L20.
+- **Còn lại (sau khi `main` xanh 4/4):** tạo freeze manifest mới hậu merge (`RT-15` với `RESULT_FILES` mới), hoàn tất 3 mục cuối của `#63` (tick checklist `docs/bcbv-fact-sheet.md` Mục 5, thống nhất κ trong `docs/SoLieuC4.md` với báo cáo chính, lưu ý đo lệch giờ Windows `#53` trước phiên live), rồi đóng `#63` và `#54`.
 
 ## Giai đoạn 3 — Sửa lỗi kiểm thử tay `#65` (`2026-12-15`)
 

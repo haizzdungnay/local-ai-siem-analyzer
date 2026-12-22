@@ -581,8 +581,8 @@ def security_test_summary_prefix(aggregate: dict) -> str:
     return trusted_wazuh_summary_prefix(evidence) if evidence else ""
 
 
-# A model-written copy of the trusted prefix (possibly with a mangled timestamp) at the start of the summary.
-_MODEL_EVIDENCE_PREFIX_RE = re.compile(r"^\s*WAZUH_EVIDENCE\b.*?window_utc=\S*?\.(?=\s|$)", re.S)
+# A model-written copy of the trusted prefix (possibly with a mangled timestamp or missing trailing period) at the start of the summary.
+_MODEL_EVIDENCE_PREFIX_RE = re.compile(r"^\s*WAZUH_EVIDENCE\b.*?window_utc=\S+(?=\s|$)", re.S)
 
 
 def security_trusted_fact(evidence: dict, language: str = "vi") -> str:

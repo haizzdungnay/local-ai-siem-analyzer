@@ -1147,6 +1147,21 @@ def test_security_gate_still_rejects_ungrounded_or_foreign_rule_reports_after_gr
     foreign["key_findings"].append("Quy tắc 31106 cũng được kích hoạt.")
     assert "AI report cites Wazuh rule IDs not present in evidence" in gate(foreign)
 
+    foreign_list = _qwen7b_xss_report()
+    foreign_list["key_findings"].append("Phát hiện rule_ids=31105,31106 trong log.")
+    assert "AI report cites Wazuh rule IDs not present in evidence" in gate(foreign_list)
+
+    # Mangled model prefix without trailing period must still be stripped cleanly.
+    no_dot = _qwen7b_xss_report()
+    no_dot["summary"] = (
+        "WAZUH_EVIDENCE total_alerts=1; rule_ids=31105; window_utc=2026-12-16T15:17:46Z "
+        "Ghi nhận cố gắng XSS với rule 31105."
+    )
+    grounded_no_dot, meta_no_dot = analysis_service.ground_security_report(no_dot, evidence, "vi")
+    assert grounded_no_dot["summary"].count("WAZUH_EVIDENCE") == 1
+    assert meta_no_dot["model_prefix_replaced"] is True
+    assert dashboard_worker._security_analysis_quality(aggregate, grounded_no_dot) == []
+
     placeholder = _qwen7b_xss_report()
     placeholder["assessment_basis"]["limitations"] = ["No limitation was recorded."]
     assert "AI limitations are empty or generic" in gate(placeholder)

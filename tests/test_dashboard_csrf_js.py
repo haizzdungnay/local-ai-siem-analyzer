@@ -83,6 +83,7 @@ def run_api(page: str, scenario: dict) -> dict:
         [NODE, "-e", HARNESS, "--", str(WEB / page), PREFIX_END[page], json.dumps(scenario)],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=30,
         check=False,
     )
@@ -174,7 +175,7 @@ def test_open_job_keeps_refreshing_while_a_delivery_is_in_flight():
     ]
     completed = subprocess.run(
         [NODE, "-e", REFRESH_HARNESS, "--", str(WEB / "app.js"), PREFIX_END["app.js"], json.dumps(cases)],
-        capture_output=True, text=True, timeout=30, check=False,
+        capture_output=True, text=True, encoding="utf-8", timeout=30, check=False,
     )
     assert completed.returncode == 0, completed.stderr
     assert json.loads(completed.stdout) == [True, True, True, True, True, False, False, False]
@@ -210,7 +211,7 @@ def test_delivery_errors_from_auth_show_the_server_reason_not_connectivity():
     ]
     completed = subprocess.run(
         [NODE, "-e", MESSAGE_HARNESS, "--", str(WEB / "app.js"), "// Compatibility markers retained", json.dumps(cases)],
-        capture_output=True, text=True, timeout=30, check=False,
+        capture_output=True, text=True, encoding="utf-8", timeout=30, check=False,
     )
     assert completed.returncode == 0, completed.stderr
     forbidden, expired, auth_failed, unknown = json.loads(completed.stdout)
@@ -249,7 +250,7 @@ def test_history_does_not_show_queued_for_jobs_that_will_never_send():
     ]
     completed = subprocess.run(
         [NODE, "-e", LABEL_HARNESS, "--", str(WEB / "app.js"), PREFIX_END["app.js"], json.dumps(cases)],
-        capture_output=True, text=True, timeout=30, check=False,
+        capture_output=True, text=True, encoding="utf-8", timeout=30, check=False,
     )
     assert completed.returncode == 0, completed.stderr
     assert json.loads(completed.stdout) == [
@@ -267,3 +268,58 @@ def test_telegram_test_button_uses_actionable_delivery_messages():
     handler = handler[:handler.index("} finally {")]
     assert "deliveryMessage(error, 'Telegram')" in handler
     assert "telegram_chat_rejected:" in source
+
+
+CONCURRENCY_AND_TRANSIENT_HARNESS = textwrap.dedent(
+    """
+    const vm = require('vm');
+    const fs = require('fs');
+    const [file, marker] = process.argv.slice(-2);
+    const source = fs.readFileSync(file, 'utf8');
+    let statusCalls = 0;
+    const sentTokens = [];
+    async function fetch(path, options = {}) {
+      if (path === '/api/auth/status') {
+        statusCalls += 1;
+        if (statusCalls === 1) {
+          throw new Error('temporary network error');
+        }
+        await new Promise(resolve => setTimeout(resolve, 10));
+        return {ok: true, status: 200, json: async () => ({enabled: true, authenticated: true, csrf_token: 'tok-ok'})};
+      }
+      const headers = options.headers || {};
+      sentTokens.push(headers['X-CSRF-Token'] || null);
+      if (!headers['X-CSRF-Token']) {
+        return {ok: false, status: 403, json: async () => ({error: 'missing csrf', code: 'csrf_invalid'})};
+      }
+      return {ok: true, status: 200, json: async () => ({ok: true})};
+    }
+    const context = {fetch, document: {}, window: {}, console, setTimeout};
+    vm.createContext(context);
+    vm.runInContext(source.slice(0, source.indexOf(marker)) + '\\n;globalThis.__api = api; globalThis.__load = loadCsrfToken;', context);
+    (async () => {
+      // Transient failure must not permanently mark csrfState.checked = true.
+      const first = await context.__load();
+      // Subsequent concurrent calls must share one in-flight /api/auth/status fetch.
+      const [t1, t2] = await Promise.all([context.__load(), context.__load()]);
+      await context.__api('/api/jobs', {method: 'POST', body: '{}'});
+      process.stdout.write(JSON.stringify({first, t1, t2, statusCalls, sentTokens}));
+    })();
+    """
+)
+
+
+@pytest.mark.parametrize("page", ["app.js", "test.js"])
+def test_csrf_loader_shares_inflight_request_and_retries_after_transient_error(page):
+    completed = subprocess.run(
+        [NODE, "-e", CONCURRENCY_AND_TRANSIENT_HARNESS, "--", str(WEB / page), PREFIX_END[page]],
+        capture_output=True, text=True, encoding="utf-8", timeout=30, check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    result = json.loads(completed.stdout)
+    assert result["first"] is None
+    assert result["t1"] == "tok-ok"
+    assert result["t2"] == "tok-ok"
+    # Call 1 failed transiently; calls 2 and 3 shared a single fetch; api() reused the cached token.
+    assert result["statusCalls"] == 2
+    assert result["sentTokens"] == ["tok-ok"]
