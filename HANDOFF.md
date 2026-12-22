@@ -8,7 +8,9 @@ Ngày cập nhật 2026-12-22
 - **Đã xong:** `_RULE_CITATION_LIST_RE` (`ai_module/dashboard_worker.py`) không coi số đếm/ngày/IP sau dấu phẩy là rule ID; nhận `rules`, `rule IDs`, `và`/`and`. Test trong `tests/test_dashboard_core.py`.
 - **Verification:** test gate fail trên code cũ, pass trên code mới; full suite Windows `1269 passed, 3 skipped`; `check_tracked_secrets.py` PASS, `compileall` OK.
 - **Giới hạn:** rule ID 3 chữ số đứng sau dấu phẩy kèm khoảng trắng (`rule 5710, 550`) bị bỏ qua vì dễ nhầm với số đếm.
-- **Next:** xác nhận CI 4/4, rồi tạo freeze manifest mới (`dashboard_worker.py` thuộc `RESULT_FILES`).
+- **CI:** `511f7d3` đạt 4/4 (run `51011605425`).
+- **Freeze manifest:** `eval/manifests/manifest-20261222T083854Z.json` tại `511f7d3`, `--verify` → `FREEZE OK`. Ghi trên máy Dương nên Ollama và Indexer là `unavailable`, config cục bộ ghi `qwen2.5:3b`; chỉ khóa code/prompt/KB.
+- **Next:** trước lần đo hoặc retest `RT-15`, ghi manifest đầy đủ trên máy có Ollama và Indexer rồi chạy `--verify --check-services`; commit manifest chỉ kèm `CHANGELOG.md`/`HANDOFF.md`, nếu không verify báo drift `git.head`.
 
 ## Giai đoạn 3 — Hợp nhất PR `#66`/`#67`, sửa CI/CD và hậu review (`2026-12-22`)
 
