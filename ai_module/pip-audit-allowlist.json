@@ -48,6 +48,12 @@
       "package": "orjson",
       "expires": "2026-12-31",
       "reason": "Transitive dependency of chromadb==1.5.9; latest orjson 3.13.0 has no upstream patch yet; review before expiry."
+    },
+    {
+      "id": "CVE-2026-137940",
+      "package": "pillow",
+      "expires": "2027-01-31",
+      "reason": "Pillow==13.0.0 is the latest PyPI release with no upstream patch yet; CVE affects PIL.ImageMath divide/modulo on untrusted mode-I TIFF images, which this repo does not use (only Image/ImageDraw/ImageFont in telegram_pdf.py)."
     }
   ]
 }
