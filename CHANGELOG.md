@@ -5,6 +5,8 @@ Ghi nhận mọi thay đổi quan trọng của repo. Format: [Keep a Changelog]
 ---
 ## [Unreleased]
 
+- Gia hạn 8 ngoại lệ `chromadb` (`PYSEC-2026-311`, `3813`–`3815`) và `orjson` (`PYSEC-2026-4403`–`4406`) trong `ai_module/pip-audit-allowlist.json` từ `2026-12-31` đến `2027-01-31`: tra PyPI/OSV ngày `2026-12-22` chưa có bản vá (`chromadb` 1.5.9, `orjson` 3.13.0 là mới nhất). Ghi lại lý do cụ thể: lỗi `chromadb` chỉ nằm ở HTTP server, `chromadb` chỉ gọi `orjson` trong HTTP client/server, repo dùng `EphemeralClient`/`PersistentClient` trong tiến trình.
+
 - Tạo freeze manifest sau khi merge PR `#66`/`#67` và sửa gate rule ID: `eval/manifests/manifest-20261222T083854Z.json` (`HEAD` `511f7d3`, 29 file, gồm đủ `RESULT_FILES`), `--verify` → `FREEZE OK`. Bản này chỉ khóa code/prompt/KB: Ollama và Indexer không truy cập được lúc ghi (`unavailable`), chưa dùng cho held-out hay `--check-services`.
 
 - Sửa `_RULE_CITATION_LIST_RE` (`ai_module/dashboard_worker.py`, lỗi từ `ca7da93`): số đếm, ngày và IP sau dấu phẩy (`Rule 31105, 104 alert`, `rule 31105, 2026-12-16T…`) không còn bị coi là rule ID lạ làm báo cáo Security Tests đúng trượt gate; bắt thêm `rules`, `rule IDs` và danh sách nối bằng `và`/`and`. Mở rộng test gate trong `tests/test_dashboard_core.py` (fail trên code cũ); suite Windows `1269 passed, 3 skipped`.

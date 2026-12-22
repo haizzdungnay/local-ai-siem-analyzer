@@ -4,50 +4,50 @@
     {
       "id": "PYSEC-2026-311",
       "package": "chromadb",
-      "expires": "2026-12-31",
-      "reason": "pip-audit reports no fixed ChromaDB release; review or remove this exception before expiry."
+      "expires": "2027-01-31",
+      "reason": "No fixed release as of 2026-12-22 (chromadb 1.5.9 is latest). Affects only the Chroma HTTP server; this repo uses in-process EphemeralClient/PersistentClient (ai_module/rag.py). Reassess if chroma run or HttpClient is introduced."
     },
     {
       "id": "PYSEC-2026-3813",
       "package": "chromadb",
-      "expires": "2026-12-31",
-      "reason": "Upstream ChromaDB vulnerability; no patch available for local-ai-siem-analyzer environment."
+      "expires": "2027-01-31",
+      "reason": "No fixed release as of 2026-12-22 (chromadb 1.5.9 is latest). Affects only the Chroma HTTP server; this repo uses in-process EphemeralClient/PersistentClient (ai_module/rag.py). Reassess if chroma run or HttpClient is introduced."
     },
     {
       "id": "PYSEC-2026-3814",
       "package": "chromadb",
-      "expires": "2026-12-31",
-      "reason": "Upstream ChromaDB vulnerability; no patch available for local-ai-siem-analyzer environment."
+      "expires": "2027-01-31",
+      "reason": "No fixed release as of 2026-12-22 (chromadb 1.5.9 is latest). Affects only the Chroma HTTP server; this repo uses in-process EphemeralClient/PersistentClient (ai_module/rag.py). Reassess if chroma run or HttpClient is introduced."
     },
     {
       "id": "PYSEC-2026-3815",
       "package": "chromadb",
-      "expires": "2026-12-31",
-      "reason": "Upstream ChromaDB vulnerability; no patch available for local-ai-siem-analyzer environment."
+      "expires": "2027-01-31",
+      "reason": "No fixed release as of 2026-12-22 (chromadb 1.5.9 is latest). Affects only the Chroma HTTP server; this repo uses in-process EphemeralClient/PersistentClient (ai_module/rag.py). Reassess if chroma run or HttpClient is introduced."
     },
     {
       "id": "PYSEC-2026-4403",
       "package": "orjson",
-      "expires": "2026-12-31",
-      "reason": "Transitive dependency of chromadb==1.5.9; latest orjson 3.13.0 has no upstream patch yet; review before expiry."
+      "expires": "2027-01-31",
+      "reason": "No fixed release as of 2026-12-22 (orjson 3.13.0 is latest). Transitive via chromadb==1.5.9, which calls it only in its HTTP client/server; this repo does not import orjson. Reassess if chroma run or HttpClient is introduced."
     },
     {
       "id": "PYSEC-2026-4404",
       "package": "orjson",
-      "expires": "2026-12-31",
-      "reason": "Transitive dependency of chromadb==1.5.9; latest orjson 3.13.0 has no upstream patch yet; review before expiry."
+      "expires": "2027-01-31",
+      "reason": "No fixed release as of 2026-12-22 (orjson 3.13.0 is latest). Transitive via chromadb==1.5.9, which calls it only in its HTTP client/server; this repo does not import orjson. Reassess if chroma run or HttpClient is introduced."
     },
     {
       "id": "PYSEC-2026-4405",
       "package": "orjson",
-      "expires": "2026-12-31",
-      "reason": "Transitive dependency of chromadb==1.5.9; latest orjson 3.13.0 has no upstream patch yet; review before expiry."
+      "expires": "2027-01-31",
+      "reason": "No fixed release as of 2026-12-22 (orjson 3.13.0 is latest). Transitive via chromadb==1.5.9, which calls it only in its HTTP client/server; this repo does not import orjson. Reassess if chroma run or HttpClient is introduced."
     },
     {
       "id": "PYSEC-2026-4406",
       "package": "orjson",
-      "expires": "2026-12-31",
-      "reason": "Transitive dependency of chromadb==1.5.9; latest orjson 3.13.0 has no upstream patch yet; review before expiry."
+      "expires": "2027-01-31",
+      "reason": "No fixed release as of 2026-12-22 (orjson 3.13.0 is latest). Transitive via chromadb==1.5.9, which calls it only in its HTTP client/server; this repo does not import orjson. Reassess if chroma run or HttpClient is introduced."
     },
     {
       "id": "CVE-2026-137940",

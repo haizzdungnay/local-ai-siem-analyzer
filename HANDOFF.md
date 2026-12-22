@@ -2,6 +2,13 @@
 
 Ngày cập nhật 2026-12-22
 
+## Gia hạn ngoại lệ `chromadb`/`orjson` (`2026-12-22`)
+
+- **Trạng thái:** 8 ngoại lệ trong `ai_module/pip-audit-allowlist.json` gia hạn đến `2027-01-31` (cùng hạn `pillow`); chưa có bản vá trên PyPI.
+- **Verification:** `scripts/audit_dependencies.py` PASS cục bộ.
+- **Giới hạn:** chỉ hợp lệ khi không chạy `chroma run` và không dùng `HttpClient`; nếu đổi phải đánh giá lại. Manifest `manifest-20261222T083854Z.json` sẽ báo drift `git.head` sau commit này (đúng thiết kế).
+- **Next:** trước `2027-01-31` tra lại PyPI/OSV cho `chromadb`, `orjson`, `pillow`; có bản vá thì nâng cấp và gỡ ngoại lệ.
+
 ## Sửa gate rule ID của Security Tests (`2026-12-22`)
 
 - **Trạng thái:** đã sửa, kiểm thử offline và commit lên `main`; chưa retest live.
