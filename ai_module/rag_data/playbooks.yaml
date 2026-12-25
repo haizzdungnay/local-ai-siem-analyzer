@@ -1198,9 +1198,11 @@ playbooks:
     signals:
       # ponytail: cố định prefix USER=root của Wazuh 5402, có thể kèm TSID. Dùng data.command khi luồng đọc có trường đó.
       # #51: wrapper `env` (`/usr/bin/env bash`, `env -i bash`, `env TERM=x sh`) cũng khớp; `envsubst`, `env python3` thì không.
+      # Lab 2026-12-22 (#329): shell gọi gián tiếp (find -exec, awk system, python/perl/ruby -c|-e, vim !, tar exec=, nc -e, socat,
+      # nohup/timeout/chroot/busybox...) cũng khớp. `docker exec ... bash` (shell trong container) cố ý KHÔNG khớp.
       - id: S_root_shell
-        question: "Lệnh sudo gọi trực tiếp shell, su, sudo -i hoặc sudo -s (kể cả qua env, ví dụ env bash)?"
-        match: {fields: [full_log], regex: '^(?=(COMMAND=|[^\r\n]*?(?:^|;[ \t]*)USER=root[ \t]*;[ \t]*(?:TSID=\S+[ \t]*;[ \t]*)?COMMAND=))\1(?:(?:\S*/)?env(?:\s+(?:-\S+|[A-Za-z_]\w*=\S*))*\s+)?(?:\S*/)?(?:(?:bash|sh|zsh|dash|ksh|fish|su)(?=\s|$)|sudo\s+-[is](?=\s|$))'}
+        question: "Lệnh sudo gọi shell, su, sudo -i hoặc sudo -s, trực tiếp hoặc qua lệnh khác (env bash, find -exec /bin/sh, python -c ...)?"
+        match: {fields: [full_log], regex: '^(?=(COMMAND=|[^\r\n]*?(?:^|;[ \t]*)USER=root[ \t]*;[ \t]*(?:TSID=\S+[ \t]*;[ \t]*)?COMMAND=))\1(?:(?:(?:\S*/)?env(?:\s+(?:-\S+|[A-Za-z_]\w*=\S*))*\s+)?(?:\S*/)?(?:(?:bash|sh|zsh|dash|ksh|fish|su)(?=\s|$)|sudo\s+-[is](?=\s|$))|(?:\S*/)?(?:find\s(?:[^\r\n]*?\s)?-(?:exec|execdir|ok|okdir)\s+(?:/(?:usr/)?(?:local/)?bin/)?(?:ba|da|z|k|fi)?sh(?![\w./-])|[gmn]?awk\s[^\r\n]*?\bsystem\s*\(\s*["''`]?(?:/(?:usr/)?(?:local/)?bin/)?(?:ba|da|z|k|fi)?sh(?![\w./-])|(?:python[\d.]*|perl|ruby|php|lua[\d.]*|node)\s+(?:-\S+\s+)*-\w*[cer]\s+[^\r\n]*?[\"''`](?:/(?:usr/)?(?:local/)?bin/)?(?:ba|da|z|k|fi)?sh(?![\w./-])|(?:r?vim?|nvim|ex)\s[^\r\n]*?![ \t]*(?:/(?:usr/)?(?:local/)?bin/)?(?:ba|da|z|k|fi)?sh(?![\w./-])|tar\s[^\r\n]*?\bexec=(?:/(?:usr/)?(?:local/)?bin/)?(?:ba|da|z|k|fi)?sh(?![\w./-])|(?:nc|ncat|netcat)\s(?:[^\r\n]*?\s)?-(?:[a-z]*[ec]|-(?:sh-)?exec)\s+(?:/(?:usr/)?(?:local/)?bin/)?(?:ba|da|z|k|fi)?sh(?![\w./-])|socat\s[^\r\n]*?\b(?:exec|system):[\"'']?(?:/(?:usr/)?(?:local/)?bin/)?(?:ba|da|z|k|fi)?sh(?![\w./-])|(?:busybox|nohup|setsid|stdbuf|nice|ionice|timeout|time|chroot|unshare|nsenter|flock|xargs|strace)(?:\s+(?:-\S+|\d\S*|/\S+|[A-Za-z_]\w*=\S*))*\s+(?:/(?:usr/)?(?:local/)?bin/)?(?:ba|da|z|k|fi)?sh(?![\w./-])))'}
       # Lab 2026-12-01 (lành tính): lệnh chỉ đọc/kiểm cú pháp (cat, grep, true, visudo -cf) không còn khớp; ghi/sửa sudoers,
       # quản lý tài khoản, curl/wget và đọc /etc/shadow|gshadow vẫn khớp. `passwd` trơn (đổi mật khẩu của chính mình) để không khớp.
       - id: S_security_change

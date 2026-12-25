@@ -27,11 +27,12 @@ from extractor import MITRE_TECHNIQUE_ID, normalize_mitre_ids
 
 MODULE_DIR = Path(__file__).resolve().parent
 MAX_TOP_K = 10
-INDEX_SCHEMA_VERSION = 3
+INDEX_SCHEMA_VERSION = 4
 CORPUS_FORMAT_VERSION = "rule-mitre-sections-v3"
-RETRIEVAL_POLICY_VERSION = "exact-semantic-v2"
+COLLECTION_DISTANCE_SPACE = "cosine"
+RETRIEVAL_POLICY_VERSION = "exact-semantic-v3"
 MANIFEST_FILENAME = "index_manifest.json"
-DEFAULT_RELEVANCE_THRESHOLD = 1.0
+DEFAULT_RELEVANCE_THRESHOLD = 0.28
 MAX_CONTEXT_DOCUMENT_CHARS = 2000
 MAX_CONTEXT_CHARS = 12000
 MAX_SECTION_CHUNKS = 3
@@ -214,7 +215,7 @@ class RuleRAG:
             self._generation = generation
             manifest = self._manifest_for(corpus)
             if generation and all(generation[0].get(key) == manifest[key] for key in (
-                "schema_version", "corpus_digest", "embedding_schema_digest", "document_ids",
+                "schema_version", "distance_space", "corpus_digest", "embedding_schema_digest", "document_ids",
                 "embedding_model_digest_source",
             )):
                 return 0
@@ -370,6 +371,7 @@ class RuleRAG:
         embedding_schema_digest = _canonical_sha256({
             "schema_version": INDEX_SCHEMA_VERSION,
             "corpus_version": CORPUS_FORMAT_VERSION,
+            "distance_space": COLLECTION_DISTANCE_SPACE,
             "document_chars": MAX_CONTEXT_DOCUMENT_CHARS,
             "section_chunks": MAX_SECTION_CHUNKS,
             "embedding_model": self.embedding_model,
@@ -378,6 +380,7 @@ class RuleRAG:
         return {
             "schema_version": INDEX_SCHEMA_VERSION,
             "corpus_version": CORPUS_FORMAT_VERSION,
+            "distance_space": COLLECTION_DISTANCE_SPACE,
             "embedding_model": self.embedding_model,
             "embedding_model_digest": model_digest,
             "embedding_model_digest_source": VERIFIED_EMBEDDING_SOURCE,
@@ -406,7 +409,7 @@ class RuleRAG:
         return {
             key: manifest.get(key, "")
             for key in (
-                "schema_version", "corpus_version", "embedding_model", "document_count",
+                "schema_version", "corpus_version", "distance_space", "embedding_model", "document_count",
                 "embedding_model_digest", "embedding_model_digest_source",
                 "embedding_model_digest_observed_at", "collection_name",
                 "corpus_digest", "embedding_schema_digest",
@@ -430,8 +433,10 @@ class RuleRAG:
     def _published_generation(self):
         manifest = self._read_manifest()
         if not manifest or (manifest.get("schema_version"), manifest.get("corpus_version"),
+                            manifest.get("distance_space"),
                             manifest.get("embedding_model"), manifest.get("embedding_model_digest_source")) != (
-            INDEX_SCHEMA_VERSION, CORPUS_FORMAT_VERSION, self.embedding_model, VERIFIED_EMBEDDING_SOURCE,
+            INDEX_SCHEMA_VERSION, CORPUS_FORMAT_VERSION, COLLECTION_DISTANCE_SPACE,
+            self.embedding_model, VERIFIED_EMBEDDING_SOURCE,
         ):
             return None
         name, ids = manifest.get("collection_name"), manifest.get("document_ids")
@@ -476,15 +481,20 @@ class RuleRAG:
         digest = manifest["embedding_model_digest"]
         self._require_embedding_identity(digest)
         staging_name = f"wazuh-rag-{uuid4().hex}"
-        staging_collection = self.chroma_client.create_collection(staging_name)
+        staging_collection = self.chroma_client.create_collection(
+            staging_name,
+            metadata={"hnsw:space": COLLECTION_DISTANCE_SPACE},
+        )
         try:
             for start in range(0, len(ids), batch_size):
                 stop = start + batch_size
                 documents = corpus["documents"][start:stop]
                 embeddings = []
-                for document in documents:
+                for offset, document in enumerate(documents, 1):
                     embeddings.append(self._embed(document))
-                    self._require_embedding_identity(digest)
+                    if offset % 64 == 0:
+                        self._require_embedding_identity(digest)
+                self._require_embedding_identity(digest)
                 staging_collection.upsert(ids=ids[start:stop], documents=documents,
                                           embeddings=embeddings, metadatas=corpus["metadatas"][start:stop])
             if not self._has_ids(staging_collection, ids):
@@ -531,6 +541,7 @@ class RuleRAG:
         timings = timings_ms if timings_ms is not None else {}
         provenance = {"status": "no_match", "exact_count": 0, "semantic_count": 0,
                       "filtered_count": 0, "top_k": top_k, "max_distance": threshold,
+                      "distance_space": manifest.get("distance_space", COLLECTION_DISTANCE_SPACE),
                       "policy_version": RETRIEVAL_POLICY_VERSION,
                       "exact_lookup": exact_lookup,
                       "index": self._index_metadata(manifest)}

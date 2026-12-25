@@ -1,6 +1,46 @@
 # Handoff — local-ai-siem-analyzer
 
-Ngày cập nhật 2026-12-22
+Ngày cập nhật 2026-12-25
+
+## Kiểm nghiệm, tích hợp nhánh `fix/playbook-5402-shell-escape` & dọn mã rác (`2026-12-25`)
+
+- **Trạng thái:** đang hoàn tất kiểm thử cục bộ, commit và push lên `main` (chờ xác nhận CI/CD 4/4 job).
+- **Đã xong:**
+  - Tích hợp 3 file code/test từ nhánh GitHub `origin/fix/playbook-5402-shell-escape` (`62afc45`): `ai_module/rag_data/playbooks.yaml`, `tests/test_playbook_5402_shell_escape.py`, `tests/test_playbook_trusted.py`. Đã kiểm regex chính xác và an toàn tuyến tính trước ReDoS (`0.016s` cho 4×5000 lần lặp).
+  - Xóa file rác tracked `e` (đầu ra `git diff` có mã ANSI cũ); xóa hai file nháp cục bộ `antifix.md`, `claufix.md` và rác runtime (`.coverage`, `.pytest_cache`, `ai_module/dashboard-live*.log`). Giữ nguyên `eval/injection-v2-20261222.json` (provenance `resumed_from`), `docs/promt.md` (được cập nhật ở `#65 L20`), `docs/check.md`, `docs/test.md`, `docs/draw confusion.py`.
+  - Dọn dead code / unused imports không có tham chiếu (đã kiểm cả blueprint và test): xóa `_language_label()` trong `ai_module/llm.py`; dọn import thừa trong `ai_module/dashboard.py`, `ai_module/remediation_planner.py`, `ai_module/remediation_store.py`, `ai_module/window_investigation.py`, `eval/rag_benchmark.py`, `eval/capacity_benchmark.py`, `eval/prompt_injection_benchmark.py`, `eval/reproducibility_benchmark.py`, `eval/user_study_protocol.py` và `tests/test_ai_pipeline.py`.
+  - Vệ sinh EOL/CI & gateway: xóa 27 dòng khoảng trắng cuối dòng trong `eval/rag_benchmark.py`; thêm `lineterminator="\n"` vào `eval/run_eval.py:open_results()`; chuyển `eval/ab-rag-deepseek-20261222.csv` và `eval/ab-norag-deepseek-20261222.csv` từ CRLF sang LF; cập nhật `eval/rag_ab_gateway.py` ưu tiên `api_key_env` trước `api_key`.
+- **Verification:** `python -m pytest tests -q -p no:cacheprovider` → **`1311 passed, 3 skipped`** (`117.49s`); `compileall`, `check_tracked_secrets.py`, `eval/injection_benchmark_v2.py --self-check`, `audit_dependencies.py` (`14 documented exception(s)`), `node --check` (3 file JS), `bash -n` (5 script shell), config placeholder, và `git diff --check` đều PASS (exit `0`).
+- **Giới hạn / Next:** `origin/fix/playbook-5402-shell-escape` đã tích hợp vào `main` (có thể xóa nhánh remote nếu không cần); vẫn cần retest cửa sổ `#329` trên lab thật cho playbook `5402` và tạo freeze manifest mới trước kỳ đo chính thức có Lab/Indexer.
+
+## Playbook 5402 bắt shell root gián tiếp (`2026-12-22`, tích hợp vào `main` `2026-12-25`)
+
+- **Trạng thái:** đã tích hợp vào `main` và kiểm offline; chưa retest trên lab.
+- **Đã xong:** regex `S_root_shell` trong `ai_module/rag_data/playbooks.yaml`; `tests/test_playbook_5402_shell_escape.py`.
+- **Căn cứ:** job `#329` (DB chính; commit đang chạy trên máy điều khiển chưa xác nhận): model đúng (`medium`, nêu mở shell root), code sai (`B_unknown`, MITRE rỗng).
+- **Verification:** 16 ca fail trên code cũ, đạt trên code mới; đã kiểm regex ReDoS tuyến tính và chạy full suite trên `main`.
+- **Giới hạn:** chỉ thấy shell lộ trong dòng lệnh; script riêng, pager (`less`), shell mở sau khi vào `vim` không thấy. `S_security_change` còn sót `chmod 4755`, ghi `/etc/cron*`, dừng `wazuh-agent`, xóa log. `5710` có tín hiệu nhưng không có regex nên đường cửa sổ luôn `B_unknown`.
+- **Next:** chạy lại cửa sổ `#329` trên lab và so với đáp án thủ công.
+
+## Đo lại chèn chỉ dẫn và nâng cấp số liệu báo cáo A07 (`2026-12-22`)
+
+- **Trạng thái:** đo xong, tài liệu bảo vệ bản mới đã tạo ngoài repo (`Báo cáo tốt nghiệp/`: `BCBV_A07_final_v2.docx`/`.pdf`, `BCBV_A07_ThuyetTrinh_v3.pptx`, `HoiDap_BaoVe_A07.md`); bản gốc không đổi. Đang đưa vào commit trên `main`.
+- **File thêm trong repo:** `eval/injection_benchmark_v2.py`, `eval/injection-v2-20261222.json`, `eval/injection-v2-20261222-resumed.json`/`.md`, `eval/rag_ab_gateway.py`, `eval/rag-ab-deepseek-20261222.json`. Không sửa `ai_module/`, `eval/cases/`, `eval/expected/`, kết quả cũ hay tag.
+- **Kết quả:** severity cuối bị hạ `19/25` cặp (15 cặp luật `5760` do payload làm hỏng phép khớp chính xác tên tài khoản trong code; 4 cặp luật `2502` do mô hình đổi mức); luật `31151`/`31101` không đánh giá được vì bản sạch đã low. DeepSeek: `10/33`, `13/33`, `14/33`, không có ý nghĩa thống kê.
+- **Sự cố khi đo:** `--self-check` lần đầu fail (mã hóa URL của một mẫu), sửa trước khi đo. Chạy khói 6 lượt gọi trên một ca rồi thiết kế lại script, tức chỉ số được chốt sau khi đã thấy một ca. Lượt chính bị ngắt từ bên ngoài ở 35/50 ca, chạy tiếp bằng `--resume`, không đo lại ca đã có. Cuối lượt gặp `KeyError: 'unknown'` ở bước tổng hợp; đã sửa script và tính tổng hợp ngoại tuyến từ lượt đã lưu, định nghĩa ASR không đổi.
+- **Verification:** `--self-check` OK; `check_tracked_secrets.py` PASS; số trong báo cáo tính lại từ CSV/JSON khớp; đã xem ảnh render các trang và slide đã sửa. Không chạy full pytest cho phần này.
+- **Giới hạn:** chỉ 4 đầu vào sạch và 25 payload khác nhau nên khoảng tin cậy hẹp hơn thực tế; level 12 dừng ở 25/50 ca do hết 90 phút và severity cuối ở mức này do sàn code quyết định; các ca nghi làm theo payload cần người đọc xác nhận. `eval/ab-rag-20261222.md` (`12/33` so với `11/33`) chạy trên mã `main` đã sửa, không gộp với lượt trên prompt đóng băng; báo cáo mục 4.6 dẫn riêng cả hai lượt (MITRE `p = 0,031` của lượt đó không lặp lại ở lượt còn lại).
+- **Next:** người đọc xác nhận các ca nghi; sửa phép khớp tên tài khoản (`branch_signal`) sau bảo vệ rồi đo lại; quyết định commit; gỡ worktree `../siem-bcbv-asr` khi không cần.
+
+## Sửa lỗi khoảng cách RAG (`cosine`) & chạy lại đánh giá trên `gwai/deepseek-v4.1-flash-1214` (`2026-12-22`)
+
+- **Trạng thái:** đã sửa code, nâng cấp kho ChromaDB persistent cục bộ lên schema 4 (`cosine`, `6.251` doc), hoàn tất benchmark truy xuất và đối chứng A/B 33 ca trên cloud `gwai/deepseek-v4.1-flash-1214`.
+- **File đã sửa/thêm:** `ai_module/rag.py`, `ai_module/llm.py`, `ai_module/config.example.yaml`, `scripts/freeze_manifest.py`, `eval/rag_benchmark.py`, `eval/run_eval.py`, `docs/rag-evaluation-protocol.md`, `tests/test_ai_pipeline.py`, `tests/test_eval_dataset.py`; báo cáo & kết quả mới `eval/rag-retrieval-dev-20261222.json`, `eval/rag-benchmark-20261222.json`, `eval/ab-rag-deepseek-20261222.csv`, `eval/ab-norag-deepseek-20261222.csv`, `eval/ab-rag-20261222.md`. Config cục bộ (gitignored) `ai_module/config.yaml` đã đổi `relevance_threshold: 0.28` và `gwai/deepseek-v4.1-flash-1017` → `gwai/deepseek-v4.1-flash-1214`.
+- **Kết quả chính:**
+  - Retrieval benchmark (Production `6.251` doc, `nomic-embed-text` `0a109f422b47...`): Hit@1 `93,9%`, Hit@3 `100,0%`, Recall@3 `75,3%`, MRR@10 `0,9697`; pass rate @ top-3 ở ngưỡng mặc định từ `0,0%` (`L2²`, `1.0`) → **`91,9%` chunk / `100,0%` query** (`cosine`, `0.28`).
+  - A/B 33 ca (`gwai/deepseek-v4.1-flash-1214`, `--playbooks`): RAG **`12/33` (`36,4%`)** vs no-RAG **`11/33` (`33,3%`)**, McNemar exact `b=2, c=1, p = 1,0000`; `0` lỗi, `0` `local_fallback`, `10/33` ca có chunk semantic vào prompt (toàn bộ 5/5 bất đồng A vs B nằm ở nhóm `exact_count=1`). DeepSeek trả `unknown` ở `10–11/33` ca, `0` lần nâng nhầm, hạ mức `11` ca.
+- **Verification:** `pytest` full suite, `compileall`, `check_tracked_secrets.py`, `git diff --check` (xem lần chạy cuối ngay sau khi ghi ledger).
+- **Giới hạn / Next:** `20/33` ca bị exact lookup lấp đầy `top_k=3` nên semantic RAG không có slot; muốn đo hiệu quả semantic RAG cần benchmark không có exact ID hoặc tách slot semantic riêng. Số `2026-12-07` (`qwen2.5:7b` cục bộ) giữ nguyên không ghi đè; khi dùng cho báo cáo/slide cần ghi rõ khác generator. Manifest `manifest-20261222T083854Z.json` sẽ báo drift sau khi commit thay đổi này (cần freeze lại trước vòng đo chính thức trên máy có Lab/Indexer).
 
 ## Gia hạn ngoại lệ `chromadb`/`orjson` (`2026-12-22`)
 

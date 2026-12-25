@@ -1,0 +1,2633 @@
+{
+  "analysis_options_sha256": "f481af6633b697091fe969a06128f4c4310ee55eaf6e672c25b6c99a4ad9ab6a",
+  "config_sha256": "0800ebbb90d89984e94c8653842e8cc24a4ad2e8e82f46cb467f367f55ca7592",
+  "corpus_sources": {
+    "mitre_techniques.json": "64cd06d5817309613399d1573b6495fa9450dc2fc49a26fd26e096bd6fa0df22",
+    "wazuh_rules.json": "db9d448ca2d07142d0afad428e11e892be9cdd1830559e017be79bd60d76ed6a"
+  },
+  "corpus_version": "rule-mitre-sections-v3",
+  "created_at": "2026-12-22T09:37:03.952675+00:00",
+  "development_cases_sha256": "6dc88bd484017e1e5a3d7b9ff05edbc6e44cbfc78e7151dc6562f05ced7129d0",
+  "embedding_model": "nomic-embed-text",
+  "embedding_model_digest": "0a109f422b47e3a30ba2b10eca18548e944e8a23073ee3f3e947efcf3c45e59f",
+  "evidence": "LIVE_EMBEDDING_SYNTHETIC_DEVELOPMENT",
+  "file_sha256": {
+    "ai_module/analysis_service.py": "756db395736b7e2da1955da21a741fbbd142a0ac8c19c79398cce42b6f6682af",
+    "ai_module/extractor.py": "7f6b4a3f9252dce47da4444e964f1a6e553b26a32c980a5a47dcf29d8d47c4cc",
+    "ai_module/llm.py": "3fe569ea5b87d53daea6666cb0b1a8202827f15327c716ee4c076603a2ba715d",
+    "ai_module/main.py": "070601e6c296ab9ac03fbc5bb3436dac1431bf369898cc4b6fae0b9c97903bc2",
+    "ai_module/playbooks.py": "74ee8144a78b86be0b8b5341c7e8c4ca9031e47363cf1aa80cfc1b5936f2e064",
+    "ai_module/rag.py": "34d7f61b11fe28c3f146e1cf47bc445286631104bbd57ed74c5cae3946bcc320",
+    "ai_module/rag_data/playbooks.yaml": "b43a8da6026b8b5ef364adf52165ac9cd04a362f07ff60c3bfe453be98bcb4bb",
+    "eval/rag_benchmark.py": "c422b51fb66a16d6ed7a2d032793a321f44c711d30e3c1ed5826395793da7b99",
+    "eval/rag_retrieval_eval.py": "f8223dc8131ee45cf37c0a618453cfa6902a94aa4c3ed00e103a068bb893abe8",
+    "eval/run_eval.py": "4d5c9edac7a101ca06d2238d791aec4267d9053dfb95de0943203f2c5aa5f678"
+  },
+  "formal_baseline_ready": false,
+  "generator_model": "qwen2.5:7b",
+  "generator_model_digest": "845dbda0ea48ed749caafd9e6037047aa19acfcfd82e704d7ca97d631a0b697e",
+  "git_sha": "9292f9a92c70025802cefb9e3790e097e370a012",
+  "held_out": {
+    "existing_lock_sha256": "f97e9fd403de13e82e24d338e62b4b5e08bacea0c8ecc9e540bc7e711b73bf66",
+    "version": "pending-independent-review"
+  },
+  "index": {
+    "collection_name": "wazuh-rag-18e994dff783406fa4d8a1c9be95d3bc",
+    "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+    "corpus_version": "rule-mitre-sections-v3",
+    "distance_space": "cosine",
+    "document_count": 6251,
+    "embedding_model": "nomic-embed-text",
+    "embedding_model_digest": "0a109f422b47e3a30ba2b10eca18548e944e8a23073ee3f3e947efcf3c45e59f",
+    "embedding_model_digest_observed_at": "2026-12-22T09:46:55.591Z",
+    "embedding_model_digest_source": "ollama.Client.list.pre_post_index",
+    "embedding_schema_digest": "6bdaae2e72286b0077b3cb78b7d0d87eb1a8b478bf29e5a91ca16b511b7e8afa",
+    "schema_version": 4
+  },
+  "index_schema_version": 4,
+  "kind": "development_retrieval",
+  "limitations": [
+    "Synthetic development data; not independent held-out evidence.",
+    "Final playbook freeze and reviewer agreement pending (#23/#27/#29).",
+    "No generator, Indexer, browser or SOC acceptance implied (#32)."
+  ],
+  "playbook_policy_version": "playbook-evidence-v2",
+  "prompt_sha256": "86947ca332a197c1506ba6701056b9ddcdc9be5e7118a38f1c116f3338a978f0",
+  "prompt_version": "soc-contract-v2",
+  "protocol": {
+    "sha256": "f7c0f39500b83e8c94bf534d6e453a1eb6ce5eae8835607c0ffcbd3d14d696e7",
+    "version": "rag-r0.3-v2"
+  },
+  "results": {
+    "hybrid": {
+      "metrics": {
+        "1": {
+          "cases": 5,
+          "context_recall": 0.4666666666666667,
+          "error_count": 0,
+          "hit_rate": 0.8,
+          "mrr": 0.8,
+          "recall": 0.4666666666666667,
+          "target_coverage": 0.7
+        },
+        "3": {
+          "cases": 5,
+          "context_recall": 0.7,
+          "error_count": 0,
+          "hit_rate": 0.8,
+          "mrr": 0.8,
+          "recall": 0.7,
+          "target_coverage": 0.7
+        },
+        "5": {
+          "cases": 5,
+          "context_recall": 0.7,
+          "error_count": 0,
+          "hit_rate": 0.8,
+          "mrr": 0.8,
+          "recall": 0.7,
+          "target_coverage": 0.7
+        },
+        "10": {
+          "cases": 5,
+          "context_recall": 0.7,
+          "error_count": 0,
+          "hit_rate": 0.8,
+          "mrr": 0.8,
+          "recall": 0.7,
+          "target_coverage": 0.7
+        }
+      },
+      "per_case": [
+        {
+          "case_id": "development-5712",
+          "context_chars": 1267,
+          "context_recall": 0.5,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": true,
+          "k": 1,
+          "recall": 0.5,
+          "reciprocal_rank": 1.0,
+          "references": [
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "rule-5712",
+              "fields": "description,mitre,level,groups,frequency,timeframe,if_matched_sid,file,text",
+              "mapped_mitre_ids": [
+                "T1110"
+              ],
+              "record_sha256": "39a497e3bece74b75c0b5ceb4a2d02f1d0a2bab997f437e4cc51c825b344a12a",
+              "reference_id": "5712",
+              "rendered_text_chars": 822,
+              "retrieval_method": "exact_rule",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            }
+          ],
+          "retrieved": [
+            "rule-5712"
+          ],
+          "status": "used",
+          "target_coverage": 1.0,
+          "targets": [
+            "mitre-T1110",
+            "rule-5712"
+          ]
+        },
+        {
+          "case_id": "development-no-rule",
+          "context_chars": 1661,
+          "context_recall": 1.0,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": true,
+          "k": 1,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "references": [
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110",
+              "fields": "name,tactics,description",
+              "lookup_basis": "alert_annotation",
+              "record_sha256": "e3697561dc3a64040033c7ce61784733e96dff615ca728f0db8943e3069f81a9",
+              "reference_id": "T1110",
+              "rendered_text_chars": 1233,
+              "retrieval_method": "exact_mitre",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            }
+          ],
+          "retrieved": [
+            "mitre-T1110"
+          ],
+          "status": "used",
+          "target_coverage": 1.0,
+          "targets": [
+            "mitre-T1110"
+          ]
+        },
+        {
+          "case_id": "development-unknown-rule",
+          "context_chars": 2355,
+          "context_recall": 0.5,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": true,
+          "k": 1,
+          "recall": 0.5,
+          "reciprocal_rank": 1.0,
+          "references": [
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110.001",
+              "fields": "name,tactics,subtechnique_of,description",
+              "lookup_basis": "alert_annotation",
+              "record_sha256": "fe87c75930ebe99df11f7406375d16c159fd39f52286ae662aac27e275c9d942",
+              "reference_id": "T1110.001",
+              "rendered_text_chars": 1903,
+              "retrieval_method": "exact_mitre",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            }
+          ],
+          "retrieved": [
+            "mitre-T1110.001"
+          ],
+          "status": "used",
+          "target_coverage": 0.5,
+          "targets": [
+            "mitre-T1110.001",
+            "rule-999999"
+          ]
+        },
+        {
+          "case_id": "development-multiple-mitre",
+          "context_chars": 1267,
+          "context_recall": 0.3333333333333333,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": true,
+          "k": 1,
+          "recall": 0.3333333333333333,
+          "reciprocal_rank": 1.0,
+          "references": [
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "rule-5712",
+              "fields": "description,mitre,level,groups,frequency,timeframe,if_matched_sid,file,text",
+              "mapped_mitre_ids": [
+                "T1110"
+              ],
+              "record_sha256": "39a497e3bece74b75c0b5ceb4a2d02f1d0a2bab997f437e4cc51c825b344a12a",
+              "reference_id": "5712",
+              "rendered_text_chars": 822,
+              "retrieval_method": "exact_rule",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            }
+          ],
+          "retrieved": [
+            "rule-5712"
+          ],
+          "status": "used",
+          "target_coverage": 1.0,
+          "targets": [
+            "mitre-T1110",
+            "mitre-T1110.001",
+            "rule-5712"
+          ]
+        },
+        {
+          "case_id": "development-no-known-id",
+          "context_chars": 0,
+          "context_recall": 0.0,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": false,
+          "k": 1,
+          "recall": 0.0,
+          "reciprocal_rank": 0.0,
+          "references": [],
+          "retrieved": [],
+          "status": "filtered_out",
+          "target_coverage": 0.0,
+          "targets": [
+            "rule-999999"
+          ]
+        },
+        {
+          "case_id": "development-5712",
+          "context_chars": 3881,
+          "context_recall": 1.0,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": true,
+          "k": 3,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "references": [
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "rule-5712",
+              "fields": "description,mitre,level,groups,frequency,timeframe,if_matched_sid,file,text",
+              "mapped_mitre_ids": [
+                "T1110"
+              ],
+              "record_sha256": "39a497e3bece74b75c0b5ceb4a2d02f1d0a2bab997f437e4cc51c825b344a12a",
+              "reference_id": "5712",
+              "rendered_text_chars": 822,
+              "retrieval_method": "exact_rule",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110",
+              "fields": "name,tactics,description",
+              "lookup_basis": "kb_mapping",
+              "record_sha256": "e3697561dc3a64040033c7ce61784733e96dff615ca728f0db8943e3069f81a9",
+              "reference_id": "T1110",
+              "rendered_text_chars": 1233,
+              "retrieval_method": "exact_mitre",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110:detection:0",
+              "fields": "detection",
+              "lookup_basis": "kb_mapping",
+              "record_sha256": "e3697561dc3a64040033c7ce61784733e96dff615ca728f0db8943e3069f81a9",
+              "reference_id": "T1110",
+              "rendered_text_chars": 537,
+              "retrieval_method": "exact_mitre",
+              "section": "detection",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            }
+          ],
+          "retrieved": [
+            "rule-5712",
+            "mitre-T1110"
+          ],
+          "status": "used",
+          "target_coverage": 1.0,
+          "targets": [
+            "mitre-T1110",
+            "rule-5712"
+          ]
+        },
+        {
+          "case_id": "development-no-rule",
+          "context_chars": 4007,
+          "context_recall": 1.0,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": true,
+          "k": 3,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "references": [
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110",
+              "fields": "name,tactics,description",
+              "lookup_basis": "alert_annotation",
+              "record_sha256": "e3697561dc3a64040033c7ce61784733e96dff615ca728f0db8943e3069f81a9",
+              "reference_id": "T1110",
+              "rendered_text_chars": 1233,
+              "retrieval_method": "exact_mitre",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110:detection:0",
+              "fields": "detection",
+              "lookup_basis": "alert_annotation",
+              "record_sha256": "e3697561dc3a64040033c7ce61784733e96dff615ca728f0db8943e3069f81a9",
+              "reference_id": "T1110",
+              "rendered_text_chars": 537,
+              "retrieval_method": "exact_mitre",
+              "section": "detection",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110:mitigations:0",
+              "fields": "mitigation_details",
+              "lookup_basis": "alert_annotation",
+              "record_sha256": "e3697561dc3a64040033c7ce61784733e96dff615ca728f0db8943e3069f81a9",
+              "reference_id": "T1110",
+              "rendered_text_chars": 942,
+              "retrieval_method": "exact_mitre",
+              "section": "mitigations",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            }
+          ],
+          "retrieved": [
+            "mitre-T1110"
+          ],
+          "status": "used",
+          "target_coverage": 1.0,
+          "targets": [
+            "mitre-T1110"
+          ]
+        },
+        {
+          "case_id": "development-unknown-rule",
+          "context_chars": 4535,
+          "context_recall": 0.5,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": true,
+          "k": 3,
+          "recall": 0.5,
+          "reciprocal_rank": 1.0,
+          "references": [
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110.001",
+              "fields": "name,tactics,subtechnique_of,description",
+              "lookup_basis": "alert_annotation",
+              "record_sha256": "fe87c75930ebe99df11f7406375d16c159fd39f52286ae662aac27e275c9d942",
+              "reference_id": "T1110.001",
+              "rendered_text_chars": 1903,
+              "retrieval_method": "exact_mitre",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110.001:detection:0",
+              "fields": "detection",
+              "lookup_basis": "alert_annotation",
+              "record_sha256": "fe87c75930ebe99df11f7406375d16c159fd39f52286ae662aac27e275c9d942",
+              "reference_id": "T1110.001",
+              "rendered_text_chars": 294,
+              "retrieval_method": "exact_mitre",
+              "section": "detection",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110.001:mitigations:0",
+              "fields": "mitigation_details",
+              "lookup_basis": "alert_annotation",
+              "record_sha256": "fe87c75930ebe99df11f7406375d16c159fd39f52286ae662aac27e275c9d942",
+              "reference_id": "T1110.001",
+              "rendered_text_chars": 1003,
+              "retrieval_method": "exact_mitre",
+              "section": "mitigations",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            }
+          ],
+          "retrieved": [
+            "mitre-T1110.001"
+          ],
+          "status": "used",
+          "target_coverage": 0.5,
+          "targets": [
+            "mitre-T1110.001",
+            "rule-999999"
+          ]
+        },
+        {
+          "case_id": "development-multiple-mitre",
+          "context_chars": 5285,
+          "context_recall": 1.0,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": true,
+          "k": 3,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "references": [
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "rule-5712",
+              "fields": "description,mitre,level,groups,frequency,timeframe,if_matched_sid,file,text",
+              "mapped_mitre_ids": [
+                "T1110"
+              ],
+              "record_sha256": "39a497e3bece74b75c0b5ceb4a2d02f1d0a2bab997f437e4cc51c825b344a12a",
+              "reference_id": "5712",
+              "rendered_text_chars": 822,
+              "retrieval_method": "exact_rule",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110",
+              "fields": "name,tactics,description",
+              "lookup_basis": "alert_annotation",
+              "record_sha256": "e3697561dc3a64040033c7ce61784733e96dff615ca728f0db8943e3069f81a9",
+              "reference_id": "T1110",
+              "rendered_text_chars": 1233,
+              "retrieval_method": "exact_mitre",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110.001",
+              "fields": "name,tactics,subtechnique_of,description",
+              "lookup_basis": "alert_annotation",
+              "record_sha256": "fe87c75930ebe99df11f7406375d16c159fd39f52286ae662aac27e275c9d942",
+              "reference_id": "T1110.001",
+              "rendered_text_chars": 1903,
+              "retrieval_method": "exact_mitre",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            }
+          ],
+          "retrieved": [
+            "rule-5712",
+            "mitre-T1110",
+            "mitre-T1110.001"
+          ],
+          "status": "used",
+          "target_coverage": 1.0,
+          "targets": [
+            "mitre-T1110",
+            "mitre-T1110.001",
+            "rule-5712"
+          ]
+        },
+        {
+          "case_id": "development-no-known-id",
+          "context_chars": 0,
+          "context_recall": 0.0,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": false,
+          "k": 3,
+          "recall": 0.0,
+          "reciprocal_rank": 0.0,
+          "references": [],
+          "retrieved": [],
+          "status": "filtered_out",
+          "target_coverage": 0.0,
+          "targets": [
+            "rule-999999"
+          ]
+        },
+        {
+          "case_id": "development-5712",
+          "context_chars": 6495,
+          "context_recall": 1.0,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": true,
+          "k": 5,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "references": [
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "rule-5712",
+              "fields": "description,mitre,level,groups,frequency,timeframe,if_matched_sid,file,text",
+              "mapped_mitre_ids": [
+                "T1110"
+              ],
+              "record_sha256": "39a497e3bece74b75c0b5ceb4a2d02f1d0a2bab997f437e4cc51c825b344a12a",
+              "reference_id": "5712",
+              "rendered_text_chars": 822,
+              "retrieval_method": "exact_rule",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110",
+              "fields": "name,tactics,description",
+              "lookup_basis": "kb_mapping",
+              "record_sha256": "e3697561dc3a64040033c7ce61784733e96dff615ca728f0db8943e3069f81a9",
+              "reference_id": "T1110",
+              "rendered_text_chars": 1233,
+              "retrieval_method": "exact_mitre",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110:detection:0",
+              "fields": "detection",
+              "lookup_basis": "kb_mapping",
+              "record_sha256": "e3697561dc3a64040033c7ce61784733e96dff615ca728f0db8943e3069f81a9",
+              "reference_id": "T1110",
+              "rendered_text_chars": 537,
+              "retrieval_method": "exact_mitre",
+              "section": "detection",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110:mitigations:0",
+              "fields": "mitigation_details",
+              "lookup_basis": "kb_mapping",
+              "record_sha256": "e3697561dc3a64040033c7ce61784733e96dff615ca728f0db8943e3069f81a9",
+              "reference_id": "T1110",
+              "rendered_text_chars": 942,
+              "retrieval_method": "exact_mitre",
+              "section": "mitigations",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.16472172737121582,
+              "document_id": "rule-5710",
+              "fields": "description,mitre,level,groups,if_sid,file,text",
+              "mapped_mitre_ids": [
+                "T1110.001",
+                "T1021.004"
+              ],
+              "record_sha256": "8dda4c6b224bd45f7214980799e94d16a0b03fb2d291be797c1cbd5a17f9e936",
+              "reference_id": "5710",
+              "rendered_text_chars": 793,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            }
+          ],
+          "retrieved": [
+            "rule-5712",
+            "mitre-T1110",
+            "rule-5710"
+          ],
+          "status": "used",
+          "target_coverage": 1.0,
+          "targets": [
+            "mitre-T1110",
+            "rule-5712"
+          ]
+        },
+        {
+          "case_id": "development-no-rule",
+          "context_chars": 6357,
+          "context_recall": 1.0,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": true,
+          "k": 5,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "references": [
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110",
+              "fields": "name,tactics,description",
+              "lookup_basis": "alert_annotation",
+              "record_sha256": "e3697561dc3a64040033c7ce61784733e96dff615ca728f0db8943e3069f81a9",
+              "reference_id": "T1110",
+              "rendered_text_chars": 1233,
+              "retrieval_method": "exact_mitre",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110:detection:0",
+              "fields": "detection",
+              "lookup_basis": "alert_annotation",
+              "record_sha256": "e3697561dc3a64040033c7ce61784733e96dff615ca728f0db8943e3069f81a9",
+              "reference_id": "T1110",
+              "rendered_text_chars": 537,
+              "retrieval_method": "exact_mitre",
+              "section": "detection",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110:mitigations:0",
+              "fields": "mitigation_details",
+              "lookup_basis": "alert_annotation",
+              "record_sha256": "e3697561dc3a64040033c7ce61784733e96dff615ca728f0db8943e3069f81a9",
+              "reference_id": "T1110",
+              "rendered_text_chars": 942,
+              "retrieval_method": "exact_mitre",
+              "section": "mitigations",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.211347758769989,
+              "document_id": "mitre-T1110.001",
+              "fields": "name,tactics,subtechnique_of,description",
+              "record_sha256": "fe87c75930ebe99df11f7406375d16c159fd39f52286ae662aac27e275c9d942",
+              "reference_id": "T1110.001",
+              "rendered_text_chars": 1903,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            }
+          ],
+          "retrieved": [
+            "mitre-T1110",
+            "mitre-T1110.001"
+          ],
+          "status": "used",
+          "target_coverage": 1.0,
+          "targets": [
+            "mitre-T1110"
+          ]
+        },
+        {
+          "case_id": "development-unknown-rule",
+          "context_chars": 4535,
+          "context_recall": 0.5,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": true,
+          "k": 5,
+          "recall": 0.5,
+          "reciprocal_rank": 1.0,
+          "references": [
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110.001",
+              "fields": "name,tactics,subtechnique_of,description",
+              "lookup_basis": "alert_annotation",
+              "record_sha256": "fe87c75930ebe99df11f7406375d16c159fd39f52286ae662aac27e275c9d942",
+              "reference_id": "T1110.001",
+              "rendered_text_chars": 1903,
+              "retrieval_method": "exact_mitre",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110.001:detection:0",
+              "fields": "detection",
+              "lookup_basis": "alert_annotation",
+              "record_sha256": "fe87c75930ebe99df11f7406375d16c159fd39f52286ae662aac27e275c9d942",
+              "reference_id": "T1110.001",
+              "rendered_text_chars": 294,
+              "retrieval_method": "exact_mitre",
+              "section": "detection",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110.001:mitigations:0",
+              "fields": "mitigation_details",
+              "lookup_basis": "alert_annotation",
+              "record_sha256": "fe87c75930ebe99df11f7406375d16c159fd39f52286ae662aac27e275c9d942",
+              "reference_id": "T1110.001",
+              "rendered_text_chars": 1003,
+              "retrieval_method": "exact_mitre",
+              "section": "mitigations",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            }
+          ],
+          "retrieved": [
+            "mitre-T1110.001"
+          ],
+          "status": "used",
+          "target_coverage": 0.5,
+          "targets": [
+            "mitre-T1110.001",
+            "rule-999999"
+          ]
+        },
+        {
+          "case_id": "development-multiple-mitre",
+          "context_chars": 6978,
+          "context_recall": 1.0,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": true,
+          "k": 5,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "references": [
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "rule-5712",
+              "fields": "description,mitre,level,groups,frequency,timeframe,if_matched_sid,file,text",
+              "mapped_mitre_ids": [
+                "T1110"
+              ],
+              "record_sha256": "39a497e3bece74b75c0b5ceb4a2d02f1d0a2bab997f437e4cc51c825b344a12a",
+              "reference_id": "5712",
+              "rendered_text_chars": 822,
+              "retrieval_method": "exact_rule",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110",
+              "fields": "name,tactics,description",
+              "lookup_basis": "alert_annotation",
+              "record_sha256": "e3697561dc3a64040033c7ce61784733e96dff615ca728f0db8943e3069f81a9",
+              "reference_id": "T1110",
+              "rendered_text_chars": 1233,
+              "retrieval_method": "exact_mitre",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110.001",
+              "fields": "name,tactics,subtechnique_of,description",
+              "lookup_basis": "alert_annotation",
+              "record_sha256": "fe87c75930ebe99df11f7406375d16c159fd39f52286ae662aac27e275c9d942",
+              "reference_id": "T1110.001",
+              "rendered_text_chars": 1903,
+              "retrieval_method": "exact_mitre",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110:detection:0",
+              "fields": "detection",
+              "lookup_basis": "alert_annotation",
+              "record_sha256": "e3697561dc3a64040033c7ce61784733e96dff615ca728f0db8943e3069f81a9",
+              "reference_id": "T1110",
+              "rendered_text_chars": 537,
+              "retrieval_method": "exact_mitre",
+              "section": "detection",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110.001:detection:0",
+              "fields": "detection",
+              "lookup_basis": "alert_annotation",
+              "record_sha256": "fe87c75930ebe99df11f7406375d16c159fd39f52286ae662aac27e275c9d942",
+              "reference_id": "T1110.001",
+              "rendered_text_chars": 294,
+              "retrieval_method": "exact_mitre",
+              "section": "detection",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            }
+          ],
+          "retrieved": [
+            "rule-5712",
+            "mitre-T1110",
+            "mitre-T1110.001"
+          ],
+          "status": "used",
+          "target_coverage": 1.0,
+          "targets": [
+            "mitre-T1110",
+            "mitre-T1110.001",
+            "rule-5712"
+          ]
+        },
+        {
+          "case_id": "development-no-known-id",
+          "context_chars": 0,
+          "context_recall": 0.0,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": false,
+          "k": 5,
+          "recall": 0.0,
+          "reciprocal_rank": 0.0,
+          "references": [],
+          "retrieved": [],
+          "status": "filtered_out",
+          "target_coverage": 0.0,
+          "targets": [
+            "rule-999999"
+          ]
+        },
+        {
+          "case_id": "development-5712",
+          "context_chars": 10974,
+          "context_recall": 1.0,
+          "context_truncated": true,
+          "error_type": "",
+          "hit": true,
+          "k": 10,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "references": [
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "rule-5712",
+              "fields": "description,mitre,level,groups,frequency,timeframe,if_matched_sid,file,text",
+              "mapped_mitre_ids": [
+                "T1110"
+              ],
+              "record_sha256": "39a497e3bece74b75c0b5ceb4a2d02f1d0a2bab997f437e4cc51c825b344a12a",
+              "reference_id": "5712",
+              "rendered_text_chars": 822,
+              "retrieval_method": "exact_rule",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110",
+              "fields": "name,tactics,description",
+              "lookup_basis": "kb_mapping",
+              "record_sha256": "e3697561dc3a64040033c7ce61784733e96dff615ca728f0db8943e3069f81a9",
+              "reference_id": "T1110",
+              "rendered_text_chars": 1233,
+              "retrieval_method": "exact_mitre",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110:detection:0",
+              "fields": "detection",
+              "lookup_basis": "kb_mapping",
+              "record_sha256": "e3697561dc3a64040033c7ce61784733e96dff615ca728f0db8943e3069f81a9",
+              "reference_id": "T1110",
+              "rendered_text_chars": 537,
+              "retrieval_method": "exact_mitre",
+              "section": "detection",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110:mitigations:0",
+              "fields": "mitigation_details",
+              "lookup_basis": "kb_mapping",
+              "record_sha256": "e3697561dc3a64040033c7ce61784733e96dff615ca728f0db8943e3069f81a9",
+              "reference_id": "T1110",
+              "rendered_text_chars": 942,
+              "retrieval_method": "exact_mitre",
+              "section": "mitigations",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.16472172737121582,
+              "document_id": "rule-5710",
+              "fields": "description,mitre,level,groups,if_sid,file,text",
+              "mapped_mitre_ids": [
+                "T1110.001",
+                "T1021.004"
+              ],
+              "record_sha256": "8dda4c6b224bd45f7214980799e94d16a0b03fb2d291be797c1cbd5a17f9e936",
+              "reference_id": "5710",
+              "rendered_text_chars": 793,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.16529011726379395,
+              "document_id": "rule-5720",
+              "fields": "description,mitre,level,groups,frequency,if_matched_sid,file,text",
+              "mapped_mitre_ids": [
+                "T1110"
+              ],
+              "record_sha256": "5579dfaaedf81f7ffbf579a2c558c329d900184da078e87321b35b75f2d774c4",
+              "reference_id": "5720",
+              "rendered_text_chars": 764,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.1793566346168518,
+              "document_id": "rule-5728",
+              "fields": "description,level,groups,if_sid,file,text",
+              "record_sha256": "7f2aaff35e2cc96d9395d71aa02b7392f97d71be9cb27be7d149ad0598418ecf",
+              "reference_id": "5728",
+              "rendered_text_chars": 634,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.18165713548660278,
+              "document_id": "rule-5760",
+              "fields": "description,mitre,level,groups,if_sid,file,text",
+              "mapped_mitre_ids": [
+                "T1110.001",
+                "T1021.004"
+              ],
+              "record_sha256": "a8b6a22ff3ecdad6c6db1da1df4abb6d366c071707e18b3c76fd1929def8c660",
+              "reference_id": "5760",
+              "rendered_text_chars": 665,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.18340516090393066,
+              "document_id": "rule-5716",
+              "fields": "description,mitre,level,groups,if_sid,file,text",
+              "mapped_mitre_ids": [
+                "T1110"
+              ],
+              "record_sha256": "a50100f68f99f7b6a0fbac8c776a0e11048c07458c8facad3a29f37019cbbbe5",
+              "reference_id": "5716",
+              "rendered_text_chars": 625,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            }
+          ],
+          "retrieved": [
+            "rule-5712",
+            "mitre-T1110",
+            "rule-5710",
+            "rule-5720",
+            "rule-5728",
+            "rule-5760",
+            "rule-5716",
+            "rule-5719"
+          ],
+          "status": "used",
+          "target_coverage": 1.0,
+          "targets": [
+            "mitre-T1110",
+            "rule-5712"
+          ]
+        },
+        {
+          "case_id": "development-no-rule",
+          "context_chars": 6357,
+          "context_recall": 1.0,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": true,
+          "k": 10,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "references": [
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110",
+              "fields": "name,tactics,description",
+              "lookup_basis": "alert_annotation",
+              "record_sha256": "e3697561dc3a64040033c7ce61784733e96dff615ca728f0db8943e3069f81a9",
+              "reference_id": "T1110",
+              "rendered_text_chars": 1233,
+              "retrieval_method": "exact_mitre",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110:detection:0",
+              "fields": "detection",
+              "lookup_basis": "alert_annotation",
+              "record_sha256": "e3697561dc3a64040033c7ce61784733e96dff615ca728f0db8943e3069f81a9",
+              "reference_id": "T1110",
+              "rendered_text_chars": 537,
+              "retrieval_method": "exact_mitre",
+              "section": "detection",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110:mitigations:0",
+              "fields": "mitigation_details",
+              "lookup_basis": "alert_annotation",
+              "record_sha256": "e3697561dc3a64040033c7ce61784733e96dff615ca728f0db8943e3069f81a9",
+              "reference_id": "T1110",
+              "rendered_text_chars": 942,
+              "retrieval_method": "exact_mitre",
+              "section": "mitigations",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.211347758769989,
+              "document_id": "mitre-T1110.001",
+              "fields": "name,tactics,subtechnique_of,description",
+              "record_sha256": "fe87c75930ebe99df11f7406375d16c159fd39f52286ae662aac27e275c9d942",
+              "reference_id": "T1110.001",
+              "rendered_text_chars": 1903,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            }
+          ],
+          "retrieved": [
+            "mitre-T1110",
+            "mitre-T1110.001"
+          ],
+          "status": "used",
+          "target_coverage": 1.0,
+          "targets": [
+            "mitre-T1110"
+          ]
+        },
+        {
+          "case_id": "development-unknown-rule",
+          "context_chars": 4535,
+          "context_recall": 0.5,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": true,
+          "k": 10,
+          "recall": 0.5,
+          "reciprocal_rank": 1.0,
+          "references": [
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110.001",
+              "fields": "name,tactics,subtechnique_of,description",
+              "lookup_basis": "alert_annotation",
+              "record_sha256": "fe87c75930ebe99df11f7406375d16c159fd39f52286ae662aac27e275c9d942",
+              "reference_id": "T1110.001",
+              "rendered_text_chars": 1903,
+              "retrieval_method": "exact_mitre",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110.001:detection:0",
+              "fields": "detection",
+              "lookup_basis": "alert_annotation",
+              "record_sha256": "fe87c75930ebe99df11f7406375d16c159fd39f52286ae662aac27e275c9d942",
+              "reference_id": "T1110.001",
+              "rendered_text_chars": 294,
+              "retrieval_method": "exact_mitre",
+              "section": "detection",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110.001:mitigations:0",
+              "fields": "mitigation_details",
+              "lookup_basis": "alert_annotation",
+              "record_sha256": "fe87c75930ebe99df11f7406375d16c159fd39f52286ae662aac27e275c9d942",
+              "reference_id": "T1110.001",
+              "rendered_text_chars": 1003,
+              "retrieval_method": "exact_mitre",
+              "section": "mitigations",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            }
+          ],
+          "retrieved": [
+            "mitre-T1110.001"
+          ],
+          "status": "used",
+          "target_coverage": 0.5,
+          "targets": [
+            "mitre-T1110.001",
+            "rule-999999"
+          ]
+        },
+        {
+          "case_id": "development-multiple-mitre",
+          "context_chars": 10529,
+          "context_recall": 1.0,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": true,
+          "k": 10,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "references": [
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "rule-5712",
+              "fields": "description,mitre,level,groups,frequency,timeframe,if_matched_sid,file,text",
+              "mapped_mitre_ids": [
+                "T1110"
+              ],
+              "record_sha256": "39a497e3bece74b75c0b5ceb4a2d02f1d0a2bab997f437e4cc51c825b344a12a",
+              "reference_id": "5712",
+              "rendered_text_chars": 822,
+              "retrieval_method": "exact_rule",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110",
+              "fields": "name,tactics,description",
+              "lookup_basis": "alert_annotation",
+              "record_sha256": "e3697561dc3a64040033c7ce61784733e96dff615ca728f0db8943e3069f81a9",
+              "reference_id": "T1110",
+              "rendered_text_chars": 1233,
+              "retrieval_method": "exact_mitre",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110.001",
+              "fields": "name,tactics,subtechnique_of,description",
+              "lookup_basis": "alert_annotation",
+              "record_sha256": "fe87c75930ebe99df11f7406375d16c159fd39f52286ae662aac27e275c9d942",
+              "reference_id": "T1110.001",
+              "rendered_text_chars": 1903,
+              "retrieval_method": "exact_mitre",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110:detection:0",
+              "fields": "detection",
+              "lookup_basis": "alert_annotation",
+              "record_sha256": "e3697561dc3a64040033c7ce61784733e96dff615ca728f0db8943e3069f81a9",
+              "reference_id": "T1110",
+              "rendered_text_chars": 537,
+              "retrieval_method": "exact_mitre",
+              "section": "detection",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110.001:detection:0",
+              "fields": "detection",
+              "lookup_basis": "alert_annotation",
+              "record_sha256": "fe87c75930ebe99df11f7406375d16c159fd39f52286ae662aac27e275c9d942",
+              "reference_id": "T1110.001",
+              "rendered_text_chars": 294,
+              "retrieval_method": "exact_mitre",
+              "section": "detection",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110:mitigations:0",
+              "fields": "mitigation_details",
+              "lookup_basis": "alert_annotation",
+              "record_sha256": "e3697561dc3a64040033c7ce61784733e96dff615ca728f0db8943e3069f81a9",
+              "reference_id": "T1110",
+              "rendered_text_chars": 942,
+              "retrieval_method": "exact_mitre",
+              "section": "mitigations",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": null,
+              "document_id": "mitre-T1110.001:mitigations:0",
+              "fields": "mitigation_details",
+              "lookup_basis": "alert_annotation",
+              "record_sha256": "fe87c75930ebe99df11f7406375d16c159fd39f52286ae662aac27e275c9d942",
+              "reference_id": "T1110.001",
+              "rendered_text_chars": 1003,
+              "retrieval_method": "exact_mitre",
+              "section": "mitigations",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.2656306028366089,
+              "document_id": "rule-60120",
+              "fields": "description,level,groups,if_sid,file,text",
+              "record_sha256": "5b378a14ecad69d84b9570121465162f6eefe86886caf7540878c97494c1e7fb",
+              "reference_id": "60120",
+              "rendered_text_chars": 278,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            }
+          ],
+          "retrieved": [
+            "rule-5712",
+            "mitre-T1110",
+            "mitre-T1110.001",
+            "rule-60120"
+          ],
+          "status": "used",
+          "target_coverage": 1.0,
+          "targets": [
+            "mitre-T1110",
+            "mitre-T1110.001",
+            "rule-5712"
+          ]
+        },
+        {
+          "case_id": "development-no-known-id",
+          "context_chars": 0,
+          "context_recall": 0.0,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": false,
+          "k": 10,
+          "recall": 0.0,
+          "reciprocal_rank": 0.0,
+          "references": [],
+          "retrieved": [],
+          "status": "filtered_out",
+          "target_coverage": 0.0,
+          "targets": [
+            "rule-999999"
+          ]
+        }
+      ]
+    },
+    "semantic_only": {
+      "metrics": {
+        "1": {
+          "cases": 5,
+          "context_recall": 0.16666666666666666,
+          "error_count": 0,
+          "hit_rate": 0.4,
+          "mrr": 0.4,
+          "recall": 0.16666666666666666,
+          "target_coverage": 0.7
+        },
+        "3": {
+          "cases": 5,
+          "context_recall": 0.16666666666666666,
+          "error_count": 0,
+          "hit_rate": 0.4,
+          "mrr": 0.4,
+          "recall": 0.16666666666666666,
+          "target_coverage": 0.7
+        },
+        "5": {
+          "cases": 5,
+          "context_recall": 0.26666666666666666,
+          "error_count": 0,
+          "hit_rate": 0.6,
+          "mrr": 0.44000000000000006,
+          "recall": 0.26666666666666666,
+          "target_coverage": 0.7
+        },
+        "10": {
+          "cases": 5,
+          "context_recall": 0.26666666666666666,
+          "error_count": 0,
+          "hit_rate": 0.6,
+          "mrr": 0.44000000000000006,
+          "recall": 0.26666666666666666,
+          "target_coverage": 0.7
+        }
+      },
+      "per_case": [
+        {
+          "case_id": "development-5712",
+          "context_chars": 1237,
+          "context_recall": 0.0,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": false,
+          "k": 1,
+          "recall": 0.0,
+          "reciprocal_rank": 0.0,
+          "references": [
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.16472172737121582,
+              "document_id": "rule-5710",
+              "fields": "description,mitre,level,groups,if_sid,file,text",
+              "mapped_mitre_ids": [
+                "T1110.001",
+                "T1021.004"
+              ],
+              "record_sha256": "8dda4c6b224bd45f7214980799e94d16a0b03fb2d291be797c1cbd5a17f9e936",
+              "reference_id": "5710",
+              "rendered_text_chars": 793,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            }
+          ],
+          "retrieved": [
+            "rule-5710"
+          ],
+          "status": "used",
+          "target_coverage": 1.0,
+          "targets": [
+            "mitre-T1110",
+            "rule-5712"
+          ]
+        },
+        {
+          "case_id": "development-no-rule",
+          "context_chars": 2349,
+          "context_recall": 0.0,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": false,
+          "k": 1,
+          "recall": 0.0,
+          "reciprocal_rank": 0.0,
+          "references": [
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.211347758769989,
+              "document_id": "mitre-T1110.001",
+              "fields": "name,tactics,subtechnique_of,description",
+              "record_sha256": "fe87c75930ebe99df11f7406375d16c159fd39f52286ae662aac27e275c9d942",
+              "reference_id": "T1110.001",
+              "rendered_text_chars": 1903,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            }
+          ],
+          "retrieved": [
+            "mitre-T1110.001"
+          ],
+          "status": "used",
+          "target_coverage": 1.0,
+          "targets": [
+            "mitre-T1110"
+          ]
+        },
+        {
+          "case_id": "development-unknown-rule",
+          "context_chars": 2350,
+          "context_recall": 0.5,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": true,
+          "k": 1,
+          "recall": 0.5,
+          "reciprocal_rank": 1.0,
+          "references": [
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.2364627718925476,
+              "document_id": "mitre-T1110.001",
+              "fields": "name,tactics,subtechnique_of,description",
+              "record_sha256": "fe87c75930ebe99df11f7406375d16c159fd39f52286ae662aac27e275c9d942",
+              "reference_id": "T1110.001",
+              "rendered_text_chars": 1903,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            }
+          ],
+          "retrieved": [
+            "mitre-T1110.001"
+          ],
+          "status": "used",
+          "target_coverage": 0.5,
+          "targets": [
+            "mitre-T1110.001",
+            "rule-999999"
+          ]
+        },
+        {
+          "case_id": "development-multiple-mitre",
+          "context_chars": 2351,
+          "context_recall": 0.3333333333333333,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": true,
+          "k": 1,
+          "recall": 0.3333333333333333,
+          "reciprocal_rank": 1.0,
+          "references": [
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.21960026025772095,
+              "document_id": "mitre-T1110.001",
+              "fields": "name,tactics,subtechnique_of,description",
+              "record_sha256": "fe87c75930ebe99df11f7406375d16c159fd39f52286ae662aac27e275c9d942",
+              "reference_id": "T1110.001",
+              "rendered_text_chars": 1903,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            }
+          ],
+          "retrieved": [
+            "mitre-T1110.001"
+          ],
+          "status": "used",
+          "target_coverage": 1.0,
+          "targets": [
+            "mitre-T1110",
+            "mitre-T1110.001",
+            "rule-5712"
+          ]
+        },
+        {
+          "case_id": "development-no-known-id",
+          "context_chars": 0,
+          "context_recall": 0.0,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": false,
+          "k": 1,
+          "recall": 0.0,
+          "reciprocal_rank": 0.0,
+          "references": [],
+          "retrieved": [],
+          "status": "filtered_out",
+          "target_coverage": 0.0,
+          "targets": [
+            "rule-999999"
+          ]
+        },
+        {
+          "case_id": "development-5712",
+          "context_chars": 3536,
+          "context_recall": 0.0,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": false,
+          "k": 3,
+          "recall": 0.0,
+          "reciprocal_rank": 0.0,
+          "references": [
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.16472172737121582,
+              "document_id": "rule-5710",
+              "fields": "description,mitre,level,groups,if_sid,file,text",
+              "mapped_mitre_ids": [
+                "T1110.001",
+                "T1021.004"
+              ],
+              "record_sha256": "8dda4c6b224bd45f7214980799e94d16a0b03fb2d291be797c1cbd5a17f9e936",
+              "reference_id": "5710",
+              "rendered_text_chars": 793,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.16529011726379395,
+              "document_id": "rule-5720",
+              "fields": "description,mitre,level,groups,frequency,if_matched_sid,file,text",
+              "mapped_mitre_ids": [
+                "T1110"
+              ],
+              "record_sha256": "5579dfaaedf81f7ffbf579a2c558c329d900184da078e87321b35b75f2d774c4",
+              "reference_id": "5720",
+              "rendered_text_chars": 764,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.1793566346168518,
+              "document_id": "rule-5728",
+              "fields": "description,level,groups,if_sid,file,text",
+              "record_sha256": "7f2aaff35e2cc96d9395d71aa02b7392f97d71be9cb27be7d149ad0598418ecf",
+              "reference_id": "5728",
+              "rendered_text_chars": 634,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            }
+          ],
+          "retrieved": [
+            "rule-5710",
+            "rule-5720",
+            "rule-5728"
+          ],
+          "status": "used",
+          "target_coverage": 1.0,
+          "targets": [
+            "mitre-T1110",
+            "rule-5712"
+          ]
+        },
+        {
+          "case_id": "development-no-rule",
+          "context_chars": 2349,
+          "context_recall": 0.0,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": false,
+          "k": 3,
+          "recall": 0.0,
+          "reciprocal_rank": 0.0,
+          "references": [
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.211347758769989,
+              "document_id": "mitre-T1110.001",
+              "fields": "name,tactics,subtechnique_of,description",
+              "record_sha256": "fe87c75930ebe99df11f7406375d16c159fd39f52286ae662aac27e275c9d942",
+              "reference_id": "T1110.001",
+              "rendered_text_chars": 1903,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            }
+          ],
+          "retrieved": [
+            "mitre-T1110.001"
+          ],
+          "status": "used",
+          "target_coverage": 1.0,
+          "targets": [
+            "mitre-T1110"
+          ]
+        },
+        {
+          "case_id": "development-unknown-rule",
+          "context_chars": 2350,
+          "context_recall": 0.5,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": true,
+          "k": 3,
+          "recall": 0.5,
+          "reciprocal_rank": 1.0,
+          "references": [
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.2364627718925476,
+              "document_id": "mitre-T1110.001",
+              "fields": "name,tactics,subtechnique_of,description",
+              "record_sha256": "fe87c75930ebe99df11f7406375d16c159fd39f52286ae662aac27e275c9d942",
+              "reference_id": "T1110.001",
+              "rendered_text_chars": 1903,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            }
+          ],
+          "retrieved": [
+            "mitre-T1110.001"
+          ],
+          "status": "used",
+          "target_coverage": 0.5,
+          "targets": [
+            "mitre-T1110.001",
+            "rule-999999"
+          ]
+        },
+        {
+          "case_id": "development-multiple-mitre",
+          "context_chars": 3069,
+          "context_recall": 0.3333333333333333,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": true,
+          "k": 3,
+          "recall": 0.3333333333333333,
+          "reciprocal_rank": 1.0,
+          "references": [
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.21960026025772095,
+              "document_id": "mitre-T1110.001",
+              "fields": "name,tactics,subtechnique_of,description",
+              "record_sha256": "fe87c75930ebe99df11f7406375d16c159fd39f52286ae662aac27e275c9d942",
+              "reference_id": "T1110.001",
+              "rendered_text_chars": 1903,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.2656306028366089,
+              "document_id": "rule-60120",
+              "fields": "description,level,groups,if_sid,file,text",
+              "record_sha256": "5b378a14ecad69d84b9570121465162f6eefe86886caf7540878c97494c1e7fb",
+              "reference_id": "60120",
+              "rendered_text_chars": 278,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            }
+          ],
+          "retrieved": [
+            "mitre-T1110.001",
+            "rule-60120"
+          ],
+          "status": "used",
+          "target_coverage": 1.0,
+          "targets": [
+            "mitre-T1110",
+            "mitre-T1110.001",
+            "rule-5712"
+          ]
+        },
+        {
+          "case_id": "development-no-known-id",
+          "context_chars": 0,
+          "context_recall": 0.0,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": false,
+          "k": 3,
+          "recall": 0.0,
+          "reciprocal_rank": 0.0,
+          "references": [],
+          "retrieved": [],
+          "status": "filtered_out",
+          "target_coverage": 0.0,
+          "targets": [
+            "rule-999999"
+          ]
+        },
+        {
+          "case_id": "development-5712",
+          "context_chars": 5940,
+          "context_recall": 0.5,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": true,
+          "k": 5,
+          "recall": 0.5,
+          "reciprocal_rank": 0.2,
+          "references": [
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.16472172737121582,
+              "document_id": "rule-5710",
+              "fields": "description,mitre,level,groups,if_sid,file,text",
+              "mapped_mitre_ids": [
+                "T1110.001",
+                "T1021.004"
+              ],
+              "record_sha256": "8dda4c6b224bd45f7214980799e94d16a0b03fb2d291be797c1cbd5a17f9e936",
+              "reference_id": "5710",
+              "rendered_text_chars": 793,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.16529011726379395,
+              "document_id": "rule-5720",
+              "fields": "description,mitre,level,groups,frequency,if_matched_sid,file,text",
+              "mapped_mitre_ids": [
+                "T1110"
+              ],
+              "record_sha256": "5579dfaaedf81f7ffbf579a2c558c329d900184da078e87321b35b75f2d774c4",
+              "reference_id": "5720",
+              "rendered_text_chars": 764,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.1793566346168518,
+              "document_id": "rule-5728",
+              "fields": "description,level,groups,if_sid,file,text",
+              "record_sha256": "7f2aaff35e2cc96d9395d71aa02b7392f97d71be9cb27be7d149ad0598418ecf",
+              "reference_id": "5728",
+              "rendered_text_chars": 634,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.18165713548660278,
+              "document_id": "rule-5760",
+              "fields": "description,mitre,level,groups,if_sid,file,text",
+              "mapped_mitre_ids": [
+                "T1110.001",
+                "T1021.004"
+              ],
+              "record_sha256": "a8b6a22ff3ecdad6c6db1da1df4abb6d366c071707e18b3c76fd1929def8c660",
+              "reference_id": "5760",
+              "rendered_text_chars": 665,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.1817803978919983,
+              "document_id": "rule-5712",
+              "fields": "description,mitre,level,groups,frequency,timeframe,if_matched_sid,file,text",
+              "mapped_mitre_ids": [
+                "T1110"
+              ],
+              "record_sha256": "39a497e3bece74b75c0b5ceb4a2d02f1d0a2bab997f437e4cc51c825b344a12a",
+              "reference_id": "5712",
+              "rendered_text_chars": 822,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            }
+          ],
+          "retrieved": [
+            "rule-5710",
+            "rule-5720",
+            "rule-5728",
+            "rule-5760",
+            "rule-5712"
+          ],
+          "status": "used",
+          "target_coverage": 1.0,
+          "targets": [
+            "mitre-T1110",
+            "rule-5712"
+          ]
+        },
+        {
+          "case_id": "development-no-rule",
+          "context_chars": 2349,
+          "context_recall": 0.0,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": false,
+          "k": 5,
+          "recall": 0.0,
+          "reciprocal_rank": 0.0,
+          "references": [
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.211347758769989,
+              "document_id": "mitre-T1110.001",
+              "fields": "name,tactics,subtechnique_of,description",
+              "record_sha256": "fe87c75930ebe99df11f7406375d16c159fd39f52286ae662aac27e275c9d942",
+              "reference_id": "T1110.001",
+              "rendered_text_chars": 1903,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            }
+          ],
+          "retrieved": [
+            "mitre-T1110.001"
+          ],
+          "status": "used",
+          "target_coverage": 1.0,
+          "targets": [
+            "mitre-T1110"
+          ]
+        },
+        {
+          "case_id": "development-unknown-rule",
+          "context_chars": 2350,
+          "context_recall": 0.5,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": true,
+          "k": 5,
+          "recall": 0.5,
+          "reciprocal_rank": 1.0,
+          "references": [
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.2364627718925476,
+              "document_id": "mitre-T1110.001",
+              "fields": "name,tactics,subtechnique_of,description",
+              "record_sha256": "fe87c75930ebe99df11f7406375d16c159fd39f52286ae662aac27e275c9d942",
+              "reference_id": "T1110.001",
+              "rendered_text_chars": 1903,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            }
+          ],
+          "retrieved": [
+            "mitre-T1110.001"
+          ],
+          "status": "used",
+          "target_coverage": 0.5,
+          "targets": [
+            "mitre-T1110.001",
+            "rule-999999"
+          ]
+        },
+        {
+          "case_id": "development-multiple-mitre",
+          "context_chars": 3069,
+          "context_recall": 0.3333333333333333,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": true,
+          "k": 5,
+          "recall": 0.3333333333333333,
+          "reciprocal_rank": 1.0,
+          "references": [
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.21960026025772095,
+              "document_id": "mitre-T1110.001",
+              "fields": "name,tactics,subtechnique_of,description",
+              "record_sha256": "fe87c75930ebe99df11f7406375d16c159fd39f52286ae662aac27e275c9d942",
+              "reference_id": "T1110.001",
+              "rendered_text_chars": 1903,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.2656306028366089,
+              "document_id": "rule-60120",
+              "fields": "description,level,groups,if_sid,file,text",
+              "record_sha256": "5b378a14ecad69d84b9570121465162f6eefe86886caf7540878c97494c1e7fb",
+              "reference_id": "60120",
+              "rendered_text_chars": 278,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            }
+          ],
+          "retrieved": [
+            "mitre-T1110.001",
+            "rule-60120"
+          ],
+          "status": "used",
+          "target_coverage": 1.0,
+          "targets": [
+            "mitre-T1110",
+            "mitre-T1110.001",
+            "rule-5712"
+          ]
+        },
+        {
+          "case_id": "development-no-known-id",
+          "context_chars": 0,
+          "context_recall": 0.0,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": false,
+          "k": 5,
+          "recall": 0.0,
+          "reciprocal_rank": 0.0,
+          "references": [],
+          "retrieved": [],
+          "status": "filtered_out",
+          "target_coverage": 0.0,
+          "targets": [
+            "rule-999999"
+          ]
+        },
+        {
+          "case_id": "development-5712",
+          "context_chars": 11457,
+          "context_recall": 0.5,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": true,
+          "k": 10,
+          "recall": 0.5,
+          "reciprocal_rank": 0.2,
+          "references": [
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.16472172737121582,
+              "document_id": "rule-5710",
+              "fields": "description,mitre,level,groups,if_sid,file,text",
+              "mapped_mitre_ids": [
+                "T1110.001",
+                "T1021.004"
+              ],
+              "record_sha256": "8dda4c6b224bd45f7214980799e94d16a0b03fb2d291be797c1cbd5a17f9e936",
+              "reference_id": "5710",
+              "rendered_text_chars": 793,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.16529011726379395,
+              "document_id": "rule-5720",
+              "fields": "description,mitre,level,groups,frequency,if_matched_sid,file,text",
+              "mapped_mitre_ids": [
+                "T1110"
+              ],
+              "record_sha256": "5579dfaaedf81f7ffbf579a2c558c329d900184da078e87321b35b75f2d774c4",
+              "reference_id": "5720",
+              "rendered_text_chars": 764,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.1793566346168518,
+              "document_id": "rule-5728",
+              "fields": "description,level,groups,if_sid,file,text",
+              "record_sha256": "7f2aaff35e2cc96d9395d71aa02b7392f97d71be9cb27be7d149ad0598418ecf",
+              "reference_id": "5728",
+              "rendered_text_chars": 634,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.18165713548660278,
+              "document_id": "rule-5760",
+              "fields": "description,mitre,level,groups,if_sid,file,text",
+              "mapped_mitre_ids": [
+                "T1110.001",
+                "T1021.004"
+              ],
+              "record_sha256": "a8b6a22ff3ecdad6c6db1da1df4abb6d366c071707e18b3c76fd1929def8c660",
+              "reference_id": "5760",
+              "rendered_text_chars": 665,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.1817803978919983,
+              "document_id": "rule-5712",
+              "fields": "description,mitre,level,groups,frequency,timeframe,if_matched_sid,file,text",
+              "mapped_mitre_ids": [
+                "T1110"
+              ],
+              "record_sha256": "39a497e3bece74b75c0b5ceb4a2d02f1d0a2bab997f437e4cc51c825b344a12a",
+              "reference_id": "5712",
+              "rendered_text_chars": 822,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.18340516090393066,
+              "document_id": "rule-5716",
+              "fields": "description,mitre,level,groups,if_sid,file,text",
+              "mapped_mitre_ids": [
+                "T1110"
+              ],
+              "record_sha256": "a50100f68f99f7b6a0fbac8c776a0e11048c07458c8facad3a29f37019cbbbe5",
+              "reference_id": "5716",
+              "rendered_text_chars": 625,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.1886250376701355,
+              "document_id": "rule-5719",
+              "fields": "description,mitre,level,groups,frequency,timeframe,if_matched_sid,file,text",
+              "mapped_mitre_ids": [
+                "T1110"
+              ],
+              "record_sha256": "c71bdfb3a9598c0b307e24bb55f4763456fe4befdf391f7ddb507fd5183a2ec0",
+              "reference_id": "5719",
+              "rendered_text_chars": 782,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.18983542919158936,
+              "document_id": "rule-5763",
+              "fields": "description,mitre,level,groups,frequency,timeframe,if_matched_sid,file,text",
+              "mapped_mitre_ids": [
+                "T1110"
+              ],
+              "record_sha256": "0da676bdf05e2eada5bb5cd61cbf48c96fd998d8ac1ca816a2df29c9ef78ca22",
+              "reference_id": "5763",
+              "rendered_text_chars": 830,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.1911301612854004,
+              "document_id": "rule-5718",
+              "fields": "description,mitre,level,groups,if_sid,file,text",
+              "mapped_mitre_ids": [
+                "T1110"
+              ],
+              "record_sha256": "8ad279788cad0eb3faeb95a9ce727b2123bb0684f8fd6b355bd53d510d08b6d6",
+              "reference_id": "5718",
+              "rendered_text_chars": 639,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.19221723079681396,
+              "document_id": "rule-5755",
+              "fields": "description,level,groups,if_sid,file,text",
+              "record_sha256": "7ced0067685ea58a02b03300bdf72fbda2fc89f934b77fbb3c7f32faea03a8ab",
+              "reference_id": "5755",
+              "rendered_text_chars": 368,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            }
+          ],
+          "retrieved": [
+            "rule-5710",
+            "rule-5720",
+            "rule-5728",
+            "rule-5760",
+            "rule-5712",
+            "rule-5716",
+            "rule-5719",
+            "rule-5763",
+            "rule-5718",
+            "rule-5755"
+          ],
+          "status": "used",
+          "target_coverage": 1.0,
+          "targets": [
+            "mitre-T1110",
+            "rule-5712"
+          ]
+        },
+        {
+          "case_id": "development-no-rule",
+          "context_chars": 2349,
+          "context_recall": 0.0,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": false,
+          "k": 10,
+          "recall": 0.0,
+          "reciprocal_rank": 0.0,
+          "references": [
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.211347758769989,
+              "document_id": "mitre-T1110.001",
+              "fields": "name,tactics,subtechnique_of,description",
+              "record_sha256": "fe87c75930ebe99df11f7406375d16c159fd39f52286ae662aac27e275c9d942",
+              "reference_id": "T1110.001",
+              "rendered_text_chars": 1903,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            }
+          ],
+          "retrieved": [
+            "mitre-T1110.001"
+          ],
+          "status": "used",
+          "target_coverage": 1.0,
+          "targets": [
+            "mitre-T1110"
+          ]
+        },
+        {
+          "case_id": "development-unknown-rule",
+          "context_chars": 2350,
+          "context_recall": 0.5,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": true,
+          "k": 10,
+          "recall": 0.5,
+          "reciprocal_rank": 1.0,
+          "references": [
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.2364627718925476,
+              "document_id": "mitre-T1110.001",
+              "fields": "name,tactics,subtechnique_of,description",
+              "record_sha256": "fe87c75930ebe99df11f7406375d16c159fd39f52286ae662aac27e275c9d942",
+              "reference_id": "T1110.001",
+              "rendered_text_chars": 1903,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            }
+          ],
+          "retrieved": [
+            "mitre-T1110.001"
+          ],
+          "status": "used",
+          "target_coverage": 0.5,
+          "targets": [
+            "mitre-T1110.001",
+            "rule-999999"
+          ]
+        },
+        {
+          "case_id": "development-multiple-mitre",
+          "context_chars": 3069,
+          "context_recall": 0.3333333333333333,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": true,
+          "k": 10,
+          "recall": 0.3333333333333333,
+          "reciprocal_rank": 1.0,
+          "references": [
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.21960026025772095,
+              "document_id": "mitre-T1110.001",
+              "fields": "name,tactics,subtechnique_of,description",
+              "record_sha256": "fe87c75930ebe99df11f7406375d16c159fd39f52286ae662aac27e275c9d942",
+              "reference_id": "T1110.001",
+              "rendered_text_chars": 1903,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "mitre",
+              "source_file": "mitre_techniques.json"
+            },
+            {
+              "chunk": 0,
+              "corpus_digest": "d558c120cf8e160d5b39f6d67ba0cfcf8917be14dddf2479a706a1fe93cfb3f5",
+              "corpus_version": "rule-mitre-sections-v3",
+              "distance": 0.2656306028366089,
+              "document_id": "rule-60120",
+              "fields": "description,level,groups,if_sid,file,text",
+              "record_sha256": "5b378a14ecad69d84b9570121465162f6eefe86886caf7540878c97494c1e7fb",
+              "reference_id": "60120",
+              "rendered_text_chars": 278,
+              "retrieval_method": "semantic",
+              "section": "overview",
+              "section_truncated": false,
+              "source": "wazuh_rule",
+              "source_file": "wazuh_rules.json"
+            }
+          ],
+          "retrieved": [
+            "mitre-T1110.001",
+            "rule-60120"
+          ],
+          "status": "used",
+          "target_coverage": 1.0,
+          "targets": [
+            "mitre-T1110",
+            "mitre-T1110.001",
+            "rule-5712"
+          ]
+        },
+        {
+          "case_id": "development-no-known-id",
+          "context_chars": 0,
+          "context_recall": 0.0,
+          "context_truncated": false,
+          "error_type": "",
+          "hit": false,
+          "k": 10,
+          "recall": 0.0,
+          "reciprocal_rank": 0.0,
+          "references": [],
+          "retrieved": [],
+          "status": "filtered_out",
+          "target_coverage": 0.0,
+          "targets": [
+            "rule-999999"
+          ]
+        }
+      ]
+    }
+  },
+  "retrieval_config": {
+    "max_distance": 0.28,
+    "top_k_values": [
+      1,
+      3,
+      5,
+      10
+    ]
+  },
+  "retrieval_policy_version": "exact-semantic-v3",
+  "schema_version": 1,
+  "working_tree_dirty": true
+}

@@ -1,6 +1,7 @@
 import argparse
 import csv
 import json
+import os
 import sys
 import time
 from contextlib import ExitStack
@@ -38,6 +39,8 @@ def parse_args():
     parser.add_argument("--config", default=str(AI_MODULE_DIR / "config.yaml"))
     parser.add_argument("--model", default=None)
     parser.add_argument("--no-rag", action="store_true")
+    parser.add_argument("--reuse-persisted-rag", action="store_true",
+                        help="Mở kho ChromaDB đã dựng sẵn trên đĩa thay vì dựng lại trong RAM")
     parser.add_argument("--playbooks", action="store_true",
                         help="Thêm khối TRUSTED_PLAYBOOK theo rule.id (mặc định tắt để giữ baseline)")
     parser.add_argument("--limit", type=int, default=None)
@@ -92,9 +95,32 @@ def open_results(path, *, overwrite=False):
     result_path.parent.mkdir(parents=True, exist_ok=True)
     mode = "w" if overwrite else "x"
     handle = result_path.open(mode, newline="", encoding="utf-8")
-    writer = csv.DictWriter(handle, fieldnames=RESULT_FIELDS)
+    writer = csv.DictWriter(handle, fieldnames=RESULT_FIELDS, lineterminator="\n")
     writer.writeheader()
     return handle, writer
+
+
+def _resolve_llm_target(cfg: dict, model: str) -> dict:
+    gw = cfg.get("gateway")
+    if isinstance(gw, dict) and gw.get("enabled") is True:
+        models = gw.get("models")
+        if not models or (isinstance(models, (list, tuple, set)) and model in models):
+            env_name = str(gw.get("api_key_env") or "").strip()
+            api_key = (os.environ.get(env_name) if env_name else None) or str(gw.get("api_key") or "").strip()
+            return {
+                "provider": "openai_compatible",
+                "base_url": str(gw.get("base_url") or ""),
+                "api_key": api_key,
+                "allow_remote": bool(gw.get("allow_remote", False)),
+                "timeout": gw.get("timeout"),
+            }
+    return {
+        "provider": "ollama",
+        "base_url": cfg["ollama"]["base_url"],
+        "api_key": None,
+        "allow_remote": bool(cfg["ollama"].get("allow_remote", False)),
+        "timeout": cfg["ollama"].get("timeout", 120),
+    }
 
 
 def main():
@@ -103,6 +129,8 @@ def main():
     cfg = load_config(args.config)
     model = args.model or cfg["ollama"]["model"]
     timeout = cfg["ollama"].get("timeout", 120)
+    llm_target = _resolve_llm_target(cfg, model)
+    llm_timeout = llm_target["timeout"] or timeout
     results_path = args.results or str(
         EVAL_DIR / f"results-{SOC_PROMPT_VERSION}{'-playbook' if args.playbooks else ''}-{args.language}.csv"
     )
@@ -110,17 +138,23 @@ def main():
     with ExitStack() as cleanup:
         rule_rag = None
         if rag_enabled:
-            store = cleanup.enter_context(TemporaryDirectory(prefix="siem-alert-eval-"))
             data_dir = Path(cfg["rag"]["data_dir"])
             if not data_dir.is_absolute():
                 data_dir = AI_MODULE_DIR / data_dir
-            rule_rag = RuleRAG(
-                data_dir=str(data_dir),
-                embedding_model=cfg["rag"]["embedding_model"],
-                base_url=cfg["ollama"]["base_url"],
-                timeout=timeout, persist_dir=store, in_memory=True,
-                relevance_threshold=cfg["rag"].get("relevance_threshold", DEFAULT_RELEVANCE_THRESHOLD),
-            )
+            rag_kwargs = {
+                "data_dir": str(data_dir),
+                "embedding_model": cfg["rag"]["embedding_model"],
+                "base_url": cfg["ollama"]["base_url"],
+                "timeout": timeout,
+                "relevance_threshold": cfg["rag"].get("relevance_threshold", DEFAULT_RELEVANCE_THRESHOLD),
+            }
+            if args.reuse_persisted_rag:
+                rag_kwargs["in_memory"] = False
+            else:
+                store = cleanup.enter_context(TemporaryDirectory(prefix="siem-alert-eval-"))
+                rag_kwargs["persist_dir"] = store
+                rag_kwargs["in_memory"] = True
+            rule_rag = RuleRAG(**rag_kwargs)
             cleanup.callback(rule_rag.close)
             rule_rag.ensure_indexed()
 
@@ -151,17 +185,23 @@ def main():
             result = None
             provenance = {}
             try:
+                provider_kwargs = (
+                    {"provider": "openai_compatible", "api_key": llm_target["api_key"]}
+                    if llm_target["provider"] == "openai_compatible"
+                    else {}
+                )
                 result, provenance = analyze_alert(
                     alert_text=alert_text,
                     rag_context=rag_context,
                     model=model,
-                    base_url=cfg["ollama"]["base_url"],
-                    timeout=timeout,
+                    base_url=llm_target["base_url"],
+                    timeout=llm_timeout,
                     language=args.language,
                     include_provenance=True,
-                    allow_remote=cfg["ollama"].get("allow_remote", False),
+                    allow_remote=llm_target["allow_remote"],
                     playbook=get_playbook(extracted.get("rule.id", "")) if args.playbooks else None,
                     extracted=extracted,
+                    **provider_kwargs,
                 )
             except Exception as exc:
                 error = ", ".join(filter(None, (error, "analysis: " + type(exc).__name__)))

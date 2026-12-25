@@ -8,8 +8,6 @@ Do luong va doi chieu hieu nang, phan vi do tre va cong suat he thong thuc te (M
 """
 
 import csv
-import json
-import math
 import os
 import sys
 import numpy as np

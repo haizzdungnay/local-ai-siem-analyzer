@@ -19,10 +19,11 @@ _PERSISTENT_CLIENT = rag.chromadb.PersistentClient
 def development_rag(monkeypatch, tmp_path):
     """Synthetic development KB; no held-out labels or live services."""
     class Collection:
-        def __init__(self):
+        def __init__(self, metadata=None):
             self.rows = {}
             self.semantic = []
             self.fail_upsert = False
+            self.metadata = metadata
 
         def count(self):
             return len(self.rows)
@@ -50,9 +51,9 @@ def development_rag(monkeypatch, tmp_path):
     collections = {}
 
     class Client:
-        def create_collection(self, name):
+        def create_collection(self, name, metadata=None):
             assert name not in collections
-            collections[name] = Collection()
+            collections[name] = Collection(metadata=metadata)
             return collections[name]
 
         def get_collection(self, name):
@@ -184,8 +185,8 @@ def test_development_rag_rejects_staging_with_wrong_ids_at_same_count(developmen
     original = instance.manifest_path.read_bytes()
     create = instance.chroma_client.create_collection
 
-    def stage(name):
-        collection = create(name)
+    def stage(name, **kwargs):
+        collection = create(name, **kwargs)
         upsert = collection.upsert
 
         def swap_id(ids, **kwargs):
@@ -291,8 +292,8 @@ def test_development_rag_batches_large_corpus_and_keeps_generation_on_late_failu
     create = instance.chroma_client.create_collection
     calls = []
 
-    def create_with_fault(name):
-        staging = create(name)
+    def create_with_fault(name, **kwargs):
+        staging = create(name, **kwargs)
         upsert = staging.upsert
 
         def fail_second(**kwargs):
@@ -410,6 +411,73 @@ def test_development_rag_chunk_limits_preserve_detection_and_mitigation(developm
     instance.ensure_indexed()
     matches = instance.query("5712", "SSH", top_k=4)
     assert {row["section"] for row in matches} == {"overview", "detection", "mitigations"}
+
+
+def test_development_rag_creates_cosine_collection_and_records_distance_space(development_rag):
+    instance, collections = development_rag
+    instance.ensure_indexed()
+    name = instance.manifest_metadata()["collection_name"]
+    assert collections[name].metadata == {"hnsw:space": "cosine"}
+    assert instance.manifest_metadata()["schema_version"] == 4
+    assert instance.manifest_metadata()["distance_space"] == "cosine"
+    _, provenance = instance.query("5712", "SSH", include_provenance=True)
+    assert provenance["distance_space"] == "cosine"
+    assert provenance["index"]["distance_space"] == "cosine"
+    assert provenance["max_distance"] == rag.DEFAULT_RELEVANCE_THRESHOLD
+
+
+@pytest.mark.parametrize("legacy_patch", [
+    {"schema_version": 3, "drop_distance_space": True},
+    {"schema_version": 4, "distance_space": "l2"},
+])
+def test_development_rag_rejects_legacy_l2_manifest_and_rebuilds(development_rag, legacy_patch):
+    instance, _ = development_rag
+    instance.ensure_indexed()
+    manifest = instance._read_manifest()
+    manifest["schema_version"] = legacy_patch["schema_version"]
+    if legacy_patch.get("drop_distance_space"):
+        manifest.pop("distance_space", None)
+    else:
+        manifest["distance_space"] = legacy_patch["distance_space"]
+    instance._write_manifest(manifest)
+    assert instance._published_generation() is None
+    rebuilt = instance.ensure_indexed()
+    assert rebuilt > 0
+    assert instance.manifest_metadata()["schema_version"] == 4
+    assert instance.manifest_metadata()["distance_space"] == "cosine"
+
+
+def test_development_rag_real_chroma_cosine_handles_unnormalized_vectors(development_rag, monkeypatch, tmp_path):
+    if not getattr(rag.chromadb, "__file__", None):
+        pytest.skip("chromadb not installed")
+    from chromadb.config import Settings
+
+    monkeypatch.setattr(rag.chromadb, "PersistentClient", lambda **kwargs: _PERSISTENT_CLIENT(
+        settings=Settings(anonymized_telemetry=False), **kwargs,
+    ))
+    instance = rag.RuleRAG(data_dir=tmp_path)
+
+    def embed(text):
+        if "SSH brute force" in text or "parallel" in text:
+            return [20.0, 0.0] if "SSH brute force" in text else [15.0, 0.0]
+        return [0.0, 20.0]
+
+    monkeypatch.setattr(instance, "_embed", embed)
+    with instance.chroma_client:
+        instance.ensure_indexed()
+        assert instance.collection.metadata.get("hnsw:space") == "cosine"
+        raw = instance.semantic_query("parallel query", 7)
+        distances = dict(zip(raw["ids"][0], raw["distances"][0]))
+        assert distances["rule-5712"] < 1e-4
+        assert abs(distances["mitre-T1110"] - 1.0) < 1e-4
+        matches, provenance = instance.query(
+            "999999", "parallel query", exact_lookup=False, include_provenance=True,
+        )
+        assert provenance["distance_space"] == "cosine"
+        assert provenance["status"] == "used"
+        assert provenance["semantic_count"] >= 1
+        assert provenance["filtered_count"] >= 1
+        assert all(m["reference_id"] == "5712" for m in matches)
 
 
 def test_development_rag_chunk_records_its_own_fields_and_rejects_bad_mapping(development_rag):
@@ -1502,3 +1570,58 @@ def test_hardware_detection_and_pacing_options(monkeypatch):
     assert isinstance(hw, dict)
     assert "gpu_detected" in hw
     assert "ram_total_mb" in hw
+
+
+def test_analyze_alert_openai_compatible_gateway_and_json_object_fallback(monkeypatch):
+    calls = []
+    payload = {
+        "summary": "Canh bao thu mat khau SSH.",
+        "root_cause": "Sai mat khau SSH lap lai.",
+        "severity": "medium",
+        "mitre": "T1110.001",
+        "next_steps": ["Kiem tra IP nguon."],
+        "response_language": "vi",
+    }
+    payload_json = json.dumps(payload)
+
+    class FakeResp:
+        def __init__(self, status_code, body):
+            self.status_code = status_code
+            self._body = body
+            self.text = json.dumps(body)
+
+        def json(self):
+            return self._body
+
+    def fake_post(url, headers=None, json=None, timeout=None, allow_redirects=None):
+        calls.append({"url": url, "headers": headers, "json": json})
+        if len(calls) == 1:
+            return FakeResp(400, {"error": {"message": "invalid json_schema strict mode"}})
+        return FakeResp(200, {
+            "model": "gwai/deepseek-v4.1-flash-1214",
+            "choices": [{"message": {"content": payload_json}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 120, "completion_tokens": 45},
+        })
+
+    monkeypatch.setattr(llm.requests, "post", fake_post)
+    result, provenance = llm.analyze_alert(
+        alert_text="rule.id: 5760\nrule.level: 5\nrule.description: sshd auth failed",
+        model="gwai/deepseek-v4.1-flash-1214",
+        base_url="http://localhost:20128/v1",
+        language="vi",
+        include_provenance=True,
+        provider="openai_compatible",
+        api_key="test-key-123",
+    )
+    assert len(calls) == 2
+    assert calls[0]["url"] == "http://localhost:20128/v1/chat/completions"
+    assert calls[0]["headers"]["Authorization"] == "Bearer test-key-123"
+    assert calls[0]["json"]["response_format"]["type"] == "json_schema"
+    assert calls[0]["json"]["response_format"]["json_schema"]["name"] == "alert_analysis"
+    assert calls[1]["json"]["response_format"] == {"type": "json_object"}
+    assert set(result) == llm.OUTPUT_KEYS
+    assert result["severity"] == "medium"
+    assert provenance["provider"] == "openai_compatible"
+    assert provenance["transport"] == "openai /chat/completions"
+    assert provenance["output_origin"] == "ollama_model"
+    assert provenance["model_digest"] == ""

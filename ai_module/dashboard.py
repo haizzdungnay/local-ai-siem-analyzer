@@ -1,12 +1,9 @@
 """Localhost-only Flask dashboard for Wazuh alert AI analysis."""
 
 import atexit
-import hashlib
 import ipaddress
 import json
 import logging
-import os
-import re
 import sys
 import threading
 import time
@@ -15,15 +12,14 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import requests
-from flask import Flask, current_app, g, jsonify, request, send_from_directory
+from flask import Flask, current_app, g, jsonify, request
 from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from analysis_service import ANALYSIS_VERSION, AnalysisService, aggregate_alerts, aggregate_rule_buckets
 from dashboard_store import DashboardStore
-from dashboard_time import format_utc, utc_now
 from dashboard_worker import DashboardRuntime, PRESET_SECONDS
-from gmail_notifier import GMAIL_CHANNEL, GmailConfigurationError, GmailDeliveryError
+from gmail_notifier import GMAIL_CHANNEL
 from llm import evaluation_only_window_model, normalize_llm_parameters
 from operator_auth import (
     OperatorAuthError,
@@ -40,11 +36,10 @@ from reader import (
     validate_time_range,
 )
 from security_test_runner import (
-    SecurityTestBusyError,
     SecurityTestConfigurationError,
     SecurityTestRunner,
 )
-from telegram_notifier import TELEGRAM_CHANNEL, TelegramConfigurationError, TelegramDeliveryError
+from telegram_notifier import TELEGRAM_CHANNEL
 
 # Re-export report and DTO formatting for 100% backward compatibility
 from dashboard_reports import (

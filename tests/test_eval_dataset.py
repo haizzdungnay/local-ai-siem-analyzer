@@ -262,3 +262,81 @@ def test_summary_configures_utf8_console(monkeypatch):
         {"encoding": "utf-8", "errors": "replace"},
         {"encoding": "utf-8", "errors": "replace"},
     ]
+
+
+def test_eval_runner_resolves_gateway_target_and_reuse_persisted_rag(tmp_path, monkeypatch):
+    import sys
+
+    spec = importlib.util.spec_from_file_location("run_eval_gateway", EVAL_DIR / "run_eval.py")
+    runner = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(runner)
+
+    cfg = {
+        "ollama": {"model": "qwen2.5:7b", "base_url": "http://localhost:11434", "timeout": 90},
+        "gateway": {
+            "enabled": True,
+            "base_url": "http://localhost:20128/v1",
+            "api_key_env": "TEST_SIEM_GW_KEY",
+            "models": ["gwai/deepseek-v4.1-flash-1214"],
+            "timeout": 60,
+        },
+        "extractor": {"fields": ["rule.id"]},
+        "rag": {"enabled": True, "data_dir": str(tmp_path), "embedding_model": "embed"},
+    }
+    monkeypatch.setenv("TEST_SIEM_GW_KEY", "env-secret-token")
+    gw_target = runner._resolve_llm_target(cfg, "gwai/deepseek-v4.1-flash-1214")
+    assert gw_target == {
+        "provider": "openai_compatible",
+        "base_url": "http://localhost:20128/v1",
+        "api_key": "env-secret-token",
+        "allow_remote": False,
+        "timeout": 60,
+    }
+    ollama_target = runner._resolve_llm_target(cfg, "qwen2.5:7b")
+    assert ollama_target["provider"] == "ollama"
+    assert ollama_target["base_url"] == "http://localhost:11434"
+
+    seen_rag_kwargs = {}
+    seen_alert_kwargs = {}
+
+    class PersistedRAG:
+        def __init__(self, **kwargs):
+            seen_rag_kwargs.update(kwargs)
+
+        def close(self):
+            pass
+
+        def ensure_indexed(self):
+            return 0
+
+        def query(self, rule_id, description, **kwargs):
+            return [], {"status": "no_match"}
+
+        def format_context(self, results):
+            return ""
+
+    def fake_analyze(**kwargs):
+        seen_alert_kwargs.update(kwargs)
+        return ({
+            "summary": "s", "root_cause": "r", "severity": "low",
+            "mitre": "", "next_steps": ["n"],
+        }, {"output_origin": "ollama_model", "provider": kwargs.get("provider", "ollama")})
+
+    output = tmp_path / "gw.csv"
+    monkeypatch.setattr(sys, "argv", [
+        "run_eval.py", "--model", "gwai/deepseek-v4.1-flash-1214",
+        "--reuse-persisted-rag", "--results", str(output),
+    ])
+    monkeypatch.setattr(runner, "load_config", lambda path: cfg)
+    monkeypatch.setattr(runner, "RuleRAG", PersistedRAG)
+    monkeypatch.setattr(runner, "load_manifest", lambda limit: [{"case_id": "c1", "rule": {"id": "5503"}}])
+    monkeypatch.setattr(runner, "load_case", lambda item: item)
+    monkeypatch.setattr(runner, "analyze_alert", fake_analyze)
+    runner.main()
+
+    assert seen_rag_kwargs["in_memory"] is False
+    assert "persist_dir" not in seen_rag_kwargs
+    assert seen_alert_kwargs["provider"] == "openai_compatible"
+    assert seen_alert_kwargs["base_url"] == "http://localhost:20128/v1"
+    assert seen_alert_kwargs["api_key"] == "env-secret-token"
+    assert seen_alert_kwargs["timeout"] == 60

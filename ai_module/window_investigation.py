@@ -4,7 +4,7 @@ from __future__ import annotations
 import copy
 import math
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from time import perf_counter
 from typing import Any, Callable
 

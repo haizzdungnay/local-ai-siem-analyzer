@@ -17,7 +17,6 @@ Thiet ke giao thuc thuc nghiem va mo phong danh gia loi ich thuc te voi nguoi du
    - Ty le giam thoi gian (Time Reduction Rate %).
 """
 
-import json
 import math
 import os
 import sys

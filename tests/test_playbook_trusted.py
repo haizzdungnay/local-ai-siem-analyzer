@@ -481,13 +481,13 @@ def test_smoke_1134_replay_regex_fixes_model_misses(monkeypatch):
 
 
 def test_model_yes_still_counts_when_regex_says_no():
-    # né regex: "python3 -c pty.spawn" — regex không bắt, nhưng model nhận ra → vẫn yes
-    # (trước #51 ví dụ là `/usr/bin/env bash`; wrapper env nay đã khớp regex).
+    # né regex: script riêng gọi shell bên trong — lệnh sudo không lộ shell, nhưng model nêu yes → vẫn yes
+    # (ví dụ cũ `env bash` và `python3 -c pty.spawn` nay đã khớp regex).
     entry = playbooks.get_playbook("5402")
     extracted = {"full_log": "sudo: deploy : TTY=pts/1 ; PWD=/tmp ; USER=root ; "
-                             "COMMAND=/usr/bin/python3 -c import pty;pty.spawn('/bin/sh')",
+                             "COMMAND=/usr/bin/python3 /tmp/x.py",
                  "data.srcuser": "deploy"}
-    out = playbooks.normalize_signals({"S_root_shell": {"answer": "yes", "value": "python3 pty.spawn"}},
+    out = playbooks.normalize_signals({"S_root_shell": {"answer": "yes", "value": "python3 /tmp/x.py"}},
                                       entry, extracted)
     assert out["S_root_shell"]["rule_answer"] == "no" and out["S_root_shell"]["answer"] == "yes"
 

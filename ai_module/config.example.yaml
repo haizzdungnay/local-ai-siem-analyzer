@@ -97,7 +97,7 @@ rag:
   embedding_model: "nomic-embed-text"   # chạy qua Ollama
   vector_db: "chromadb"                  # hoặc faiss
   data_dir: "rag_data"                   # chứa rule descriptions + MITRE
-  relevance_threshold: 1.0                # Chroma distance; lower is more relevant
+  relevance_threshold: 0.28               # Chroma cosine distance (0..2); lower is more relevant
   max_window_rag_rules: 8                 # retrieve only bounded aggregate rule groups
 
 # Local dashboard — chỉ bind loopback trên Windows host.

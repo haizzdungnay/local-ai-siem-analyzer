@@ -5,8 +5,8 @@ import json
 import sqlite3
 import time
 from contextlib import closing, contextmanager
-from datetime import datetime, timedelta, timezone
-from typing import Any, Callable
+from datetime import datetime, timedelta
+from typing import Any
 
 from dashboard_time import format_utc, parse_utc
 

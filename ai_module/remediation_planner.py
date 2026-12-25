@@ -14,10 +14,7 @@ from typing import Any, Callable
 from dashboard_time import format_utc, parse_utc
 from investigation_service import _verify_receipt_hash
 from remediation_actions.registry import (
-    MAX_BLOCK_TTL_SECONDS,
-    MAX_TARGETS_PER_PLAN,
     MAX_WRITE_STEPS,
-    MIN_BLOCK_TTL_SECONDS,
     PLAN_SCHEMA_VERSION,
     REMEDIATION_POLICY_VERSION,
     ActionRegistry,

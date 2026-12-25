@@ -257,10 +257,6 @@ def evaluation_only_window_model(model: str) -> bool:
     return family in EVALUATION_ONLY_WINDOW_MODELS
 
 
-def _language_label(language: str) -> str:
-    return "Vietnamese" if language == "vi" else "English"
-
-
 def _assert_language(language: str) -> None:
     if language not in SUPPORTED_LANGUAGES:
         raise ValueError("language must be 'vi' or 'en'")
@@ -1094,7 +1090,7 @@ def analyze_alert(alert_text: str, rag_context: str = "", model: str = "qwen2.5:
                   base_url: str = "http://localhost:11434", timeout: float = 120,
                   language: str = "vi", include_provenance: bool = False,
                   allow_remote: bool = False, llm_parameters=None, playbook: dict | None = None,
-                  extracted: dict | None = None):
+                  extracted: dict | None = None, provider: str = "ollama", api_key: str | None = None):
     """Analyze one alert. Default return preserves the historical dict contract.
 
     playbook: entry from playbooks.get_playbook(rule_id). It comes from an internal file,
@@ -1104,6 +1100,8 @@ def analyze_alert(alert_text: str, rag_context: str = "", model: str = "qwen2.5:
     verify a branch. Code builds next_steps and fills queries from `extracted`.
     """
     _assert_language(language)
+    if provider not in {"ollama", "openai_compatible"}:
+        raise ValueError("provider must be 'ollama' or 'openai_compatible'")
     validate_ollama_base_url(base_url, allow_remote=allow_remote)
     parameters = normalize_llm_parameters(llm_parameters) if llm_parameters is not None else None
     prompt = build_effective_system_prompt(
@@ -1116,14 +1114,29 @@ def analyze_alert(alert_text: str, rag_context: str = "", model: str = "qwen2.5:
     if rag_context:
         request_data += "\n\n" + _untrusted_message("RAG_CONTEXT", rag_context)
     user_msg = request_data + "\n\n" + _trusted_language_reminder(language)
-    client = ollama_sdk.Client(host=base_url, timeout=timeout)
     schema = playbook_output_schema(playbook) if playbook else OUTPUT_SCHEMA
-    response = _safe_chat(client,
-        model=model,
-        messages=[{"role": "system", "content": prompt}, {"role": "user", "content": user_msg}],
-        format=schema,
-        options=options,
-    )
+    messages = [{"role": "system", "content": prompt}, {"role": "user", "content": user_msg}]
+    client = None
+    if provider == "openai_compatible":
+        response = _openai_compatible_window_chat(
+            base_url,
+            api_key or "",
+            timeout,
+            model=model,
+            messages=messages,
+            schema=schema,
+            options=options,
+            schema_name="alert_analysis",
+        )
+    else:
+        client = ollama_sdk.Client(host=base_url, timeout=timeout)
+        response = _safe_chat(
+            client,
+            model=model,
+            messages=messages,
+            format=schema,
+            options=options,
+        )
     content = _response_content(response)
     branch_info = None
     if playbook:
@@ -1140,7 +1153,7 @@ def analyze_alert(alert_text: str, rag_context: str = "", model: str = "qwen2.5:
             branch_info["severity_source"] = "rule_floor"
     digest, digest_source, digest_observed_at = (
         _model_digest_metadata(client, model, _response_field(response, "model"))
-        if include_provenance else ("", "", "")
+        if include_provenance and provider == "ollama" else ("", "", "")
     )
     provenance = _provenance(
         response, content, requested_model=model, output_origin=origin, prompt=prompt,
@@ -1148,6 +1161,9 @@ def analyze_alert(alert_text: str, rag_context: str = "", model: str = "qwen2.5:
         model_digest=digest, model_digest_source=digest_source,
         model_digest_observed_at=digest_observed_at, result=result, options=options,
     )
+    if provider == "openai_compatible":
+        provenance["provider"] = "openai_compatible"
+        provenance["transport"] = "openai /chat/completions"
     if include_provenance and elevated_from is not None:
         provenance["severity_floor_applied"] = elevated_from
     if playbook:
@@ -1263,6 +1279,7 @@ def _openai_compatible_window_chat(
     messages: list[dict],
     schema: dict,
     options: dict,
+    schema_name: str = "window_analysis",
 ) -> dict:
     """Call an OpenAI-compatible /chat/completions endpoint and normalize to window chat dict."""
     url = f"{base_url.rstrip('/')}/chat/completions"
@@ -1282,7 +1299,7 @@ def _openai_compatible_window_chat(
         {
             "type": "json_schema",
             "json_schema": {
-                "name": "window_analysis",
+                "name": schema_name,
                 "strict": True,
                 "schema": schema,
             },
@@ -1335,7 +1352,7 @@ def _openai_compatible_window_chat(
             if _is_context_length_error(err_text):
                 return {"done_reason": "context_length"}
             low_err = err_text.lower()
-            if idx == 0 and any(tok in low_err for tok in ("response_format", "json_schema")):
+            if idx == 0 and any(tok in low_err for tok in ("response_format", "json_schema", "schema", "strict")):
                 continue
         break
 

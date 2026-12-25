@@ -311,8 +311,9 @@ def collect_prompts() -> dict:
 
 def collect_kb_versions() -> dict:
     """Phiên bản corpus/index RAG; đọc hằng số từ nguồn nếu không import được rag.py (thiếu chromadb)."""
-    names = ("INDEX_SCHEMA_VERSION", "CORPUS_FORMAT_VERSION", "RETRIEVAL_POLICY_VERSION",
-             "DEFAULT_RELEVANCE_THRESHOLD", "MAX_CONTEXT_DOCUMENT_CHARS", "MAX_SECTION_CHUNKS")
+    names = ("INDEX_SCHEMA_VERSION", "CORPUS_FORMAT_VERSION", "COLLECTION_DISTANCE_SPACE",
+             "RETRIEVAL_POLICY_VERSION", "DEFAULT_RELEVANCE_THRESHOLD",
+             "MAX_CONTEXT_DOCUMENT_CHARS", "MAX_SECTION_CHUNKS")
     try:
         text = (AI_MODULE / "rag.py").read_text(encoding="utf-8")
     except OSError as exc:

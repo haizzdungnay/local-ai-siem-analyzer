@@ -25,7 +25,7 @@ Ngày cập nhật 2026-11-21. Issue #13, phối hợp playbook #23/#29 và prot
 
 Mỗi document tối đa 2.000 ký tự, tối đa ba chunk/section, có cờ `section_truncated`.
 ID root giữ `rule-5712`/`mitre-T1110`; phần tiếp dùng `:section:chunk` từ 0.
-Schema 3 giữ file nguồn tương đối, record SHA-256, section, field có mặt trong từng chunk và corpus version/digest.
+Schema 4 giữ `distance_space=cosine` (`hnsw:space=cosine`), file nguồn tương đối, record SHA-256, section, field có mặt trong từng chunk và corpus version/digest.
 Context tối đa 12.000 ký tự trước khi đóng gói prompt. Chunk không vừa ngân sách được bỏ nguyên để giữ field provenance chính xác.
 Mỗi reference trong context ghi `document_id` và `rendered_text_chars`. `top_k=3` mặc định tính cả exact và semantic chunks.
 Exact ID vượt qua bộ lọc semantic và có `distance=null`. Exact MITRE ghi `lookup_basis=alert_annotation|kb_mapping`.
@@ -36,7 +36,7 @@ Exact ID vượt qua bộ lọc semantic và có `distance=null`. Exact MITRE gh
 
 Mỗi lượt build có collection staging và manifest tạm riêng. Chỉ publish sau khi đối chiếu đủ ID và digest.
 Query giữ collection và manifest cùng generation trong suốt lượt đọc. `ensure_indexed()` nhận pointer mới và so lại corpus/digest.
-Dashboard dùng được generation schema 3 tương thích khi rebuild lỗi và thử lại theo nhu cầu sau 30 giây.
+Dashboard dùng được generation schema 4 tương thích khi rebuild lỗi và thử lại theo nhu cầu sau 30 giây.
 Index schema cũ cần rebuild. Generation đã publish được giữ để reader đang chạy có thể đọc tiếp.
 Digest lấy từ Ollama `list()` quanh các lần dùng vector. Nếu digest thiếu hoặc đổi, build dừng và query chỉ giữ kết quả exact có sẵn.
 Ollama không trả digest gắn vào từng vector. Giữ nguyên tag trong lượt đo để tránh trường hợp tag đổi rồi quay lại giữa hai lần quan sát.
@@ -44,7 +44,7 @@ Ollama không trả digest gắn vào từng vector. Giữ nguyên tag trong lư
 ## Đo retrieval
 
 So sánh semantic-only với exact + semantic trên cùng corpus/config/model digest, k = 1/3/5/10,
-threshold cấu hình (mặc định 1.0). Không dùng expected MITRE IDs làm input query: `mitre_ids`
+threshold cấu hình (mặc định 0.28 theo khoảng cách cosine, hiệu chỉnh trên `eval/rag_development_cases.json`). Không dùng expected MITRE IDs làm input query: `mitre_ids`
 đầu vào phải có trong alert/development fixture; `targets` chỉ dùng sau truy xuất.
 Khử trùng chunk về root source ID khi tính Hit@k, Recall@k, MRR.
 Ghi retrieval recall, `context_recall` tính từ chunk thực sự vào context và coverage target có trong KB.
